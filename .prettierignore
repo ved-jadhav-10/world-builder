@@ -4,3 +4,5 @@ dist
 PREREQUISITE_RESEARCH.md
 plan.md
 .serena
+packages/shared/src/__fixtures__
+prototypes
