@@ -71,3 +71,5 @@ export * from './docx-import';
 export * from './notion-import';
 export * from './schemas/boards';
 export * from './markdown-import';
+export * from './heightfield';
+export * from './azgaar-import';
