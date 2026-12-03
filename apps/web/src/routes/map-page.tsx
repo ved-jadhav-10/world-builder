@@ -7,6 +7,7 @@ import {
   Footprints,
   Maximize,
   MapPin,
+  Mountain,
   MousePointer2,
   MoveUpRight,
   Pentagon,
@@ -21,7 +22,15 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useEffectEvent, useMemo, useState, type FormEvent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+  type FormEvent,
+} from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
@@ -47,10 +56,13 @@ import {
   useMaps,
   useRetryMap,
   useUpdateFeature,
+  useUpdateMap,
 } from '@/api/atlas-queries';
 import { errorMessage } from '@/api/client';
+import { useMapHeight } from '@/api/height-queries';
 import { useTimeline } from '@/api/timeline-queries';
 import { FeaturePanel } from '@/components/atlas/feature-panel';
+import { HeightPanel } from '@/components/atlas/height-panel';
 import { LayersMenu } from '@/components/atlas/layers-menu';
 import { MapCanvas, type FocusRequest, type MapTool } from '@/components/atlas/map-canvas';
 import { MapInfoPanel } from '@/components/atlas/map-info-panel';
@@ -65,8 +77,14 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Input } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner, Spinner } from '@/components/ui/misc';
 import { mapPath } from '@/lib/atlas-tree';
+import { isTextEntry } from '@/lib/height-paint';
 import { useDates } from '@/lib/use-dates';
+import { useHeightField } from '@/lib/use-height-painter';
+import { useReliefSettings } from '@/lib/use-relief-settings';
 import { useWorld } from '@/lib/world-context';
+
+// three.js is big, so the 3D view is fetched only when someone opens it.
+const ReliefView = lazy(() => import('@/components/atlas/relief-view'));
 
 const TOOLS: { tool: MapTool; label: string; icon: LucideIcon }[] = [
   // Placed first so the list below reads from simple marks to richer shapes.
@@ -79,6 +97,7 @@ const TOOLS: { tool: MapTool; label: string; icon: LucideIcon }[] = [
   { tool: 'arrow', label: 'Arrow', icon: MoveUpRight },
   { tool: 'circle', label: 'Circle', icon: Circle },
   { tool: 'reveal', label: 'Reveal', icon: Eye },
+  { tool: 'height', label: 'Height', icon: Mountain },
 ];
 
 /** Read the map at an in-world date: features that do not hold then drop away. */
@@ -224,6 +243,11 @@ function MapWorkspace({
   const [routing, setRouting] = useState(false);
   const [routeLine, setRouteLine] = useState<MapPoint[]>([]);
   const canEdit = canEditWorld && asOf === null;
+  // 2D or 3D, kept in the link (?view=3d) so a reload stays where it was.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view3d = map.heightVersion != null && searchParams.get('view') === '3d';
+  const heightQuery = useMapHeight(world.id, map, view3d);
+  const updateMap = useUpdateMap(world.id);
   const navigate = useNavigate();
   const featuresQuery = useMapFeatures(world.id, map.id);
   const { data: timeline } = useTimeline(world.id);
@@ -267,6 +291,11 @@ function MapWorkspace({
       new Set(layers.filter((l) => !(layerChoices[l.id] ?? l.visibleByDefault)).map((l) => l.id)),
     [layers, layerChoices],
   );
+  // The 3D view has no layer filter of its own, so it is given only what is switched on.
+  const reliefFeatures = useMemo(
+    () => features.filter((f) => !f.layerId || !hiddenLayers.has(f.layerId)),
+    [features, hiddenLayers],
+  );
   const createFeature = useCreateFeature(world.id, map.id);
   const updateFeature = useUpdateFeature(world.id, map.id);
   const deleteFeature = useDeleteFeature(world.id, map.id);
@@ -282,6 +311,18 @@ function MapWorkspace({
   const [fitRequest, setFitRequest] = useState(0);
   const [newlyCreated, setNewlyCreated] = useState<string | null>(null);
   const [labelAt, setLabelAt] = useState<MapPoint | null>(null);
+
+  // Relief: the height field's shadows for everyone, and the Height tool for those who can edit.
+  // The terrain does not depend on the date, so reading "as of" a date keeps the saved settings.
+  const reliefSettings = useReliefSettings(world.id, map, canEditWorld);
+  const heightActive = tool === 'height' && canEdit;
+  const field = useHeightField({
+    worldId: world.id,
+    map,
+    relief: reliefSettings.relief,
+    canEdit,
+    active: heightActive,
+  });
 
   const selected = features.find((f) => f.id === selectedId);
   const drawing = isDrawing(tool);
@@ -300,6 +341,23 @@ function MapWorkspace({
     } catch {
       // Private windows can refuse storage; the choice then lasts until the page closes.
     }
+  }
+
+  function chooseView(next: '2d' | '3d') {
+    if (next === '3d') {
+      // Nothing is drawn or measured in 3D, so put those tools away.
+      setTool('select');
+      setDraft([]);
+      setRouting(false);
+    }
+    setSearchParams(
+      (params) => {
+        if (next === '3d') params.set('view', '3d');
+        else params.delete('view');
+        return params;
+      },
+      { replace: true },
+    );
   }
 
   function chooseTool(next: MapTool) {
@@ -363,6 +421,21 @@ function MapWorkspace({
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
+    // Undo and redo for the brush strokes, even with a slider focused (but not in a text field).
+    if (
+      heightActive &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.defaultPrevented &&
+      ['z', 'y'].includes(event.key.toLowerCase()) &&
+      !isTextEntry(target) &&
+      !target?.closest('[role="dialog"]')
+    ) {
+      event.preventDefault();
+      if (event.key.toLowerCase() === 'y' || event.shiftKey) field.redo();
+      else field.undo();
+      return;
+    }
     // Typing in a field, or a dialog already handling Escape, isn't ours.
     if (event.defaultPrevented || target?.closest('input, textarea, select, [contenteditable]')) {
       return;
@@ -404,8 +477,12 @@ function MapWorkspace({
           <div className="min-w-0 flex-1 basis-48">
             <Breadcrumbs map={map} maps={maps} />
           </div>
-          {canEdit ? (
-            <div role="toolbar" aria-label="Map tools" className="flex items-center gap-0.5">
+          {canEdit && !view3d ? (
+            <div
+              role="toolbar"
+              aria-label="Map tools"
+              className="flex flex-wrap items-center gap-0.5"
+            >
               {TOOLS.map(({ tool: value, label, icon: Icon }) => (
                 <Button
                   key={value}
@@ -421,6 +498,22 @@ function MapWorkspace({
               ))}
             </div>
           ) : null}
+          {map.heightVersion != null ? (
+            <div role="group" aria-label="2D or 3D" className="flex items-center gap-0.5">
+              {(['2d', '3d'] as const).map((value) => (
+                <Button
+                  key={value}
+                  variant={(value === '3d') === view3d ? 'default' : 'ghost'}
+                  size="sm"
+                  aria-pressed={(value === '3d') === view3d}
+                  title={value === '3d' ? 'See the land in 3D' : 'Flat map'}
+                  onClick={() => chooseView(value)}
+                >
+                  {value.toUpperCase()}
+                </Button>
+              ))}
+            </div>
+          ) : null}
           <div className="flex items-center gap-0.5">
             <Button
               variant={measuring ? 'default' : 'ghost'}
@@ -428,6 +521,7 @@ function MapWorkspace({
               aria-pressed={measuring}
               title="Measure distances"
               aria-label="Measure"
+              disabled={view3d}
               onClick={() => chooseTool(measuring ? 'select' : 'measure')}
             >
               <Ruler />
@@ -439,6 +533,7 @@ function MapWorkspace({
               aria-pressed={routing}
               title="Find a route between two pins"
               aria-label="Route"
+              disabled={view3d}
               onClick={() => {
                 setRouting((on) => !on);
                 setTool('select');
@@ -461,8 +556,23 @@ function MapWorkspace({
               hidden={hiddenLayers}
               canEdit={canEdit}
               onToggle={toggleLayer}
+              relief={
+                field.raster
+                  ? {
+                      settings: reliefSettings.relief,
+                      shadingOn: reliefSettings.shadingOn,
+                      onShadingOn: reliefSettings.setShadingOn,
+                      onChange: canEditWorld ? reliefSettings.change : undefined,
+                    }
+                  : undefined
+              }
             />
-            <Button variant="ghost" size="icon-sm" onClick={() => setFitRequest((n) => n + 1)}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={view3d}
+              onClick={() => setFitRequest((n) => n + 1)}
+            >
               <Maximize />
               <span className="sr-only">Show the whole map</span>
             </Button>
@@ -497,6 +607,14 @@ function MapWorkspace({
             fitRequest={fitRequest}
             asOfDay={asOf}
             highlight={routing ? routeLine : EMPTY_POINTS}
+            heightView={{
+              raster: field.raster,
+              rev: field.rev,
+              relief: reliefSettings.relief,
+              shadingOn: reliefSettings.shadingOn,
+              tintOn: heightActive && field.tintOn,
+            }}
+            painter={field.painter}
             onSelect={setPicked}
             onPlace={(kind, point) =>
               kind === 'pin' ? void create('pin', [point]) : setLabelAt(point)
@@ -511,6 +629,43 @@ function MapWorkspace({
             }
             onOpenMap={(id) => void navigate(`${base}/atlas/${id}`)}
           />
+
+          {view3d ? (
+            <div className="absolute inset-0 z-[5] bg-background">
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center">
+                    <Spinner className="size-6" />
+                  </div>
+                }
+              >
+                {heightQuery.data ? (
+                  <ReliefView
+                    worldId={world.id}
+                    map={map}
+                    raster={heightQuery.data}
+                    features={reliefFeatures}
+                    canEdit={canEdit}
+                    selectedId={selectedId ?? null}
+                    onSelectFeature={setPicked}
+                    onReliefChange={
+                      canEdit
+                        ? (relief) =>
+                            updateMap.mutate(
+                              { id: map.id, relief },
+                              { onError: (error) => toast.error(errorMessage(error)) },
+                            )
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center">
+                    <Spinner className="size-6" />
+                  </div>
+                )}
+              </Suspense>
+            </div>
+          ) : null}
 
           {asOf !== null && range ? (
             <div className="absolute inset-x-3 top-3 z-10">
@@ -558,7 +713,21 @@ function MapWorkspace({
       </div>
 
       <aside className="max-h-[42dvh] shrink-0 overflow-y-auto border-t bg-sidebar lg:max-h-none lg:w-[340px] lg:border-l lg:border-t-0">
-        {measuring ? (
+        {heightActive ? (
+          <HeightPanel
+            brush={field.brush}
+            onBrush={field.setBrush}
+            tintOn={field.tintOn}
+            onTint={field.setTintOn}
+            hasHeight={map.heightVersion != null}
+            loading={field.loading}
+            status={field.status}
+            canUndo={field.canUndo}
+            canRedo={field.canRedo}
+            onUndo={field.undo}
+            onRedo={field.redo}
+          />
+        ) : measuring ? (
           <MeasurePanel
             map={map}
             points={draft}

@@ -1,9 +1,10 @@
 import { Eye, EyeOff, Layers, Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
-import type { MapLayer } from '@atlas/shared';
+import type { MapLayer, Relief } from '@atlas/shared';
 import { useCreateLayer, useDeleteLayer, useUpdateLayer } from '@/api/atlas-queries';
 import { errorMessage } from '@/api/client';
+import { RangeField } from '@/components/atlas/range-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/inputs';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -19,12 +20,21 @@ export function LayersMenu({
   hidden,
   canEdit,
   onToggle,
+  relief,
 }: {
   mapId: string;
   layers: MapLayer[];
   hidden: Set<string>;
   canEdit: boolean;
   onToggle: (layerId: string) => void;
+  /** The height shading, for a map that has height. Leave out for none. */
+  relief?: {
+    settings: Relief;
+    shadingOn: boolean;
+    onShadingOn: (on: boolean) => void;
+    /** Present for GMs and editors, who can save the sun and strength to the map. */
+    onChange?: (patch: Partial<Relief>) => void;
+  };
 }) {
   const { world } = useWorld();
   const create = useCreateLayer(world.id, mapId);
@@ -32,7 +42,7 @@ export function LayersMenu({
   const remove = useDeleteLayer(world.id, mapId);
   const [name, setName] = useState('');
 
-  if (layers.length === 0 && !canEdit) return null;
+  if (layers.length === 0 && !canEdit && !relief) return null;
 
   async function add(event: FormEvent) {
     event.preventDefault();
@@ -137,6 +147,50 @@ export function LayersMenu({
           <p className="mt-2 text-xs text-muted-foreground">
             Deleting a layer keeps its items; they go back to the base map.
           </p>
+        ) : null}
+        {relief ? (
+          <section
+            aria-label="Relief shading"
+            className={layers.length > 0 || canEdit ? 'mt-3 space-y-3 border-t pt-3' : 'space-y-3'}
+          >
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                role="switch"
+                className="mt-1"
+                checked={relief.shadingOn}
+                onChange={(event) => relief.onShadingOn(event.target.checked)}
+              />
+              <span>
+                Relief shading
+                <span className="block text-xs text-muted-foreground">
+                  Shadows from the map’s height, as if lit by the sun.
+                </span>
+              </span>
+            </label>
+            {relief.onChange && relief.shadingOn ? (
+              <>
+                <RangeField
+                  label="Sun direction"
+                  min={0}
+                  max={360}
+                  step={5}
+                  value={Math.round(relief.settings.sunAzimuth)}
+                  display={`${Math.round(relief.settings.sunAzimuth)}°`}
+                  onChange={(sunAzimuth) => relief.onChange?.({ sunAzimuth })}
+                />
+                <RangeField
+                  label="Shading strength"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={relief.settings.shading}
+                  display={`${Math.round(relief.settings.shading * 100)}%`}
+                  onChange={(shading) => relief.onChange?.({ shading })}
+                />
+              </>
+            ) : null}
+          </section>
         ) : null}
       </PopoverContent>
     </Popover>

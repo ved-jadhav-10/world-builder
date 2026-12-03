@@ -696,6 +696,31 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Not verified:** a real Notion workspace export (the reader is written from how the export looks, and tried only on files made to match), a document downloaded from Google Docs, and large files.
 - **Deferred:** pictures inside documents and exports, Notion's database views and relations beyond links, footnotes and comments in Word, bringing a Word document in as manuscript chapters, and the Kanka, World Anvil, Campfire and Scrivener importers.
 
+## Map look prototype (December 3, 2026)
+
+- `prototypes/map-look/` (not part of the app; `node prototypes/map-look/serve.mjs`, then http://localhost:4173) draws the sample world as a **hand-coloured atlas**: a watercolour wash and painted relief (one WebGL2 shader) under ink linework, four pigment sets, Ink and Colour sliders, ink stamps that give way to painted relief, contours and hachures as you zoom in, and a 3D tilt with place names on the ground. Stills are in `prototypes/map-look/shots/` (and `shots/before/` for the first round).
+- The owner asked to keep building rather than wait for a verdict, so the look is **provisionally approved**; it is what the map painting editor would draw, if that gets built. The app's relief work (M54) does not depend on it: it shades and lifts the map's own picture.
+
+## Milestone 54 (Height and 3D relief for any map): done
+
+- **Height for any map:** a GM or editor paints height over the map's own picture with a Height tool (Raise, Lower, Smooth, Flatten, Sea; size and strength; undo and redo; autosave), with a height tint while painting. Or they import a greyscale height image (lighter is higher: Azgaar's heightmap export, Gaea, World Machine...), or remove it. Sea level and height exaggeration are in the map settings.
+- **Relief shading in 2D:** an ink-wash shadow layer over the picture, from the sun direction and strength in the Layers menu. Players and readers get it too (their own on/off), from their fogged copy of the height.
+- **3D view:** a 2D/3D switch on maps with height. The picture is built from the map's own tiles and draped over the terrain, lit by the same sun; pins and labels stand on the ground and hide behind ridges, and paths, journeys, regions, arrows and circles are draped lines. Click anything to open its panel. Height and Sun sliders, Reset view, arrow keys and +/-; `?view=3d` survives a reload. three.js loads only when 3D is opened.
+- **Fog:** for players the server flattens the height to sea wherever fog still hides the map, and the 3D picture comes from the already-fogged tiles, so neither the shape nor the look of hidden land leaks.
+- **Sample world:** its chart now has a height field, so 2D shading and 3D work from the start.
+- **How:** migration `0032_map_height` (`maps.height_version`, `maps.relief`); the field is one raw little-endian Uint16 file, `height.u16`, at most 1024 cells on the long side, next to the tiles. Routes `GET/PUT/DELETE /maps/:id/height` and `POST /maps/:id/height/import`. Pure rules (raster size, brushes, sampling, hillshade, draping, resizing) in `packages/shared/src/heightfield.ts`; the web side in `apps/web/src/lib/height-*.ts`, `relief-*.ts`, `components/atlas/height-panel.tsx` and `relief-view.tsx`.
+- **Verified:** shared, API and web tests, and Chrome checks by role (GM painting, autosave and reload, undo and redo, import and removal, 2D shading, 3D with pins and lines, a fogged player, a view-as preview, dark theme, phone width) with no console errors or unexpected 4xx/5xx.
+- **Not verified:** real tablets and touch painting, very large maps on weak graphics cards, and a person judging the look.
+- **Deferred:** pin clustering in 3D, journeys split into travelled and ahead in 3D, the 3D picture following live fog reveals without a reload, height in the world export, one-finger pan while painting on a phone.
+
+## Milestone 55 (Import from Azgaar): done
+
+- **Import from Azgaar** on the Atlas page: choose the "JSON (Full)" export of Azgaar's Fantasy Map Generator and, if wanted, the picture exported with it. A summary shows the countries, towns, rivers, roads and markers found and what had to be left out; the import then makes the map (on a blank sheet of the right size without a picture), its height field and sea level, and its items on an "Azgaar" layer, for the GM only or for players too. A failure part-way says which part failed and keeps what was made.
+- **What comes across:** heights from Azgaar's cells (smoothed so cell edges don't make terraces, the coastline kept exact), countries as outlined regions with their names, capitals, ports and towns as pins, rivers and roads as paths, markers as pins; up to 500 items, chosen in that order.
+- **How:** the pure reader `packages/shared/src/azgaar-import.ts` was written against a real export (Azgaar v1.160.0, made by running Azgaar in Chrome; it and its notes are in `packages/shared/src/__fixtures__/azgaar/`). The browser reads the file; the server gained `POST /maps/:id/import/items` (one transaction, optional layer) and an exact `size` for blank maps.
+- **Verified:** parser tests against the real export, API tests for the new route, and Chrome checks (JSON and picture, JSON only, wrong files, a picture of the wrong shape, a failure part-way) with pins checked against the Azgaar picture.
+- **Deferred:** a state's smaller islands and enclaves (only its largest outline is kept), provinces, cultures, religions and biomes, river widths, and Azgaar's own `.map` save file.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.
@@ -709,8 +734,8 @@ Launch is not near, so the order is features first; launch readiness (A), integr
 ### Agreed next steps (November 14, 2026)
 Chosen with the owner after comparing against vvd. Boards (M52) were the first of these.
 1. **Importers for Notion and for Word and Google Docs** (.docx), reusing the Markdown importer: done in M53. Kanka after. World Anvil waits until there is a real export file to build against.
-2. **A look prototype for maps**, as still pictures, for the owner to approve before anything is built on it: the sample world drawn as a "hand-coloured atlas" (a watercolour wash and painted relief shading under ink linework) at three zoom levels and once tilted in 3D.
-3. **Height and a 3D relief view for maps people already have:** paint height over an uploaded map (or import it from Azgaar), shade the flat map from it, and tilt it into 3D (three.js) with pins and journeys on the ground. This is the part no rival has, and it works with the map tools people already use.
+2. **A look prototype for maps** (done, December 3; provisionally approved, see "Map look prototype" above), as still pictures, for the owner to approve before anything is built on it: the sample world drawn as a "hand-coloured atlas" (a watercolour wash and painted relief shading under ink linework) at three zoom levels and once tilted in 3D.
+3. **Height and a 3D relief view for maps people already have** (done in M54, with the Azgaar import in M55): paint height over an uploaded map (or import it from Azgaar), shade the flat map from it, and tilt it into 3D (three.js) with pins and journeys on the ground. This is the part no rival has, and it works with the map tools people already use.
 4. **The map painting editor, last,** and only if the look holds up and people ask to draw maps in the app: painted height and ground types, ink coastlines, rivers and roads, stamps drawn as ink line art with a wash fill, pigment sets, and Ink and Colour sliders so one map can lean towards a chart or a painting.
 
 ### Competitor check: vvd (November 10, 2026)

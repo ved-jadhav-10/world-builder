@@ -60,6 +60,18 @@ describe('the sample world', () => {
     expect(share).toBeGreaterThan(0.1);
     expect(share).toBeLessThan(0.6);
     expect(highest).toBeGreaterThan(55_000);
+    // The summits are compressed, not spikes: the highest ground is no more than a few times the
+    // median land, and no two neighbouring cells of land are far apart (the old needles were).
+    expect(highest).toBeLessThan(62_000);
+    let steepest = 0;
+    for (let y = 0; y < field.height; y++) {
+      for (let x = 0; x + 1 < field.width; x++) {
+        const a = field.data[y * field.width + x]!;
+        const b = field.data[y * field.width + x + 1]!;
+        if (a > sea && b > sea) steepest = Math.max(steepest, Math.abs(a - b));
+      }
+    }
+    expect(steepest).toBeLessThan(6000);
     // The corners are open sea; the same seed gives the same field.
     expect(field.data[0]).toBeLessThanOrEqual(sea);
     expect(field.data.at(-1)).toBeLessThanOrEqual(sea);

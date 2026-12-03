@@ -476,6 +476,45 @@ describe('importing a picture as a height map', () => {
     }
   });
 
+  it('smooths the stairs of an 8-bit picture into a ramp, within half a level of the picture', async () => {
+    const { makeMap, importImage, get, values } = await setup();
+    const map = await makeMap('Aerth', 600, 100);
+    expect((await importImage(map.id, await gradient8())).statusCode).toBe(200);
+    const field = values(await get(map.id), { width: 600, height: 100 });
+    const cells = [...field.data.subarray(50 * 600, 51 * 600)];
+    const ideal = 65_535 / 599;
+    // Away from the two ends (where the blur has less to lean on): no flat run longer than a few
+    // cells, and no step much bigger than the ideal one. Raw 8-bit stairs run 2 to 3 cells flat
+    // and then jump by 257, 2.4 times the ideal step.
+    let run = 1;
+    let longest = 1;
+    let biggest = 0;
+    for (let x = 12; x < 588; x++) {
+      const step = cells[x]! - cells[x - 1]!;
+      biggest = Math.max(biggest, Math.abs(step));
+      run = step === 0 ? run + 1 : 1;
+      longest = Math.max(longest, run);
+    }
+    expect(longest).toBeLessThanOrEqual(2);
+    expect(biggest).toBeLessThan(ideal * 1.5);
+    // And each cell is still where the picture put it, to within half a level or so.
+    for (let x = 0; x < 600; x++) {
+      expect(Math.abs(cells[x]! - (x / 599) * 65_535)).toBeLessThan(257 * 0.75);
+    }
+  });
+
+  it('leaves a 16-bit picture exactly as it was', async () => {
+    const { makeMap, importImage, get, values } = await setup();
+    const map = await makeMap('Aerth', 600, 100);
+    expect((await importImage(map.id, await gradient16())).statusCode).toBe(200);
+    const field = values(await get(map.id), { width: 600, height: 100 });
+    for (const y of [0, 40, 99]) {
+      for (let x = 0; x < 600; x++) {
+        expect(field.data[y * 600 + x]).toBe(Math.round((x / 599) * 65_535));
+      }
+    }
+  });
+
   it('keeps all 16 bits of a 16-bit picture', async () => {
     const { makeMap, importImage, get, values } = await setup();
     const map = await makeMap('Aerth', 600, 100);

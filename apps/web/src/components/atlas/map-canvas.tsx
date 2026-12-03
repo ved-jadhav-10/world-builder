@@ -7,8 +7,10 @@ import {
   type AtlasMap,
   type EntityType,
   type FeatureKind,
+  type HeightRaster,
   type MapFeature,
   type MapPoint,
+  type Relief,
 } from '@atlas/shared';
 import { tileUrlTemplate } from '@/api/atlas-queries';
 import {
@@ -21,10 +23,23 @@ import {
   type FeatureHandlers,
   type MapView,
 } from '@/lib/map-layers';
+import { HeightOverlay } from '@/lib/height-overlay';
+import { attachHeightPainting, type HeightPainter } from '@/lib/height-paint';
 import { DEFAULT_COLORS } from '@/lib/map-style';
 import { cn } from '@/lib/utils';
 
-export type MapTool = 'select' | 'measure' | FeatureKind;
+export type MapTool = 'select' | 'measure' | 'height' | FeatureKind;
+
+/** The relief laid over the picture: shadows from the height field, and optionally its colours. */
+export interface HeightViewProps {
+  /** The field to show; null for a map without one. Painting changes it in place. */
+  raster: HeightRaster | null;
+  /** Bump when the raster was changed in place outside a stroke (undo, redo). */
+  rev: number;
+  relief: Relief;
+  shadingOn: boolean;
+  tintOn: boolean;
+}
 
 /** Asks the map to pan to a feature. A new nonce asks again, even for the same feature. */
 export interface FocusRequest {
@@ -53,6 +68,10 @@ export interface MapCanvasProps {
   highlight: MapPoint[];
   /** Bump to return to the whole-map view. */
   fitRequest: number;
+  /** Relief shading and height tint; leave out for none. */
+  heightView?: HeightViewProps;
+  /** Set while the Height tool is on and ready to paint. */
+  painter?: HeightPainter | null;
   onSelect: (id: string | null) => void;
   onPlace: (kind: 'pin' | 'label', point: MapPoint) => void;
   onDraftAdd: (point: MapPoint) => void;
@@ -88,7 +107,7 @@ const MEASURE_COLOR = '#e11d48';
 export function MapCanvas(props: MapCanvasProps) {
   const { worldId, map: atlasMap, features, typeById, tool, canEdit, selectedId, draft } = props;
   const { hiddenLayers, measureLabel, asOfDay, highlight } = props;
-  const { focus, fitRequest } = props;
+  const { focus, fitRequest, heightView, painter } = props;
   const { id: mapId, width, height, imageVersion } = atlasMap;
   const sceneKey = `${mapId}:${width}x${height}:${imageVersion}`;
 
@@ -158,6 +177,7 @@ export function MapCanvas(props: MapCanvasProps) {
     map.on('zoomend', () => syncVisibility(view, latest.current.selectedId));
     map.on('click', (event: L.LeafletMouseEvent) => {
       const { tool: activeTool, onSelect, onPlace, onDraftAdd } = latest.current;
+      if (activeTool === 'height') return; // the brush works on pointer strokes, not clicks
       if (activeTool === 'select') {
         onSelect(null);
       } else if (isInsideMap(event.latlng, size)) {
@@ -200,6 +220,47 @@ export function MapCanvas(props: MapCanvasProps) {
     if (isLineTool(tool)) view.map.doubleClickZoom.disable();
     else view.map.doubleClickZoom.enable();
   }, [tool, sceneKey]);
+
+  // Shadows and tint from the height field, laid over the picture and under the features.
+  const overlayRef = useRef<HeightOverlay | null>(null);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const overlay = new HeightOverlay(view.map, view.size);
+    overlayRef.current = overlay;
+    return () => {
+      overlay.destroy();
+      overlayRef.current = null;
+    };
+  }, [sceneKey]);
+  const heightRaster = heightView?.raster ?? null;
+  const heightRev = heightView?.rev ?? 0;
+  const heightRelief = heightView?.relief;
+  const shadingOn = heightView?.shadingOn ?? false;
+  const tintOn = heightView?.tintOn ?? false;
+  useEffect(() => {
+    if (!heightRelief) return;
+    overlayRef.current?.set({
+      raster: heightRaster,
+      rev: heightRev,
+      relief: heightRelief,
+      shadingOn,
+      tintOn,
+    });
+  }, [sceneKey, heightRaster, heightRev, heightRelief, shadingOn, tintOn]);
+
+  // The Height tool: pointer strokes paint, so the map stops dragging while it is on.
+  const painting = tool === 'height' && !!painter;
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !painting) return;
+    return attachHeightPainting({
+      map: view.map,
+      size: view.size,
+      painter: () => latest.current.painter ?? null,
+      onDirty: (rect) => overlayRef.current?.markDirty(rect),
+    });
+  }, [sceneKey, painting, latest]);
 
   // Draw every feature. Rebuilding is cheap at the size of a world map's feature list.
   useEffect(() => {
@@ -325,6 +386,7 @@ export function MapCanvas(props: MapCanvasProps) {
         'relative isolate h-full w-full overflow-hidden',
         // The map element's own classes are managed by Leaflet, so the cursor is set from here.
         isLineTool(tool) || tool === 'pin' || tool === 'label' ? 'atlas-drawing' : '',
+        tool === 'height' ? 'atlas-painting' : '',
       )}
     >
       <div ref={containerRef} className="atlas-map absolute inset-0" />

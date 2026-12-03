@@ -234,6 +234,20 @@
 .atlas-drawing .atlas-map .leaflet-interactive {
   cursor: crosshair;
 }
+/* Relief shadows multiply into the picture like ink wash; they sit in the tile pane so they can. */
+.atlas-map .atlas-relief-shade {
+  mix-blend-mode: multiply;
+}
+/* The Height tool paints with the pointer; holding Space moves the map instead. */
+.atlas-painting .atlas-map,
+.atlas-painting .atlas-map.leaflet-grab {
+  cursor: crosshair;
+  touch-action: none;
+}
+.atlas-painting .atlas-map.atlas-panning,
+.atlas-painting .atlas-map.atlas-panning.leaflet-grab {
+  cursor: grab;
+}
 .atlas-map .leaflet-control-zoom {
   @apply overflow-hidden rounded-lg border border-border bg-card shadow-md;
 }

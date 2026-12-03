@@ -105,6 +105,36 @@ describe('azgaarToMap', () => {
     expect(mean(tall)).toBeGreaterThan(mean(low));
   });
 
+  it('smooths the cells into slopes, with no terraces between neighbouring land pixels', () => {
+    const { width, height, data } = map.raster;
+    const sea = map.seaLevel * 65535;
+    // One Azgaar height step, as raster units: a raw mosaic jumps by this or more at cell edges.
+    const oneStep = 65535 / 100;
+    let biggest = 0;
+    let jumps = 0;
+    let pairs = 0;
+    const look = (a: number, b: number) => {
+      if (a <= sea || b <= sea) return;
+      const step = Math.abs(a - b);
+      biggest = Math.max(biggest, step);
+      pairs++;
+      if (step > oneStep / 4) jumps++;
+    };
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const here = data[y * width + x]!;
+        if (x + 1 < width) look(here, data[y * width + x + 1]!);
+        if (y + 1 < height) look(here, data[(y + 1) * width + x]!);
+      }
+    }
+    expect(pairs).toBeGreaterThan(10_000);
+    // The worst step is well under a single height step (it was several steps before smoothing),
+    // and few are even a quarter of one (raw cell edges are all jumps of a whole step or more;
+    // what remains is mostly the deliberate slope of the coasts down to the sea).
+    expect(biggest).toBeLessThan(oneStep * 0.75);
+    expect(jumps / pairs).toBeLessThan(0.1);
+  });
+
   it('pins every real burg and none of the placeholders', () => {
     const real = fixture.pack.burgs.filter(
       (b) => typeof b === 'object' && !b.removed && b.name,
@@ -176,6 +206,20 @@ describe('azgaarToMap', () => {
     const paths = bigMap().items.filter((i) => i.kind === 'path');
     expect(paths.length).toBeGreaterThan(fixture.pack.rivers.length);
     for (const path of paths) expect(path.points.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('counts what it kept by sort, adding up to the items', () => {
+    const { countries, capitals, towns, rivers, roads, markers } = map.counts;
+    const states = fixture.pack.states.filter((s) => s.i > 0 && !s.removed).length;
+    expect(countries).toBe(states);
+    expect(capitals + towns).toBe(map.items.filter((i) => i.kind === 'pin').length - markers);
+    expect(rivers).toBeGreaterThan(0);
+    expect(roads).toBeGreaterThan(0);
+    expect(countries * 2 + capitals + towns + rivers + roads + markers).toBeLessThanOrEqual(
+      map.items.length,
+    );
+    const cut = azgaarToMap(fixture, { rasterSize: { width: 64, height: 48 }, maxItems: 30 });
+    expect(Object.values(cut.counts).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(30);
   });
 
   it('never goes past the item cap and says what it cut', () => {

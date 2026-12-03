@@ -27,8 +27,19 @@ export interface AzgaarMap {
   raster: HeightRaster;
   /** Most important first: countries, capitals, towns, rivers, markers, then routes. */
   items: AzgaarItem[];
+  /** How many of the kept items are of each sort (a country counts once, not as shape plus label). */
+  counts: AzgaarCounts;
   /** Human-readable notes on anything dropped or capped. */
   skipped: string[];
+}
+
+export interface AzgaarCounts {
+  countries: number;
+  capitals: number;
+  towns: number;
+  rivers: number;
+  roads: number;
+  markers: number;
 }
 
 export interface AzgaarOptions {
@@ -213,7 +224,7 @@ function rasterise(source: Source, rasterWidth: number, rasterHeight: number): H
   }
 
   fillGaps(data, filled, water, rasterWidth, rasterHeight);
-  blur(data, water, rasterWidth, rasterHeight);
+  blur(data, water, rasterWidth, rasterHeight, source.cells.length);
   return { width: rasterWidth, height: rasterHeight, data };
 }
 
@@ -262,43 +273,106 @@ function fillGaps(
 }
 
 /**
- * Box blur in two passes that only averages pixels on the same side of the coast, so cell
- * edges soften but land never sinks below the water line or the other way round.
+ * One box-blur pass along rows (or columns): each output is the sum over the window of `radius`
+ * either side, divided by the full window width (so near an edge the window just holds less).
+ * Values and weights are blurred alike and divided afterwards, which makes the final mean exact.
+ * Running sums keep it linear however wide the window is.
  */
-function blur(data: Uint16Array, water: Uint8Array, width: number, height: number) {
-  const radius = Math.max(1, Math.round(Math.min(width, height) / 170));
-  const tmp = new Uint16Array(data.length);
+function boxPass(
+  src: Float32Array,
+  dst: Float32Array,
+  width: number,
+  height: number,
+  radius: number,
+  vertical: boolean,
+) {
+  const scale = 1 / (2 * radius + 1);
+  if (!vertical) {
+    for (let y = 0; y < height; y++) {
+      const base = y * width;
+      let sum = 0;
+      for (let k = 0; k <= Math.min(width - 1, radius); k++) sum += src[base + k]!;
+      for (let x = 0; x < width; x++) {
+        dst[base + x] = sum * scale;
+        if (x + radius + 1 < width) sum += src[base + x + radius + 1]!;
+        if (x - radius >= 0) sum -= src[base + x - radius]!;
+      }
+    }
+    return;
+  }
+  // Down the columns, a whole row at a time, so memory is read in order.
+  const sums = new Float64Array(width);
+  for (let y = 0; y <= Math.min(height - 1, radius); y++) {
+    for (let x = 0; x < width; x++) sums[x]! += src[y * width + x]!;
+  }
   for (let y = 0; y < height; y++) {
     const base = y * width;
-    for (let x = 0; x < width; x++) {
-      const side = water[base + x];
-      let sum = 0;
-      let count = 0;
-      for (let k = Math.max(0, x - radius); k <= Math.min(width - 1, x + radius); k++) {
-        if (water[base + k] === side) {
-          sum += data[base + k]!;
-          count++;
-        }
+    for (let x = 0; x < width; x++) dst[base + x] = sums[x]! * scale;
+    const add = y + radius + 1;
+    const drop = y - radius;
+    if (add < height) for (let x = 0; x < width; x++) sums[x]! += src[add * width + x]!;
+    if (drop >= 0) for (let x = 0; x < width; x++) sums[x]! -= src[drop * width + x]!;
+  }
+}
+
+/** Two box passes in each direction: a soft bell of sigma about `radius` over 1.2. */
+function gaussian(
+  a: Float32Array,
+  scratch: Float32Array,
+  width: number,
+  height: number,
+  r: number,
+) {
+  for (let pass = 0; pass < 2; pass++) {
+    boxPass(a, scratch, width, height, r, false);
+    boxPass(scratch, a, width, height, r, true);
+  }
+}
+
+/**
+ * Azgaar's heights are whole numbers per Voronoi cell, so the raster is a mosaic of flat tiles
+ * with steps between them, which the shading turns into terraces. A gaussian a bit under one
+ * cell wide (sigma half an average cell's diameter) rounds the steps into slopes. Land is
+ * averaged with the water beside it counted as land at the shoreline, so coasts slope down to
+ * the sea instead of standing as a low cliff; land is then held just above the sea level and
+ * water only averages water, so the coastline stays exactly where Azgaar drew it.
+ */
+function blur(
+  data: Uint16Array,
+  water: Uint8Array,
+  width: number,
+  height: number,
+  cellCount: number,
+) {
+  const cellDiameter = Math.sqrt((width * height) / Math.max(1, cellCount));
+  const radius = Math.min(48, Math.max(2, Math.round(cellDiameter * 0.6)));
+  const total = data.length;
+  const values = new Float32Array(total);
+  const weights = new Float32Array(total);
+  const scratch = new Float32Array(total);
+  const result = new Uint16Array(total);
+  const shore = Math.floor(SEA_LEVEL * RASTER_MAX) + 1;
+  for (const side of [0, 1]) {
+    for (let i = 0; i < total; i++) {
+      if (side === 0) {
+        // Land: water counts too, as if it were land at the shoreline.
+        weights[i] = 1;
+        values[i] = water[i] ? shore : data[i]!;
+      } else {
+        const on = water[i] === 1 ? 1 : 0;
+        weights[i] = on;
+        values[i] = on ? data[i]! : 0;
       }
-      tmp[base + x] = Math.round(sum / count);
+    }
+    gaussian(values, scratch, width, height, radius);
+    gaussian(weights, scratch, width, height, radius);
+    for (let i = 0; i < total; i++) {
+      if (water[i] !== side) continue;
+      const v = Math.round(values[i]! / Math.max(weights[i]!, 1e-6));
+      result[i] = side === 0 ? Math.max(shore, v) : v;
     }
   }
-  for (let y = 0; y < height; y++) {
-    const from = Math.max(0, y - radius);
-    const to = Math.min(height - 1, y + radius);
-    for (let x = 0; x < width; x++) {
-      const side = water[y * width + x];
-      let sum = 0;
-      let count = 0;
-      for (let k = from; k <= to; k++) {
-        if (water[k * width + x] === side) {
-          sum += tmp[k * width + x]!;
-          count++;
-        }
-      }
-      data[y * width + x] = Math.round(sum / count);
-    }
-  }
+  data.set(result);
 }
 
 /* ---------- items ---------- */
@@ -629,6 +703,26 @@ function buildItems(source: Source, skipped: string[]): Ranked[] {
   return ranked;
 }
 
+function countKept(kept: Ranked[]): AzgaarCounts {
+  const counts: AzgaarCounts = {
+    countries: 0,
+    capitals: 0,
+    towns: 0,
+    rivers: 0,
+    roads: 0,
+    markers: 0,
+  };
+  for (const { category, item } of kept) {
+    if (category === 'country') counts.countries += item.kind === 'label' ? 1 : 0;
+    else if (category === 'capital') counts.capitals++;
+    else if (category === 'town') counts.towns++;
+    else if (category === 'river') counts.rivers++;
+    else if (category === 'route') counts.roads++;
+    else counts.markers++;
+  }
+  return counts;
+}
+
 /** Turns an Azgaar "JSON: Full" export into a height raster and map items. */
 export function azgaarToMap(json: unknown, opts: AzgaarOptions): AzgaarMap {
   const source = readSource(json);
@@ -664,6 +758,7 @@ export function azgaarToMap(json: unknown, opts: AzgaarOptions): AzgaarMap {
     seaLevel: SEA_LEVEL,
     raster,
     items: kept.map((r) => r.item),
+    counts: countKept(kept),
     skipped,
   };
 }

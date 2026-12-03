@@ -307,6 +307,12 @@ interface Mass {
   r: number;
 }
 
+/** A mass stretched along an axis: its angle, and how much longer than wide it is. */
+interface IslandMass extends Mass {
+  a: number;
+  asp: number;
+}
+
 /** A spur of foothills running from Kaldor's spine toward Vesh, in chart units: x, y, height, radius. */
 const SPUR: [number, number, number, number][] = [
   [1318, 828, 0.62, 68],
@@ -346,15 +352,33 @@ export function generateSampleHeight(
   });
   const { sdf } = buildSdf(rings, grid);
 
-  // Mountain masses: the chart's peaks, the spur, and the outliers.
+  // Mountain masses: the chart's peaks and the spur, broad and soft; the islands' own peaks are
+  // each a short ridge with shoulders and a satellite knob or two, laid at its own angle, so that
+  // a summit reads as a crest and not as a cone.
   const masses: Mass[] = [];
   for (const p of geometry.peaks) {
-    masses.push({ x: p.x, y: p.y, h: 0.5 + 0.34 * ((p.s - 0.9) / 0.7), r: 44 + 28 * p.s });
+    masses.push({ x: p.x, y: p.y, h: 0.5 + 0.34 * ((p.s - 0.9) / 0.7), r: 52 + 30 * p.s });
   }
-  for (const p of geometry.outlierPeaks) {
-    masses.push({ x: p.x, y: p.y, h: 0.42 + 0.3 * ((p.s - 0.7) / 0.4), r: 30 + 22 * p.s });
-  }
-  for (const [x, y, mh, r] of SPUR) masses.push({ x, y, h: mh, r });
+  const islandMasses: IslandMass[] = [];
+  geometry.outlierPeaks.forEach((p, k) => {
+    const a = (hash(k, 3, 17) - 0.5) * Math.PI * 1.6 + 0.4;
+    const r = 30 + 22 * p.s;
+    const h = 0.4 + 0.26 * ((p.s - 0.7) / 0.4);
+    islandMasses.push({ x: p.x, y: p.y, h, r, a, asp: 1.55 + hash(k, 5, 17) * 0.8 });
+    for (const sgn of [-1, 1]) {
+      const along = sgn * r * (1.5 + hash(k, 7 + sgn, 17) * 0.9);
+      const off = (hash(k, 11 + sgn, 17) - 0.5) * r * 0.9;
+      islandMasses.push({
+        x: p.x + Math.cos(a) * along - Math.sin(a) * off,
+        y: p.y + Math.sin(a) * along + Math.cos(a) * off,
+        h: h * (0.42 + hash(k, 13 + sgn, 17) * 0.22),
+        r: r * (0.62 + hash(k, 19 + sgn, 17) * 0.2),
+        a: a + (hash(k, 23 + sgn, 17) - 0.5) * 0.9,
+        asp: 1.3,
+      });
+    }
+  });
+  for (const [x, y, mh, r] of SPUR) masses.push({ x, y, h: mh * 0.9, r: r * 1.15 });
   const spine = [...geometry.peaks].sort((a, b) => a.x - b.x);
   const spineSegs: [number, number, number, number][] = [];
   for (let i = 0; i + 1 < spine.length; i++) {
@@ -381,7 +405,7 @@ export function generateSampleHeight(
       const y = (j + 0.5) * sy;
       const wx = x + (fbm(x * 0.006 + 11, y * 0.006 + 3, 3, 3) - 0.5) * 90;
       const wy = y + (fbm(x * 0.006 - 5, y * 0.006 + 41, 3, 4) - 0.5) * 90;
-      // Mountain mass.
+      // The main range: a broad massif that thins to spurs and foothills.
       let sum = 0;
       for (const m of masses) {
         const d2 = ((wx - m.x) * (wx - m.x) + (wy - m.y) * (wy - m.y)) / (m.r * m.r);
@@ -389,19 +413,41 @@ export function generateSampleHeight(
       }
       for (const s of spineSegs) {
         const dd = distToSegment(wx, wy, s[0], s[1], s[2], s[3]);
-        if (dd < 140) sum += 0.55 * Math.exp(-((dd / 52) * (dd / 52)));
+        if (dd < 160) sum += 0.5 * Math.exp(-((dd / 62) * (dd / 62)));
       }
-      const mountain = 1 - Math.exp(-1.25 * sum);
-      const rock = ridged(wx * 0.0125, wy * 0.0125, 6, 21);
-      const rise = 0.17 * (1 - Math.exp(-d / 85)) * (0.75 + 0.5 * fbm(x * 0.004, y * 0.004, 3, 8));
-      const roll = Math.max(0, fbm(x * 0.0058 + 20, y * 0.0058 - 7, 4, 5) - 0.36) * 0.34;
-      const fine =
-        (fbm(x * 0.03, y * 0.03, 3, 6) - 0.5) * 0.03 +
-        (fbm(x * 0.012 + 3, y * 0.012 - 8, 3, 9) - 0.5) * 0.045;
-      let elevation = rise + roll * smooth(15, 150, d) + fine * smooth(10, 60, d);
-      elevation += mountain * (0.16 + 0.95 * Math.pow(rock, 1.35));
-      elevation *= smooth(0, 14, d) * 0.85 + 0.15 * smooth(0, 3, d);
-      elevation = elevation < 0.72 ? elevation : 0.72 + 0.3 * Math.tanh((elevation - 0.72) / 0.3);
+      const mountain = 1 - Math.exp(-1.1 * sum);
+      const rock = mountain > 0.003 ? ridged(wx * 0.0085 + 7, wy * 0.0085 - 3, 4, 21) : 0;
+      // The islands' own peaks: elongated masses, a stronger warp, gentler ridged noise.
+      let sumI = 0;
+      for (const m of islandMasses) {
+        if (
+          Math.abs(x - m.x) > m.r * m.asp * 3.4 + 40 ||
+          Math.abs(y - m.y) > m.r * m.asp * 3.4 + 40
+        ) {
+          continue;
+        }
+        const iw = x + (fbm(x * 0.013 + 5, y * 0.013 + 9, 3, 61) - 0.5) * 70;
+        const jw = y + (fbm(x * 0.013 - 8, y * 0.013 + 2, 3, 62) - 0.5) * 70;
+        const ca = Math.cos(m.a);
+        const sa = Math.sin(m.a);
+        const ux = ((iw - m.x) * ca + (jw - m.y) * sa) / (m.r * m.asp);
+        const uy = (-(iw - m.x) * sa + (jw - m.y) * ca) / m.r;
+        const d2 = ux * ux + uy * uy;
+        if (d2 < 9) sumI += m.h * Math.exp(-d2);
+      }
+      const islandMountain = 1 - Math.exp(-1.4 * sumI);
+      const islandRock = sumI > 0.003 ? ridged(x * 0.011 + 3, y * 0.011 - 5, 3, 71) : 0;
+      // Lowland uses a good share of the range: a long rise from the coast, rolling hills, and
+      // low swells, so that even flat country has relief to shade.
+      const rise = 0.2 * (1 - Math.exp(-d / 110)) * (0.75 + 0.5 * fbm(x * 0.004, y * 0.004, 3, 8));
+      const roll = Math.max(0, fbm(x * 0.0058 + 20, y * 0.0058 - 7, 4, 5) - 0.34) * 0.5;
+      const swell = (fbm(x * 0.017 + 9, y * 0.017 + 4, 4, 6) - 0.5) * 0.1;
+      let elevation = rise + roll * smooth(15, 150, d) + swell * smooth(8, 60, d);
+      elevation += mountain * (0.14 + 0.62 * Math.pow(rock, 1.15));
+      elevation += islandMountain * (0.12 + 0.46 * islandRock);
+      elevation *= smooth(0, 22, d) * 0.88 + 0.12 * smooth(0, 3, d);
+      // The top is compressed, so summits are a few times the foothills and not ten.
+      elevation = elevation < 0.55 ? elevation : 0.55 + 0.4 * Math.tanh((elevation - 0.55) / 0.4);
       elevation = Math.min(1, Math.max(0.002, elevation));
       data[idx] = sea + 1 + Math.round(elevation * landRange);
     }

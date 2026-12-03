@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_IMPORT_ITEMS } from '../geojson-import';
 import { dayNumberSchema } from './calendar';
 import { colorSchema, iconSchema, idSchema, visibilitySchema } from './common';
 
@@ -123,6 +124,13 @@ export const blankMapSchema = z.object({
   entityId: idSchema.nullable().default(null),
   visibility: visibilitySchema.default('gm'),
   shape: z.enum(['square', 'wide', 'tall']).default('square'),
+  /** An exact size in pixels, for a canvas that must match another tool's map; beats `shape`. */
+  size: z
+    .object({
+      width: z.number().int().min(256).max(8192),
+      height: z.number().int().min(256).max(8192),
+    })
+    .optional(),
   /** The canvas colour. */
   background: colorSchema.default('#efe6d2'),
 });
@@ -189,6 +197,32 @@ export function pointCountProblem(kind: FeatureKind, points: readonly unknown[])
   const noun = min === max ? `${min} point` : `${min} to ${max} points`;
   return `A ${FEATURE_KIND_LABELS[kind].toLowerCase()} takes ${noun}`;
 }
+
+/** One place, label, road or area to bring onto a map, with points as 0-1 fractions of it. */
+export const mapItemImportSchema = z
+  .object({
+    kind: z.enum(['pin', 'label', 'path', 'region']),
+    points: z.array(pointSchema).min(1).max(500),
+    label: z.string().trim().max(120).optional(),
+    /** Dropped, not refused, when it isn't one of the known icon names. */
+    icon: z.string().trim().max(40).optional(),
+  })
+  .superRefine((item, ctx) => {
+    const problem = pointCountProblem(item.kind, item.points);
+    if (problem) ctx.addIssue({ code: 'custom', path: ['points'], message: problem });
+    if (item.kind === 'label' && !item.label) {
+      ctx.addIssue({ code: 'custom', path: ['label'], message: 'A text label needs some text' });
+    }
+  });
+
+/** Items from another tool (such as Azgaar), optionally gathered on a layer of their own. */
+export const mapItemsImportSchema = z.object({
+  items: z.array(mapItemImportSchema).min(1, 'There is nothing to import').max(MAX_IMPORT_ITEMS),
+  visibility: visibilitySchema.default('gm'),
+  /** When given, a layer with this name is made and the items go on it. */
+  layerName: z.string().trim().min(1).max(60).optional(),
+});
+export type MapItemsImportInput = z.input<typeof mapItemsImportSchema>;
 
 const layerNameSchema = z.string().trim().min(1, 'Name is required').max(60);
 

@@ -13,6 +13,7 @@ import { errorMessage } from '@/api/client';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EntityIcon } from '@/components/entity-icon';
 import { ExportVtt } from '@/components/atlas/export-vtt';
+import { HeightSettings } from '@/components/atlas/height-settings';
 import { ImportGeoJson } from '@/components/atlas/import-geojson';
 import { EntityPicker } from '@/components/entity-picker';
 import { Button } from '@/components/ui/button';
@@ -171,6 +172,7 @@ export function MapSettingsDialog({
         </section>
         <ImportGeoJson map={map} />
         <ExportVtt map={map} />
+        {map.status === 'ready' ? <HeightSettings map={map} /> : null}
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="settings-name">Name</Label>

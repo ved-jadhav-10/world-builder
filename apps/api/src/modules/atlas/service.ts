@@ -22,6 +22,7 @@ import {
   BLANK_MAP_SHAPES,
   buildUniversalVtt,
   DEFAULT_RELIEF,
+  ENTITY_ICON_NAMES,
   HEIGHT_MAX,
   heightRasterSize,
   rasterFromBytes,
@@ -43,8 +44,10 @@ import {
   type AtlasMap,
   type blankMapSchema,
   type geojsonImportSchema,
+  type mapItemsImportSchema,
   type AtlasSearchResult,
   type EntityMapLink,
+  type HeightRaster,
   type featureCreateSchema,
   type featureUpdateSchema,
   type MapEntityRef,
@@ -54,9 +57,10 @@ import {
   type layerUpdateSchema,
   type mapCreateSchema,
   type MapPoint,
+  type Visibility,
   type mapUpdateSchema,
 } from '@atlas/shared';
-import type { DbOrTx } from '../../db/client';
+import type { Db, DbOrTx } from '../../db/client';
 import { entities, mapFeatures, mapLayers, maps } from '../../db/schema';
 import { badRequest, conflict, notFound } from '../../errors';
 import sharp from '../../lib/sharp';
@@ -64,6 +68,7 @@ import { uploadsDir } from '../../lib/storage';
 import { visibleTo } from '../../lib/visibility';
 import { getEntityRow } from '../entities/service';
 import { heightPath, mapDir, originalPath, removeMapFiles, thumbnailPath, tilePath } from './files';
+import { dequantise } from './height-smooth';
 import { enqueueTiling, inspectImage, type TilingLog } from './tiling';
 
 type MapRow = typeof maps.$inferSelect;
@@ -264,7 +269,7 @@ export async function createBlankMap(
   input: z.output<typeof blankMapSchema>,
   log: TilingLog,
 ): Promise<AtlasMap> {
-  const { width, height } = BLANK_MAP_SHAPES[input.shape];
+  const { width, height } = input.size ?? BLANK_MAP_SHAPES[input.shape];
   const directory = uploadsDir();
   await mkdir(directory, { recursive: true });
   const path = join(directory, randomUUID());
@@ -295,16 +300,61 @@ export async function importGeoJson(
   if (items.length === 0) {
     throw badRequest('We found no places, roads or areas in that file.');
   }
+  await insertImportedItems(db, worldId, mapId, items, { visibility: 'gm', layerId: null });
+  return { created: items.length, skipped };
+}
+
+interface ImportedItem {
+  kind: 'pin' | 'label' | 'path' | 'region';
+  points: MapPoint[];
+  label?: string;
+  icon?: string;
+}
+
+/** Adds imported items to a map in one statement, rounded the way hand-drawn ones are. */
+async function insertImportedItems(
+  db: DbOrTx,
+  worldId: string,
+  mapId: string,
+  items: readonly ImportedItem[],
+  options: { visibility: Visibility; layerId: string | null },
+): Promise<void> {
+  if (items.length === 0) return;
   await db.insert(mapFeatures).values(
     items.map((item) => ({
       worldId,
       mapId,
       kind: item.kind,
-      points: item.points,
-      label: item.label,
+      points: roundPoints(item.points),
+      label: item.label ?? '',
+      icon: item.icon && ENTITY_ICON_NAMES.includes(item.icon) ? item.icon : null,
+      layerId: options.layerId,
+      visibility: options.visibility,
     })),
   );
-  return { created: items.length, skipped };
+}
+
+/**
+ * Brings items from another tool (such as Azgaar) onto a map. With a layer name they all go on
+ * a new layer, so they can be switched off together. All or nothing.
+ */
+export async function importMapItems(
+  db: Db,
+  worldId: string,
+  mapId: string,
+  input: z.output<typeof mapItemsImportSchema>,
+): Promise<{ created: number; layerId: string | null }> {
+  await getMapRow(db, worldId, mapId);
+  return db.transaction(async (tx) => {
+    const layer = input.layerName
+      ? await createLayer(tx, worldId, mapId, { name: input.layerName, visibleByDefault: true })
+      : null;
+    await insertImportedItems(tx, worldId, mapId, input.items, {
+      visibility: input.visibility,
+      layerId: layer?.id ?? null,
+    });
+    return { created: input.items.length, layerId: layer?.id ?? null };
+  });
 }
 
 export async function updateMap(
@@ -479,6 +529,11 @@ export async function importHeight(
 ): Promise<{ heightVersion: number }> {
   const map = await getMapRow(db, worldId, mapId);
   await inspectImage(imagePath); // Rejects anything that is not an image we can read.
+  // Pictures of 8 bits or fewer have 256 levels at most, which would show as terraces.
+  const eightBit = await sharp(imagePath, { limitInputPixels: false })
+    .metadata()
+    .then((meta) => meta.depth === 'uchar' || meta.depth === 'char')
+    .catch(() => false);
   const size = heightRasterSize(map.width, map.height);
   let pixels: Buffer;
   try {
@@ -502,7 +557,11 @@ export async function importHeight(
   const values = new Uint16Array(
     pixels.buffer.slice(pixels.byteOffset, pixels.byteOffset + pixels.byteLength),
   );
-  return putHeight(db, worldId, mapId, rasterToBytes({ ...size, data: values }));
+  const field: HeightRaster = { ...size, data: values };
+  if (eightBit) {
+    dequantise(field, seaLevelValue({ ...DEFAULT_RELIEF, ...map.relief }.seaLevel));
+  }
+  return putHeight(db, worldId, mapId, rasterToBytes(field));
 }
 
 /** Removes a map's height field. */

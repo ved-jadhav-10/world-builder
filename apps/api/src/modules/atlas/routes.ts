@@ -15,6 +15,7 @@ import {
   MAX_MAP_BYTES,
   mapCreateSchema,
   mapItemParamsSchema,
+  mapItemsImportSchema,
   mapUpdateSchema,
   tileParamsSchema,
   vttExportQuerySchema,
@@ -43,6 +44,7 @@ import {
   getMap,
   importGeoJson,
   importHeight,
+  importMapItems,
   listEntityMapLinks,
   listFeatures,
   listLayers,
@@ -129,6 +131,24 @@ export const atlasRoutes: FastifyPluginAsyncZod = async (app) => {
         request.body,
       );
       return reply.status(201).send(result);
+    },
+  );
+
+  // Places, roads and areas from another tool (Azgaar), all or nothing, optionally on their own layer.
+  app.post(
+    '/maps/:id/import/items',
+    {
+      onRequest: requireRole('editor'),
+      schema: { params: mapItemParamsSchema, body: mapItemsImportSchema },
+    },
+    async (request, reply) => {
+      const result = await importMapItems(
+        db,
+        currentWorldId(request),
+        request.params.id,
+        request.body,
+      );
+      return reply.status(201).send({ created: result.created });
     },
   );
 

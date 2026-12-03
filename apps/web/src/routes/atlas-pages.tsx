@@ -1,7 +1,9 @@
-import { CircleAlert, Map as MapIcon, Upload } from 'lucide-react';
+import { useState } from 'react';
+import { CircleAlert, FileJson, Map as MapIcon, Upload } from 'lucide-react';
 import { Link } from 'react-router';
 import type { AtlasMap } from '@atlas/shared';
 import { thumbnailUrl, useMaps } from '@/api/atlas-queries';
+import { ImportAzgaarDialog } from '@/components/atlas/import-azgaar';
 import { UploadMapDialog } from '@/components/atlas/upload-map-dialog';
 import { Button } from '@/components/ui/button';
 import { EmptyState, PageSpinner, Spinner } from '@/components/ui/misc';
@@ -75,50 +77,67 @@ function MapCard({ map, maps }: { map: AtlasMap; maps: AtlasMap[] }) {
 export function AtlasIndexPage() {
   const { world, canEdit } = useWorld();
   const { data: maps, isPending } = useMaps(world.id);
+  // Kept here, not inside the buttons' branch: the page swaps from the empty state to the list the
+  // moment the first map exists, which must not close the import dialog while it reports back.
+  const [azgaarOpen, setAzgaarOpen] = useState(false);
 
   if (isPending) return <PageSpinner />;
   const topLevel = (maps ?? []).filter((m) => m.parentId === null);
 
   const upload = (
-    <UploadMapDialog
-      trigger={
-        <Button>
-          <Upload /> Upload a map
-        </Button>
-      }
-    />
+    <div className="flex flex-wrap gap-2">
+      <UploadMapDialog
+        trigger={
+          <Button>
+            <Upload /> Upload a map
+          </Button>
+        }
+      />
+      <Button variant="outline" onClick={() => setAzgaarOpen(true)}>
+        <FileJson /> Import from Azgaar
+      </Button>
+    </div>
   );
+  const azgaar = canEdit ? (
+    <ImportAzgaarDialog open={azgaarOpen} onOpenChange={setAzgaarOpen} />
+  ) : null;
 
   if (!maps?.length) {
     return (
-      <EmptyState icon={<MapIcon />} title="Start your atlas">
-        <p>
-          Upload a map from Inkarnate, Wonderdraft, Azgaar or any image. It is cut into tiles so
-          even huge maps zoom smoothly. Then pin places, draw roads and borders, and open maps
-          inside maps.
-        </p>
-        {canEdit ? <div className="mt-4">{upload}</div> : null}
-      </EmptyState>
+      <>
+        <EmptyState icon={<MapIcon />} title="Start your atlas">
+          <p>
+            Upload a map from Inkarnate, Wonderdraft, Azgaar or any image. It is cut into tiles so
+            even huge maps zoom smoothly. Then pin places, draw roads and borders, and open maps
+            inside maps.
+          </p>
+          {canEdit ? <div className="mt-4">{upload}</div> : null}
+        </EmptyState>
+        {azgaar}
+      </>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium text-muted-foreground">Atlas</p>
-          <h1 className="font-serif text-3xl font-semibold">Maps</h1>
-          <p className="mt-1 text-muted-foreground">
-            {maps.length} {maps.length === 1 ? 'map' : 'maps'}
-          </p>
+    <>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium text-muted-foreground">Atlas</p>
+            <h1 className="font-serif text-3xl font-semibold">Maps</h1>
+            <p className="mt-1 text-muted-foreground">
+              {maps.length} {maps.length === 1 ? 'map' : 'maps'}
+            </p>
+          </div>
+          {canEdit ? upload : null}
         </div>
-        {canEdit ? upload : null}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {topLevel.map((map) => (
+            <MapCard key={map.id} map={map} maps={maps} />
+          ))}
+        </div>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {topLevel.map((map) => (
-          <MapCard key={map.id} map={map} maps={maps} />
-        ))}
-      </div>
-    </div>
+      {azgaar}
+    </>
   );
 }

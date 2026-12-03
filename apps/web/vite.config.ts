@@ -14,7 +14,19 @@ export default defineConfig({
   // Pre-bundle what the lazily loaded scene editor and map viewer import, so opening the first
   // scene or map in dev does not trigger a dependency re-optimisation and page reload.
   optimizeDeps: {
-    include: ['@tiptap/pm/state', '@tiptap/pm/view', 'leaflet', 'react-dom/server', 'fflate'],
+    include: [
+      '@tiptap/pm/state',
+      '@tiptap/pm/view',
+      'leaflet',
+      'react-dom/server',
+      'fflate',
+      'three',
+      'three/addons/controls/OrbitControls.js',
+      'three/addons/lines/Line2.js',
+      'three/addons/lines/LineGeometry.js',
+      'three/addons/lines/LineMaterial.js',
+      'three/addons/renderers/CSS2DRenderer.js',
+    ],
   },
   server: {
     port: 5173,

@@ -53,11 +53,12 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **Map prep notes on pins** (GM-only notes, never sent to players) (M13).
 - [x] **Journey lines**, routes with dated stops that show how far along they are on any date (M29). **Pointcrawl or node maps** too: blank canvas maps and a route finder (M30).
 - [x] **Fog of war** and reveals for players (M31); light annotation tools: arrows and circles beside the pins, labels, paths and regions (M29).
-- [x] **Map art importers**: SVG exports are drawn into a map picture, and a GeoJSON file brings places, roads and areas in as items (M30). Still to do: hex and grid overlays and a vector map editor [v3], and Azgaar's own .map format.
+- [x] **Map art importers**: SVG exports are drawn into a map picture, and a GeoJSON file brings places, roads and areas in as items (M30). Azgaar's full JSON export comes in as a map with its height, countries, towns, rivers and roads (M55). Still to do: hex and grid overlays and a vector map editor [v3].
 - [x] **Calendars:** several calendars per world, timeline tracks by tag as well as by type, and **calendar reminders** (a world "today" and a coming-up list with yearly anniversaries) (M28). Still to do: reminders as notifications, and showing a date in the other calendars on entry pages.
 - [x] **Progressions** for relationships, names and aliases (M26). Still to do: the as-of Atlas (borders by year) and as-of manuscript.
 - [x] **Timeline playback** (a play bar that moves the marker, with an "on this date" list) and **chronicles playback** (the map's as-of date plays through time: dated items, journeys and dated places appear, move and go where they happen) (M32).
 - [x] **Continuity checker:** warns when a dead character reappears, a narrator is outside their life, a parent is younger than a child, a link starts outside someone's life, an item has two owners or a narrator is in two places at once (M12). Still to do: travel feasibility from map distances, and age against species lifespan [v2].
+- [x] **Height and 3D relief** for any map: paint height or import a greyscale height image, relief shading in 2D, and a 3D view with pins and lines on the ground, for players too with fog kept (M54). Still to do: the map painting editor (painted ground types, ink coastlines, stamps), only if people ask to draw maps in the app.
 - [x] **Universal VTT export** (a map's picture, grid, walls and lights as a .dd2vtt file) and a **token maker** (ring-and-crop PNG tokens made in the browser) (M33).
 
 ## D. Running the game (GM tools)
