@@ -136,6 +136,19 @@ export const geojsonImportSchema = z.object({
 });
 export type GeoJsonImportInput = z.input<typeof geojsonImportSchema>;
 
+/** How a map's height field is shown in relief (3D view and shading). */
+export const reliefSchema = z.object({
+  exaggeration: z.number().min(0.1).max(10),
+  /** Degrees; 0 lights the map from the north-west, turning clockwise. */
+  sunAzimuth: z.number().min(0).max(360),
+  /** A fraction of the height range; at or below it is water. */
+  seaLevel: z.number().min(0).max(1),
+  shading: z.number().min(0).max(1),
+  shadingOn: z.boolean(),
+});
+/** What a PATCH may send: any of the relief settings, merged onto the ones already stored. */
+export const reliefUpdateSchema = reliefSchema.partial();
+
 export const mapUpdateSchema = z.object({
   name: mapNameSchema.optional(),
   description: mapDescriptionSchema.optional(),
@@ -146,6 +159,8 @@ export const mapUpdateSchema = z.object({
   scale: mapScaleSchema.nullable().optional(),
   /** With fog on, players see only the areas marked Reveal. */
   fogEnabled: z.boolean().optional(),
+  /** Relief settings to change; the rest stay as they are. */
+  relief: reliefUpdateSchema.optional(),
 });
 export type MapUpdateInput = z.input<typeof mapUpdateSchema>;
 

@@ -31,6 +31,29 @@ export function levelSize(width: number, height: number, z: number) {
   return { width: width * scale, height: height * scale };
 }
 
+/** The revealed areas as white polygons, in a canvas where the map is `level` pixels across. */
+function revealShapes(
+  reveals: readonly MapPoint[][],
+  level: { width: number; height: number },
+  offset: { x: number; y: number },
+): string {
+  return reveals
+    .map((area) => {
+      const points = area
+        .map(([fx, fy]) => {
+          const x = fx * level.width - offset.x;
+          const y = fy * level.height - offset.y;
+          return `${x.toFixed(2)},${y.toFixed(2)}`;
+        })
+        .join(' ');
+      return `<polygon points="${points}" fill="#fff"/>`;
+    })
+    .join('');
+}
+
+const maskSvg = (width: number, height: number, shapes: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${shapes}</svg>`;
+
 /**
  * An SVG the size of one tile with the revealed areas filled white and everything else clear.
  * Used as a mask: the tile shows only where it is white.
@@ -41,17 +64,17 @@ export function revealMaskSvg(
   tile: { z: number; x: number; y: number },
 ): string {
   const level = levelSize(map.width, map.height, tile.z);
-  const shapes = reveals
-    .map((area) => {
-      const points = area
-        .map(([fx, fy]) => {
-          const x = fx * level.width - tile.x * TILE_SIZE;
-          const y = fy * level.height - tile.y * TILE_SIZE;
-          return `${x.toFixed(2)},${y.toFixed(2)}`;
-        })
-        .join(' ');
-      return `<polygon points="${points}" fill="#fff"/>`;
-    })
-    .join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${TILE_SIZE}" height="${TILE_SIZE}" viewBox="0 0 ${TILE_SIZE} ${TILE_SIZE}">${shapes}</svg>`;
+  const shapes = revealShapes(reveals, level, { x: tile.x * TILE_SIZE, y: tile.y * TILE_SIZE });
+  return maskSvg(TILE_SIZE, TILE_SIZE, shapes);
+}
+
+/**
+ * The same mask for the whole map at `size` pixels, such as a height raster's size: white where
+ * a player may see, clear elsewhere.
+ */
+export function revealMaskSvgFull(
+  reveals: readonly MapPoint[][],
+  size: { width: number; height: number },
+): string {
+  return maskSvg(size.width, size.height, revealShapes(reveals, size, { x: 0, y: 0 }));
 }

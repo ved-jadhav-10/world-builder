@@ -33,6 +33,7 @@ import {
   type GmWidget,
   type MapPoint,
   type MapScale,
+  type Relief,
   type ProgressionChanges,
   type RichTextDoc,
 } from '@atlas/shared';
@@ -382,6 +383,10 @@ export const maps = pgTable(
     scale: jsonb('scale').$type<MapScale>(),
     /** Fog of war: other audiences see only the areas of kind "reveal". */
     fogEnabled: boolean('fog_enabled').notNull().default(false),
+    /** Goes up each time the height field (height.u16) is saved; null = the map has none. */
+    heightVersion: integer('height_version'),
+    /** Relief settings, stored partially; null = the defaults. */
+    relief: jsonb('relief').$type<Partial<Relief>>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

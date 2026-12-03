@@ -12,6 +12,10 @@ export const mapDir = (worldId: string, mapId: string) =>
 export const originalPath = (worldId: string, mapId: string) =>
   join(mapDir(worldId, mapId), 'original');
 
+/** The height field: little-endian 16-bit values, row by row (see heightfield.ts in shared). */
+export const heightPath = (worldId: string, mapId: string) =>
+  join(mapDir(worldId, mapId), 'height.u16');
+
 export const tilesDir = (worldId: string, mapId: string) => join(mapDir(worldId, mapId), 'tiles');
 
 export const thumbnailPath = (worldId: string, mapId: string) =>

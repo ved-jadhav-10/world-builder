@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   and,
@@ -21,6 +21,14 @@ import type { z } from 'zod';
 import {
   BLANK_MAP_SHAPES,
   buildUniversalVtt,
+  DEFAULT_RELIEF,
+  HEIGHT_MAX,
+  heightRasterSize,
+  rasterFromBytes,
+  rasterToBytes,
+  resizeRaster,
+  revealMaskSvgFull,
+  seaLevelValue,
   MAX_MAP_PIXELS,
   VTT_MAX_IMAGE_SIDE,
   FOG_COLOR,
@@ -55,8 +63,8 @@ import sharp from '../../lib/sharp';
 import { uploadsDir } from '../../lib/storage';
 import { visibleTo } from '../../lib/visibility';
 import { getEntityRow } from '../entities/service';
-import { mapDir, originalPath, removeMapFiles, thumbnailPath, tilePath } from './files';
-import { enqueueTiling, type TilingLog } from './tiling';
+import { heightPath, mapDir, originalPath, removeMapFiles, thumbnailPath, tilePath } from './files';
+import { enqueueTiling, inspectImage, type TilingLog } from './tiling';
 
 type MapRow = typeof maps.$inferSelect;
 
@@ -130,6 +138,8 @@ function toMap(
     imageVersion: map.imageVersion,
     scale: map.scale,
     fogEnabled: map.fogEnabled,
+    heightVersion: map.heightVersion,
+    relief: { ...DEFAULT_RELIEF, ...map.relief },
     entityId: view ? (entity?.id ?? null) : map.entityId,
     entity,
     visibility: map.visibility,
@@ -306,7 +316,13 @@ export async function updateMap(
   const existing = await getMapRow(db, worldId, mapId);
   if (input.parentId) await assertParent(db, worldId, existing.id, input.parentId);
   if (input.entityId) await getEntityRow(db, worldId, input.entityId);
-  await db.update(maps).set(input).where(eq(maps.id, existing.id));
+  const { relief, ...rest } = input;
+  // Relief arrives as just the settings that changed; the rest stay as they were.
+  const merged = relief ? { ...existing.relief, ...relief } : undefined;
+  await db
+    .update(maps)
+    .set({ ...rest, ...(merged ? { relief: merged } : {}) })
+    .where(eq(maps.id, existing.id));
   return getMap(db, worldId, mapId);
 }
 
@@ -334,6 +350,7 @@ export async function replaceMapImage(
   }
   await mkdir(mapDir(worldId, mapId), { recursive: true });
   await rename(image.path, originalPath(worldId, mapId));
+  const heightChange = await refitHeight(existing, image);
   await db
     .update(maps)
     .set({
@@ -342,6 +359,7 @@ export async function replaceMapImage(
       imageVersion: sql`${maps.imageVersion} + 1`,
       status: 'processing',
       error: '',
+      ...heightChange,
     })
     .where(eq(maps.id, existing.id));
   const replaced = await getMap(db, worldId, mapId);
@@ -411,6 +429,161 @@ async function fogTile(
     .composite([{ input: revealed }])
     .webp({ quality: 80 })
     .toBuffer();
+}
+
+// ---- Height field ----------------------------------------------------------
+
+/** Writes bytes to a map file in one step, so a reader never sees half a file. */
+async function writeAtomically(path: string, data: Uint8Array): Promise<void> {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, data);
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+/** Saves a map's height field and bumps its version. `bytes` must be exactly the raster size. */
+export async function putHeight(
+  db: DbOrTx,
+  worldId: string,
+  mapId: string,
+  bytes: Uint8Array,
+): Promise<{ heightVersion: number }> {
+  const map = await getMapRow(db, worldId, mapId);
+  const size = heightRasterSize(map.width, map.height);
+  const expected = size.width * size.height * 2;
+  if (bytes.byteLength !== expected) {
+    throw badRequest(
+      `The height field for this map is ${size.width} x ${size.height}, which is ${expected} bytes; this was ${bytes.byteLength}.`,
+    );
+  }
+  await mkdir(mapDir(worldId, mapId), { recursive: true });
+  await writeAtomically(heightPath(worldId, mapId), bytes);
+  const [row] = await db
+    .update(maps)
+    .set({ heightVersion: sql`coalesce(${maps.heightVersion}, 0) + 1` })
+    .where(eq(maps.id, map.id))
+    .returning({ heightVersion: maps.heightVersion });
+  return { heightVersion: row!.heightVersion! };
+}
+
+/** Turns a picture into a height field: lighter is higher. Any common image format will do. */
+export async function importHeight(
+  db: DbOrTx,
+  worldId: string,
+  mapId: string,
+  imagePath: string,
+): Promise<{ heightVersion: number }> {
+  const map = await getMapRow(db, worldId, mapId);
+  await inspectImage(imagePath); // Rejects anything that is not an image we can read.
+  const size = heightRasterSize(map.width, map.height);
+  let pixels: Buffer;
+  try {
+    const result = await sharp(imagePath, { limitInputPixels: MAX_MAP_PIXELS })
+      .rotate()
+      // A picture with see-through parts reads as black there.
+      .flatten({ background: '#000000' })
+      .toColourspace('grey16')
+      .resize({ width: size.width, height: size.height, fit: 'fill' })
+      .raw({ depth: 'ushort' })
+      .toBuffer({ resolveWithObject: true });
+    if (result.info.channels !== 1) throw new Error('Not a single channel');
+    pixels = result.data;
+  } catch {
+    throw badRequest('We could not read that picture as a height map.');
+  }
+  if (pixels.byteLength !== size.width * size.height * 2) {
+    throw badRequest('We could not read that picture as a height map.');
+  }
+  // Sharp hands the values over in the machine's own byte order; the file is little-endian.
+  const values = new Uint16Array(
+    pixels.buffer.slice(pixels.byteOffset, pixels.byteOffset + pixels.byteLength),
+  );
+  return putHeight(db, worldId, mapId, rasterToBytes({ ...size, data: values }));
+}
+
+/** Removes a map's height field. */
+export async function deleteHeight(db: DbOrTx, worldId: string, mapId: string): Promise<void> {
+  const map = await getMapRow(db, worldId, mapId);
+  await rm(heightPath(worldId, mapId), { force: true });
+  await db.update(maps).set({ heightVersion: null }).where(eq(maps.id, map.id));
+}
+
+/**
+ * When a map gets a new image, its height field follows if the picture's shape changes the
+ * raster size: it is stretched to the new size, the same way pins and paths stretch. Returns the
+ * columns to change on the map row. A field that cannot be read is dropped rather than kept wrong.
+ */
+async function refitHeight(
+  existing: MapRow,
+  image: { width: number; height: number },
+): Promise<{ heightVersion?: number | null }> {
+  if (existing.heightVersion === null) return {};
+  const from = heightRasterSize(existing.width, existing.height);
+  const to = heightRasterSize(image.width, image.height);
+  if (from.width === to.width && from.height === to.height) return {};
+  const path = heightPath(existing.worldId, existing.id);
+  try {
+    const old = rasterFromBytes(await readFile(path), from);
+    await writeAtomically(path, rasterToBytes(resizeRaster(old, to)));
+    return { heightVersion: existing.heightVersion + 1 };
+  } catch {
+    await rm(path, { force: true });
+    return { heightVersion: null };
+  }
+}
+
+/**
+ * The height field as bytes. Players see sea everywhere the GM has not revealed, when the map
+ * has fog; the GM and everyone else on a map without fog get the file as it is.
+ */
+export async function readHeight(
+  db: DbOrTx,
+  worldId: string,
+  mapId: string,
+  audience: Audience = 'gm',
+): Promise<{ data: Buffer; width: number; height: number }> {
+  const map = await getMapRow(db, worldId, mapId, audience);
+  if (map.heightVersion === null) throw notFound('Height field');
+  const size = heightRasterSize(map.width, map.height);
+  let data: Buffer;
+  try {
+    data = await readFile(heightPath(worldId, mapId));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw notFound('Height field');
+    throw error;
+  }
+  if (data.byteLength !== size.width * size.height * 2) throw notFound('Height field');
+  if (audience === 'gm' || !map.fogEnabled) return { data, ...size };
+  const areas = (await loadFog(db, worldId, audience)).get(mapId) ?? [];
+  const sea = Math.max(0, seaLevelValue({ ...DEFAULT_RELIEF, ...map.relief }.seaLevel) - 1);
+  return { data: await fogHeight(data, areas, size, sea), ...size };
+}
+
+/** Sets every cell outside the revealed areas to open water, so fogged terrain is not sent. */
+async function fogHeight(
+  bytes: Buffer,
+  areas: MapPoint[][],
+  size: { width: number; height: number },
+  sea: number,
+): Promise<Buffer> {
+  const mask = await sharp(Buffer.from(revealMaskSvgFull(areas, size)))
+    .ensureAlpha()
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  if (mask.info.width !== size.width || mask.info.height !== size.height) {
+    throw new Error('The reveal mask is the wrong size');
+  }
+  const out = Buffer.from(bytes); // A copy: the stored field must not change.
+  const level = Math.min(HEIGHT_MAX, sea);
+  for (let i = 0; i < mask.data.length; i++) {
+    if (mask.data[i]! < 128) out.writeUInt16LE(level, i * 2);
+  }
+  return out;
 }
 
 /**

@@ -21,6 +21,7 @@ import {
   worldItemParamsSchema,
 } from '@atlas/shared';
 import { db } from '../../db/client';
+import { badRequest } from '../../errors';
 import { limits } from '../../lib/rate-limits';
 import { receiveUpload } from '../../lib/upload';
 import {
@@ -36,14 +37,18 @@ import {
   createMap,
   deleteFeature,
   deleteLayer,
+  deleteHeight,
   deleteMap,
   exportUniversalVtt,
   getMap,
   importGeoJson,
+  importHeight,
   listEntityMapLinks,
   listFeatures,
   listLayers,
   listMaps,
+  putHeight,
+  readHeight,
   readThumbnail,
   readTile,
   replaceMapImage,
@@ -58,10 +63,19 @@ import { inspectImage, rasterizeIfSvg } from './tiling';
 // Tiles never change for a given map, but they are private: only the browser may keep them.
 const TILE_CACHE = 'private, max-age=31536000, immutable';
 
+// A height field is at most 1024 x 1024 cells of two bytes each, plus a little room.
+const MAX_HEIGHT_BODY = 1024 * 1024 * 2 + 4096;
+
 export const atlasRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(multipart, {
     limits: { fileSize: MAX_MAP_BYTES, files: 1, fields: 10, parts: 12 },
   });
+  // Height fields travel as raw bytes, so this plugin reads that content type as a buffer.
+  app.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer', bodyLimit: MAX_HEIGHT_BODY },
+    (_request, body, done) => done(null, body),
+  );
 
   app.get('/maps', async (request) =>
     listMaps(db, currentWorldId(request), currentAudience(request)),
@@ -230,6 +244,68 @@ export const atlasRoutes: FastifyPluginAsyncZod = async (app) => {
         .header('content-type', 'image/webp')
         .header('cache-control', 'private, max-age=3600')
         .send(image);
+    },
+  );
+
+  // The height field. Players get sea wherever fog hides the map; the cache never keeps it.
+  app.get(
+    '/maps/:id/height',
+    { schema: { params: mapItemParamsSchema } },
+    async (request, reply) => {
+      const field = await readHeight(
+        db,
+        currentWorldId(request),
+        request.params.id,
+        currentAudience(request),
+      );
+      return reply
+        .header('content-type', 'application/octet-stream')
+        .header('x-height-width', String(field.width))
+        .header('x-height-height', String(field.height))
+        .header('cache-control', 'private, no-cache')
+        .send(field.data);
+    },
+  );
+
+  app.put(
+    '/maps/:id/height',
+    {
+      onRequest: requireRole('editor'),
+      bodyLimit: MAX_HEIGHT_BODY,
+      schema: { params: mapItemParamsSchema },
+    },
+    async (request) => {
+      if (!Buffer.isBuffer(request.body)) {
+        throw badRequest('Send the height field as application/octet-stream');
+      }
+      return putHeight(db, currentWorldId(request), request.params.id, request.body);
+    },
+  );
+
+  // A picture becomes the height field: lighter is higher. Sized to the map's raster.
+  app.post(
+    '/maps/:id/height/import',
+    {
+      onRequest: requireRole('editor'),
+      schema: { params: mapItemParamsSchema },
+      config: limits.upload,
+    },
+    async (request) => {
+      const upload = await receiveUpload(request, MAX_MAP_BYTES);
+      try {
+        return await importHeight(db, currentWorldId(request), request.params.id, upload.imagePath);
+      } finally {
+        await rm(upload.imagePath, { force: true });
+      }
+    },
+  );
+
+  app.delete(
+    '/maps/:id/height',
+    { onRequest: requireRole('editor'), schema: { params: mapItemParamsSchema } },
+    async (request, reply) => {
+      await deleteHeight(db, currentWorldId(request), request.params.id);
+      return reply.status(204).send();
     },
   );
 

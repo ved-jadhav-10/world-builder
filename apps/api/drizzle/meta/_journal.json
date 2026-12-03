@@ -225,6 +225,13 @@
       "when": 1795276093234,
       "tag": "0031_boards",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796316932058,
+      "tag": "0032_map_height",
+      "breakpoints": true
     }
   ]
 }

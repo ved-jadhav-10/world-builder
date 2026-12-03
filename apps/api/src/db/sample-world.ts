@@ -23,12 +23,13 @@ import {
   featureCreateSchema,
   mapCreateSchema,
   progressionCreateSchema,
+  rasterToBytes,
   todoCreateSchema,
   type RichTextDoc,
 } from '@atlas/shared';
 import { uploadsDir } from '../lib/storage';
 import sharp from '../lib/sharp';
-import { createFeature, createMap } from '../modules/atlas/service';
+import { createFeature, createMap, putHeight } from '../modules/atlas/service';
 import type { TilingLog } from '../modules/atlas/tiling';
 import { createEntity, updateEntity } from '../modules/entities/service';
 import { listEntityTypes } from '../modules/entity-types/service';
@@ -45,6 +46,7 @@ import { attachTag, createTag } from '../modules/tags/service';
 import { createBoard } from '../modules/boards/service';
 import { createTodo } from '../modules/todos/service';
 import type { Db } from './client';
+import { generateSampleHeight } from './sample-height';
 import { drawSampleMap } from './sample-map';
 
 export const SAMPLE_WORLD = {
@@ -495,6 +497,13 @@ export async function fillSampleWorld(
       log,
     );
     mapId = map.id;
+    // Elevation for the same islands, so the chart can be seen in relief too.
+    await putHeight(
+      db,
+      worldId,
+      mapId,
+      rasterToBytes(generateSampleHeight(chart.geometry, chart.width, chart.height)),
+    );
   } finally {
     // After a successful create the file has moved, so this only cleans up failures.
     await rm(path, { force: true });

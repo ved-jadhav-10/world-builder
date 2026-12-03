@@ -4,6 +4,7 @@ import type { GmWidget } from './schemas/gm-screen';
 import type { DiceResult } from './dice';
 import type { TableRollResult } from './tables';
 import type { MapScale } from './map-tools';
+import type { Relief } from './heightfield';
 import type { ManuscriptProgress, Streaks, WritingDay, WritingGoals } from './writing-stats';
 import type { FeatureKind, FeatureSize, LineStyle, MapPoint, MapStatus } from './schemas/atlas';
 import type { CalendarDef } from './schemas/calendar';
@@ -253,6 +254,10 @@ export interface AtlasMap {
   scale: MapScale | null;
   /** True when players only see the areas the GM has revealed. */
   fogEnabled: boolean;
+  /** Goes up each time the height field is saved; null when the map has none. */
+  heightVersion: number | null;
+  /** How the height field is shown; defaults filled in. */
+  relief: Relief;
   /** The entry this map shows, such as the Location it covers. */
   entityId: string | null;
   entity: MapEntityRef | null;

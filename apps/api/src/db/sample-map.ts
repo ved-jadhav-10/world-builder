@@ -26,11 +26,27 @@ function randomSource(seed: number): () => number {
   };
 }
 
-interface Island {
+export interface Island {
   cx: number;
   cy: number;
   /** Outline points, in order. */
   outline: Point[];
+}
+
+/** A mountain drawn on the chart: where, how big (a 0.7 to 1.6 scale) and on which island. */
+export interface SamplePeak {
+  x: number;
+  y: number;
+  s: number;
+  /** 0 is Kaldor, the main island; 1 and up are the outliers. */
+  island: number;
+}
+
+/** The chart's geometry in chart pixels, for building the height field from the same islands. */
+export interface SampleGeometry {
+  islands: Island[];
+  peaks: SamplePeak[];
+  outlierPeaks: SamplePeak[];
 }
 
 /** An island: a circle whose radius wanders, by a few waves of different lengths. */
@@ -119,6 +135,7 @@ export interface SampleMap {
   seaLane: Point[];
   /** The outline of the main island, thinned out, for a region. */
   kaldorOutline: Point[];
+  geometry: SampleGeometry;
 }
 
 export function drawSampleMap(seed = 20261114): SampleMap {
@@ -206,12 +223,22 @@ export function drawSampleMap(seed = 20261114): SampleMap {
     if (insideIsland(kaldor, x, y) && insideIsland(kaldor, x, y + 40)) ridge.push([x, y]);
   }
   ridge.sort((a, b) => a[1] - b[1]);
-  for (const [x, y] of ridge) svg += mountain(x, y, 0.9 + random() * 0.7);
-  for (const island of others.slice(0, 3)) {
+  const peaks: SamplePeak[] = [];
+  const outlierPeaks: SamplePeak[] = [];
+  for (const [x, y] of ridge) {
+    const s = 0.9 + random() * 0.7;
+    peaks.push({ x, y, s, island: 0 });
+    svg += mountain(x, y, s);
+  }
+  for (const [index, island] of others.slice(0, 3).entries()) {
     for (let i = 0; i < 4; i++) {
       const x = island.cx + (random() - 0.5) * 90;
       const y = island.cy + (random() - 0.5) * 60;
-      if (insideIsland(island, x, y + 14)) svg += mountain(x, y, 0.7 + random() * 0.4);
+      if (insideIsland(island, x, y + 14)) {
+        const s = 0.7 + random() * 0.4;
+        outlierPeaks.push({ x, y, s, island: index + 1 });
+        svg += mountain(x, y, s);
+      }
     }
   }
   svg += `</g>`;
@@ -283,5 +310,6 @@ export function drawSampleMap(seed = 20261114): SampleMap {
       lampRock,
     ].map(fraction),
     kaldorOutline: kaldor.outline.filter((_, i) => i % 5 === 0).map(fraction),
+    geometry: { islands, peaks, outlierPeaks },
   };
 }

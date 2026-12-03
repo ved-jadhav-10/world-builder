@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dateToDay, DEFAULT_CALENDAR } from './calendar';
 import { safeName, worldToMarkdown } from './export-markdown';
+import { DEFAULT_RELIEF } from './heightfield';
 import type { WorldExport } from './types';
 
 const day = (year: number, month: number, d: number) =>
@@ -152,6 +153,8 @@ function world(): WorldExport {
           imageVersion: 1,
           scale: null,
           fogEnabled: false,
+          heightVersion: null,
+          relief: DEFAULT_RELIEF,
           entityId: null,
           entity: null,
           visibility: 'player',
@@ -171,6 +174,8 @@ function world(): WorldExport {
           imageVersion: 1,
           scale: null,
           fogEnabled: false,
+          heightVersion: null,
+          relief: DEFAULT_RELIEF,
           entityId: 'e-eel',
           entity: null,
           visibility: 'gm',

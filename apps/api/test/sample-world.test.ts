@@ -1,16 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type {
-  AtlasMap,
-  BoardSummary,
-  EntityType,
-  ManuscriptNode,
-  MapFeature,
-  RollTable,
-  Todo,
-  WikiHome,
-  World,
+import {
+  DEFAULT_RELIEF,
+  heightRasterSize,
+  rasterFromBytes,
+  seaLevelValue,
+  type AtlasMap,
+  type BoardSummary,
+  type EntityType,
+  type ManuscriptNode,
+  type MapFeature,
+  type RollTable,
+  type Todo,
+  type WikiHome,
+  type World,
 } from '@atlas/shared';
 import { buildApp } from '../src/app';
+import { generateSampleHeight } from '../src/db/sample-height';
 import { drawSampleMap } from '../src/db/sample-map';
 import { tilingIdle } from '../src/modules/atlas/tiling';
 import { signUp, type TestApp } from './helpers';
@@ -36,6 +41,36 @@ describe('the sample world', () => {
       expect(y).toBeGreaterThan(0);
       expect(y).toBeLessThan(1);
     }
+  });
+
+  it('builds a height field for the chart, sea around land and mountains high', () => {
+    const chart = drawSampleMap();
+    const field = generateSampleHeight(chart.geometry, chart.width, chart.height);
+    expect({ width: field.width, height: field.height }).toEqual(
+      heightRasterSize(chart.width, chart.height),
+    );
+    const sea = seaLevelValue(DEFAULT_RELIEF.seaLevel);
+    let land = 0;
+    let highest = 0;
+    for (const value of field.data) {
+      if (value > sea) land++;
+      highest = Math.max(highest, value);
+    }
+    const share = land / field.data.length;
+    expect(share).toBeGreaterThan(0.1);
+    expect(share).toBeLessThan(0.6);
+    expect(highest).toBeGreaterThan(55_000);
+    // The corners are open sea; the same seed gives the same field.
+    expect(field.data[0]).toBeLessThanOrEqual(sea);
+    expect(field.data.at(-1)).toBeLessThanOrEqual(sea);
+    expect([...generateSampleHeight(chart.geometry, chart.width, chart.height).data]).toEqual([
+      ...field.data,
+    ]);
+    // Kaldor's peak is on land, high up.
+    const [px, py] = chart.places.kaldorPeak;
+    const peak =
+      field.data[Math.floor(py * field.height) * field.width + Math.floor(px * field.width)]!;
+    expect(peak).toBeGreaterThan(sea + 10_000);
   });
 
   it('fills a new world when asked, and leaves a blank one empty', async () => {
@@ -82,6 +117,21 @@ describe('the sample world', () => {
     await tilingIdle();
     const ready = (await user.api.get(`${w}/maps/${maps[0]!.id}`)).json<AtlasMap>();
     expect(ready.status).toBe('ready');
+
+    // The chart has a height field too, so it can be seen in relief.
+    expect(ready.heightVersion).toBe(1);
+    expect(ready.relief).toEqual(DEFAULT_RELIEF);
+    const height = await app.inject({
+      method: 'GET',
+      url: `/api${w}/maps/${ready.id}/height`,
+      headers: { cookie: user.cookie },
+    });
+    expect(height.statusCode, height.body).toBe(200);
+    const size = heightRasterSize(ready.width, ready.height);
+    const field = rasterFromBytes(new Uint8Array(height.rawPayload), size);
+    const sea = seaLevelValue(DEFAULT_RELIEF.seaLevel);
+    expect(field.data.some((value) => value > sea)).toBe(true);
+    expect(field.data.some((value) => value <= sea)).toBe(true);
 
     expect((await user.api.get(`${w}/tables`)).json<RollTable[]>()).toHaveLength(1);
     expect((await user.api.get(`${w}/todos`)).json<Todo[]>()).toHaveLength(3);
