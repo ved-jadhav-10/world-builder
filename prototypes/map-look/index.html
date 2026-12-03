@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The hand-coloured atlas</title>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+      }
+    </script>
+    <style>
+      @font-face {
+        font-family: 'EB Garamond';
+        src: url('./fonts/eb-garamond-latin-wght-normal.woff2') format('woff2');
+        font-weight: 400 800;
+        font-style: normal;
+      }
+      @font-face {
+        font-family: 'EB Garamond';
+        src: url('./fonts/eb-garamond-latin-wght-italic.woff2') format('woff2');
+        font-weight: 400 800;
+        font-style: italic;
+      }
+      :root {
+        --paper: #f1ead8;
+        --card: #fbf7ec;
+        --ink: #1d2233;
+        --muted: #5a5d6b;
+        --border: #d9cfb4;
+        --accent: #2f7a6b;
+      }
+      body.night {
+        --paper: #161b2b;
+        --card: #1e2438;
+        --ink: #e6dcc0;
+        --muted: #a9a79c;
+        --border: #323a52;
+        --accent: #6fc4b0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: 'EB Garamond', Georgia, serif;
+        overflow: hidden;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        touch-action: none;
+        cursor: grab;
+      }
+      #stage canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #three[hidden],
+      #gl[hidden] {
+        display: none;
+      }
+      #ui {
+        position: fixed;
+        left: 12px;
+        bottom: 12px;
+        width: 252px;
+        padding: 10px 12px 12px;
+        background: color-mix(in srgb, var(--card) 90%, transparent);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        font-size: 15px;
+        line-height: 1.3;
+        user-select: none;
+      }
+      #ui[hidden] {
+        display: none;
+      }
+      #ui .row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 5px 0;
+      }
+      #ui .row > span,
+      #ui label span {
+        width: 62px;
+        color: var(--muted);
+        flex: none;
+      }
+      #ui label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 5px 0;
+      }
+      #ui input[type='range'] {
+        flex: 1;
+        min-width: 0;
+        accent-color: var(--accent);
+      }
+      #ui button,
+      #ui select {
+        font: inherit;
+        color: var(--ink);
+        background: transparent;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        padding: 1px 8px;
+        cursor: pointer;
+      }
+      #ui select {
+        flex: 1;
+      }
+      #ui button.on {
+        background: var(--ink);
+        color: var(--card);
+      }
+      #row3d[hidden] {
+        display: none;
+      }
+      #status {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-style: italic;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="gl"></canvas>
+      <div id="three" hidden></div>
+    </div>
+    <div id="status">Loading...</div>
+    <div id="ui">
+      <div class="row">
+        <span>View</span><button data-view="2d">2D</button><button data-view="3d">3D</button>
+      </div>
+      <div class="row">
+        <span>Zoom</span><button data-zoom="far">Far</button><button data-zoom="middle">Middle</button
+        ><button data-zoom="near">Near</button>
+      </div>
+      <label><span>Ink</span><input id="ink" type="range" min="0" max="1" step="0.01" /></label>
+      <label><span>Colour</span><input id="colour" type="range" min="0" max="1" step="0.01" /></label>
+      <label
+        ><span>Pigments</span>
+        <select id="pigments">
+          <option value="classic">Classic atlas</option>
+          <option value="frost">Northern frost</option>
+          <option value="desert">Desert</option>
+          <option value="night">Night</option>
+        </select>
+      </label>
+      <div id="row3d" hidden>
+        <label><span>Height</span><input id="exag" type="range" min="0.3" max="4" step="0.05" /></label>
+        <label><span>Sun</span><input id="sun" type="range" min="-180" max="180" step="1" /></label>
+      </div>
+    </div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
