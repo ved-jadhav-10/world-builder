@@ -116,32 +116,33 @@ export const PALETTES = {
   night: {
     name: 'Night',
     night: true,
-    paper: rgb('#161b2b'),
-    paperEdge: rgb('#0b0e18'),
-    ink: rgb('#e6dcc0'),
-    inkSoft: rgb('#b9b6a8'),
-    contour: rgb('#9a8a6a'),
-    rubric: rgb('#e0715a'),
-    waterInk: rgb('#9cc4de'),
-    roof: rgb('#d9694f'),
+    // A calm moonlit chart: cool, desaturated, quiet washes under pale silver ink.
+    paper: rgb('#141a2a'),
+    paperEdge: rgb('#0a0d17'),
+    ink: rgb('#c6d2e4'),
+    inkSoft: rgb('#9aabc4'),
+    contour: rgb('#7488a8'),
+    rubric: rgb('#b6808f'),
+    waterInk: rgb('#8cb0cf'),
+    roof: rgb('#b08874'),
     // Colours reached at full strength, rather than multipliers.
     pigments: {
-      grass: rgb('#3f5a3f'),
-      forest: rgb('#2a4a40'),
-      marsh: rgb('#35564f'),
-      ochre: rgb('#6b5a38'),
-      sienna: rgb('#6a4a3a'),
-      rock: rgb('#5a5e78'),
-      sand: rgb('#74683f'),
-      seaShallow: rgb('#2b6272'),
-      seaMid: rgb('#173e66'),
-      seaDeep: rgb('#080f2c'),
+      grass: rgb('#2a4452'),
+      forest: rgb('#223f46'),
+      marsh: rgb('#2c4a50'),
+      ochre: rgb('#38495a'),
+      sienna: rgb('#454d62'),
+      rock: rgb('#4a566e'),
+      sand: rgb('#41566a'),
+      seaShallow: rgb('#1f4456'),
+      seaMid: rgb('#17304f'),
+      seaDeep: rgb('#0b1530'),
       shadow: rgb('#0e1226'),
-      warm: rgb('#fff0c0'),
+      warm: rgb('#e8eeff'),
     },
     snowLine: 0.82,
     treeStyle: 'round',
-    paperGrain: 0.7,
+    paperGrain: 0.5,
   },
 };
 
@@ -152,8 +153,8 @@ export function absorbances(palette) {
     const c = palette.pigments[name];
     let ratio;
     if (palette.night) {
-      if (name === 'shadow') ratio = [0.55, 0.62, 0.8];
-      else if (name === 'warm') ratio = [1.5, 1.42, 1.1];
+      if (name === 'shadow') ratio = [0.62, 0.68, 0.82];
+      else if (name === 'warm') ratio = [1.1, 1.13, 1.2];
       else ratio = c.map((v, k) => Math.min(7, Math.max(0.2, v / palette.paper[k])));
     } else ratio = c;
     for (const v of ratio) out.push(-Math.log(Math.max(0.02, v)));

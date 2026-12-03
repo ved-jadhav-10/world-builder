@@ -6,8 +6,9 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Painter } from './painter.js';
-import { drawInk } from './ink.js';
+import { drawInk, labelItems, stampIcon } from './ink.js';
 import { PALETTES } from './palettes.js';
 import { GW, GH, CELL } from './terrain.js';
 
@@ -19,6 +20,19 @@ const FRAME = 1.15; // a perspective view of a tilted sheet needs more room than
 const DEG = Math.PI / 180;
 const SEGS_X = GW / 2;
 const SEGS_Y = GH / 2;
+
+// Which labels carry a stamp in 3D, and how big (css px, before the zoom scale).
+const STAMPS = {
+  Vesh: ['city', 21],
+  Saltmere: ['town', 18],
+  'Tide Guild': ['hall', 14],
+  'The Gilded Eel': ['inn', 12],
+  'Lamp Rock': ['lighthouse', 18],
+  'The Heron, sunk': ['wreck', 14],
+};
+const titleCase = (t) => t.toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
+const cssRgb = (c, a = 1) => `rgba(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)}, ${a})`;
+const mix3 = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
 
 const bakeKey = (s) => [s.ink, s.colour, s.pigments, s.sun].join('|');
 
@@ -59,6 +73,10 @@ export class View3D {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(renderer.domElement);
     this.renderer = renderer;
+    this.labelRenderer = new CSS2DRenderer();
+    this.labelRenderer.setSize(w, h);
+    this.labelRenderer.domElement.className = 'lbl3d-layer';
+    this.container.appendChild(this.labelRenderer.domElement);
 
     const scene = new THREE.Scene();
     this.scene = scene;
@@ -84,6 +102,7 @@ export class View3D {
     scene.add(this.sun.target);
 
     this.buildGround();
+    this.buildLabels();
 
     const controls = new OrbitControls(this.camera, renderer.domElement);
     controls.enableDamping = true;
@@ -149,6 +168,143 @@ export class View3D {
     slab.receiveShadow = true;
     this.slab = slab;
     this.scene.add(slab);
+  }
+
+  // ------------------------------------------------------------------------------- place names
+
+  /** Town, region and island names as screen-space labels sitting on the terrain (the sea names are baked). */
+  buildLabels() {
+    this.labels = [];
+    for (const item of labelItems(this.world)) {
+      if (item.kind === 'road') continue;
+      if (item.curve && item.kind === 'water') continue; // lettered along a curve in the bake
+      const at = item.curve ? item.curve[1] : item.at;
+      if (!at) continue;
+      const stamp = STAMPS[item.text];
+      const el = document.createElement('div');
+      el.className = `pl3d ${item.kind}`;
+      let img = null;
+      if (stamp) {
+        img = document.createElement('img');
+        img.alt = '';
+        img.draggable = false;
+        el.appendChild(img);
+      }
+      const t = document.createElement('span');
+      t.className = 't';
+      t.textContent = item.kind === 'range' ? titleCase(item.text) : item.kind === 'island' ? item.text : item.text;
+      el.appendChild(t);
+      const obj = new CSS2DObject(el);
+      this.scene.add(obj);
+      const lift = stamp ? 1.5 : item.kind === 'range' ? 16 : 10;
+      this.labels.push({ item, el, img, obj, at, stamp, lift, minZ: item.minZ || 0 });
+    }
+    this.updateLabelHeights();
+  }
+
+  updateLabelHeights() {
+    if (!this.labels) return;
+    for (const L of this.labels) {
+      const h = this.terrain.heightAt(L.at[0], L.at[1]);
+      L.obj.position.set(L.at[0] - SHEET_W / 2, h * HEIGHT_UNITS * this.exag + L.lift, L.at[1] - SHEET_H / 2);
+    }
+  }
+
+  /** Colours for the lettering and fresh town stamps for the current pigments and ink. */
+  refreshLabels(state) {
+    if (!this.labels) return;
+    const pal = PALETTES[state.pigments] || PALETTES.classic;
+    const st = this.container.style;
+    st.setProperty('--lbl-ink', cssRgb(pal.ink));
+    st.setProperty('--lbl-rubric', cssRgb(mix3(pal.ink, pal.rubric, pal.night ? 0.3 : 0.3)));
+    st.setProperty('--lbl-water', cssRgb(pal.waterInk));
+    st.setProperty('--lbl-halo', cssRgb(pal.paper, 0.9));
+    for (const L of this.labels) {
+      if (!L.stamp) continue;
+      const icon = stampIcon(L.stamp[0], L.stamp[1], pal, state.ink, state.colour);
+      L.img.src = icon.url;
+      L.img.style.width = `calc(${icon.w}px * var(--ls))`;
+      L.img.style.height = `calc(${icon.h}px * var(--ls))`;
+      L.img.style.bottom = `calc(${-(icon.h - icon.foot)}px * var(--ls))`;
+      // The name goes under the foot of the stamp.
+    }
+  }
+
+  /**
+   * Hides the labels the terrain stands in front of (the line from the camera to the label is
+   * walked over the height field), and those that belong to a closer zoom. Throttled by the caller.
+   */
+  updateLabelVisibility() {
+    if (!this.labels) return;
+    const cam = this.camera.position;
+    const zoom = this.getView().zoom;
+    const ex = this.exag;
+    const N = 60;
+    for (const L of this.labels) {
+      let show = zoom >= L.minZ * 0.7;
+      if (show) {
+        const p = L.obj.position;
+        const py = p.y + 7;
+        for (let i = 1; i <= N; i++) {
+          const t = (i / N) * 0.97;
+          const x = cam.x + (p.x - cam.x) * t;
+          const y = cam.y + (py - cam.y) * t;
+          const z = cam.z + (p.z - cam.z) * t;
+          if (y < this.terrain.heightAt(x + SHEET_W / 2, z + SHEET_H / 2) * HEIGHT_UNITS * ex - 0.6) {
+            show = false;
+            break;
+          }
+        }
+      }
+      L.shown = show;
+    }
+    // Where two names would sit on top of each other, the more important one keeps the place.
+    const taken = [];
+    const order = this.labels.slice().sort((a, b) => (b.item.prio || 0) - (a.item.prio || 0));
+    for (const L of order) {
+      if (!L.shown) continue;
+      let x0 = 1e9;
+      let y0 = 1e9;
+      let x1 = -1e9;
+      let y1 = -1e9;
+      for (const node of L.el.children) {
+        const r = node.getBoundingClientRect();
+        if (!r.width) continue;
+        x0 = Math.min(x0, r.left);
+        y0 = Math.min(y0, r.top);
+        x1 = Math.max(x1, r.right);
+        y1 = Math.max(y1, r.bottom);
+      }
+      if (x1 < x0) continue;
+      const box = [x0 - 3, y0 - 2, x1 + 3, y1 + 2];
+      if (taken.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) L.shown = false;
+      else taken.push(box);
+    }
+    for (const L of this.labels) L.el.classList.toggle('gone', !L.shown);
+  }
+
+  /** Drawn every frame (cheap): the labels follow the camera; the hidden-by-terrain test runs a few times a second. */
+  renderLabels() {
+    if (!this.labelRenderer) return;
+    const zoom = this.getView().zoom;
+    const ls = Math.min(1.5, Math.max(0.85, 0.8 + 0.32 * Math.log2(1 + zoom * 1.2)));
+    const key = ls.toFixed(2);
+    if (key !== this.lsKey) {
+      this.lsKey = key;
+      this.container.style.setProperty('--ls', key);
+    }
+    this.labelRenderer.render(this.scene, this.camera);
+    const now = performance.now();
+    if (now - (this.occAt || 0) > 140) {
+      this.occAt = now;
+      this.updateLabelVisibility();
+    } else if (!this.occTimer) {
+      this.occTimer = setTimeout(() => {
+        this.occTimer = 0;
+        this.occAt = performance.now();
+        this.updateLabelVisibility();
+      }, 150);
+    }
   }
 
   applyTheme(state) {
@@ -247,6 +403,7 @@ export class View3D {
       this.material.needsUpdate = true;
     }
     this.texture.needsUpdate = true;
+    this.refreshLabels(state);
   }
 
   /** Bake, and if another change came in while it was running, bake again with the latest state. */
@@ -358,6 +515,7 @@ export class View3D {
   setExaggeration(x) {
     this.exag = x;
     if (this.ground) this.ground.scale.y = x;
+    this.updateLabelHeights();
     this.renderSoon();
   }
 
@@ -374,6 +532,7 @@ export class View3D {
   renderNow() {
     if (!this.renderer) return;
     this.renderer.render(this.scene, this.camera);
+    this.renderLabels();
   }
 
   renderSoon() {
@@ -398,6 +557,7 @@ export class View3D {
     const h = Math.max(2, this.container.clientHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, false);
+    if (this.labelRenderer) this.labelRenderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderSoon();
@@ -411,6 +571,7 @@ export class View3D {
       this.sunDeg = state.sun;
       this.exag = state.exag;
       this.ground.scale.y = this.exag;
+      this.updateLabelHeights();
       this.applySun();
       const target = new THREE.Vector3(state.cx - SHEET_W / 2, 0, state.cy - SHEET_H / 2);
       const dist = Math.min(this.controls.maxDistance, Math.max(this.controls.minDistance, this.frameDistance(state.zoom)));

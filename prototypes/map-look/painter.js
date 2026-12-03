@@ -31,6 +31,7 @@ uniform float uSunAz;      // radians, 0 = light from the north-west
 uniform vec3 uPaper;
 uniform vec3 uPaperEdge;
 uniform vec3 uContour;
+uniform vec3 uInkCol;
 uniform vec3 uAbs[12];
 uniform float uSnow;
 uniform float uNight;
@@ -118,10 +119,10 @@ vec3 detailNoise(vec2 p0, float ridge) {
     float damp = 1.0 / (1.0 + dot(d, d) * 0.12);
     f += a * val * damp;
     g += a * d0 * damp;
-    a *= 0.5;
+    a *= 0.42;
     R = M * R * 2.0;
   }
-  return vec3(f / 1.9, g / 1.9);
+  return vec3(f / 1.72, g / 1.72);
 }
 
 float cellNoise(vec2 p) {
@@ -152,6 +153,11 @@ void main() {
   float gf = grain(p, 0.0);          // paper tooth, 1 to 2 px
   float gr = grain(p + 13.1, 0.9);   // pigment mottling, 2 to 4 px
   float gr2 = grain(p + 91.7, 2.5);  // soft clouds of pigment, 5 to 10 px
+  // A moonlit chart is calm: the mottling is turned right down.
+  float calm = mix(1.0, 0.22, uNight);
+  gr *= calm;
+  gr2 *= calm;
+  gf *= mix(1.0, 0.5, uNight);
 
   // ---- paper
   vec2 q = abs(p - uSheet * 0.5) / (uSheet * 0.5);
@@ -173,8 +179,9 @@ void main() {
 
   float g = uColour;
   float dens = mix(0.30, 1.32, pow(g, 0.85));
-  float flow = 1.0 + 0.26 * (fbm(p * 0.0085 + 12.0) - 0.5) * 2.0;
-  float flow2 = 1.0 + 0.16 * (fbm(p * 0.028 + 3.0) - 0.5) * 2.0;
+  float vary = mix(1.0, 0.3, uNight);
+  float flow = 1.0 + 0.26 * vary * (fbm(p * 0.0085 + 12.0) - 0.5) * 2.0;
+  float flow2 = 1.0 + 0.16 * vary * (fbm(p * 0.028 + 3.0) - 0.5) * 2.0;
 
   // ---------------------------------------------------------------- sea
   vec3 seaAbs = vec3(0.0);
@@ -208,6 +215,10 @@ void main() {
   float shd = 0.0;
   float Ht = h0;
   float ctLine = 0.0;
+  float ctInk = 0.0;
+  float hatch = 0.0;
+  float coolAmt = 0.0;
+  float snowOut = 0.0;
   if (landA > 0.0) {
     // Fine relief: grows with zoom, strongest in the mountains.
     vec3 dn = vec3(0.5, 0.0, 0.0);
@@ -240,6 +251,7 @@ void main() {
     float steep = smoothstep(2.2, 5.0, slope) * smoothstep(0.22, 0.5, h0);
     float wRock = smoothstep(0.54, 0.74, e) + steep * 0.8;
     float snow = smoothstep(uSnow, uSnow + 0.075, e + (dn.x - 0.5) * 0.05 * uDetail);
+    snowOut = snow;
 
     float canopy = 1.0;
     float stripe = 1.0;
@@ -275,47 +287,103 @@ void main() {
     landAbs += uAbs[FOREST] * fe * 0.5;
 
     // Land colour is a sum of glazes; bright slopes thin them and add a warm glaze.
+    // Granulation settles down as the brush gets closer: soft clouds stay, the speckle goes.
     float granAmt = 0.5 * (dGrass + dMarsh) + 1.0 * (dOchre + dSienna + dRock + dSand) + 0.7 * dForest;
-    float granW = 1.0 + (gr * 0.24 + gr2 * 0.3 + gf * 0.1) * (granAmt / (dGrass + dMarsh + dOchre + dSienna + dRock + dSand + dForest + 0.05));
+    float nearCalm = mix(1.0, 0.4, uDetail);
+    float granW = 1.0 + (gr * 0.24 * nearCalm + gr2 * 0.3 * mix(1.0, 0.7, uDetail) + gf * 0.1 * nearCalm) * (granAmt / (dGrass + dMarsh + dOchre + dSienna + dRock + dSand + dForest + 0.05));
     landAbs *= (1.0 - 0.42 * lit);
     landAbs *= 1.0 - snow * 0.93;
-    landAbs *= (1.0 + 0.36 * (fbm(p * 0.0085 + 12.0) - 0.5) * 2.0) * flow2 * granW;
+    landAbs *= (1.0 + 0.36 * vary * (fbm(p * 0.0085 + 12.0) - 0.5) * 2.0) * flow2 * granW;
 
     // The shore: pigment pools along the coast, with a pale margin just inside it.
     float inland = max(sd, 0.0);
-    float rim = exp(-inland / (2.4 * px + 1.0)) * 0.45 + exp(-inland / (9.0 * px + 4.0)) * 0.14;
+    float rim = (exp(-inland / (2.4 * px + 1.0)) * 0.45 + exp(-inland / (9.0 * px + 4.0)) * 0.14) * mix(1.0, 0.3, uNight);
     landAbs += (uAbs[GRASS] * 0.7 + uAbs[OCHRE] * 0.3) * rim * (1.0 - snow);
 
     landAbs *= dens;
 
-    // Painted relief: cool, granulating shadow washes; a warm glaze on the lit slopes.
+    // Painted relief: a warm glaze on the lit slopes, and (after the wash is laid down) a cool,
+    // translucent shadow glaze on the far side.
     float cav = A.a * smoothstep(0.02, 0.14, h0);
-    float shadowGran = 1.0 + gr * 0.26 + gr2 * 0.32 + gf * 0.14;
-    float shadowAmt = shd * 0.95 + clamp(-cav * 8.0, 0.0, 1.0) * 0.22 * uRelief;
-    shadowAmt += smoothstep(1.8, 4.5, slope) * 0.08 * uRelief;
-    shadowAbs += uAbs[SHADOW] * shadowAmt * shadowGran * mix(0.55, 1.0, g);
+    float cavHigh = smoothstep(0.1, 0.3, h0);
+    coolAmt = shd * 0.95 + clamp(-cav * 8.0, 0.0, 1.0) * 0.22 * cavHigh * uRelief;
+    coolAmt += smoothstep(1.8, 4.5, slope) * 0.08 * uRelief;
+    coolAmt *= mix(0.55, 1.0, g) * mix(0.65, 1.0, cavHigh);
+    // The glaze breathes a little (soft clouds of pigment, no speckle).
+    coolAmt *= 1.0 + gr2 * 0.1 + gr * 0.04 * (1.0 - uDetail);
     shadowAbs += uAbs[WARM] * (lit * 0.34 + clamp(cav * 10.0, 0.0, 1.0) * 0.12 * uRelief) * mix(0.7, 1.0, g);
 
-    // Contour lines in thin brown ink at close range.
+    // Ink at close range. The Ink slider decides how much of it comes back.
+    float ik = pow(smoothstep(0.08, 1.0, uInk), 1.4);
     if (uDetail > 0.05) {
       float ct = Ht / 0.03;
       float w = fwidth(ct);
       float tri = abs(fract(ct - 0.5) - 0.5);
-      float line = 1.0 - smoothstep(0.0, 1.0, tri / max(w * 0.9, 0.0001));
+      float line = 1.0 - smoothstep(0.0, 1.0, tri / max(w * (0.8 + 0.7 * ik), 0.0001));
       line *= 1.0 - smoothstep(0.35, 0.8, w);
       float it = Ht / 0.12;
       float wi = fwidth(it);
       float tri2 = abs(fract(it - 0.5) - 0.5);
-      float line2 = 1.0 - smoothstep(0.0, 1.0, tri2 / max(wi * 1.5, 0.0001));
+      float line2 = 1.0 - smoothstep(0.0, 1.0, tri2 / max(wi * (1.1 + 1.7 * ik), 0.0001));
       line2 *= 1.0 - smoothstep(0.35, 0.8, wi);
-      ctLine = (line * 0.4 + line2 * 0.5) * smoothstep(0.012, 0.05, h0) * uDetail * (0.3 + 0.7 * uInk) * (1.0 - snow * 0.4);
+      float lowland = smoothstep(0.012, 0.05, h0);
+      ctLine = (line * (0.06 + 0.5 * ik) + line2 * (0.16 + 0.8 * ik)) * lowland * uDetail * (1.0 - snow * 0.4);
+      ctInk = ik;
+
+      // Hachures: short engraver's ticks down the slopes, one per cell, along the fall line. They
+      // lean on the shadowed side and on steep ground, and they only appear with the ink.
+      if (uInk > 0.08 && uDetail > 0.3) {
+        const float S = 4.4;
+        vec2 ci = floor(p / S);
+        float acc = 0.0;
+        float lw = px * (0.6 + 0.5 * ik);
+        for (int oy = -1; oy <= 1; oy++)
+          for (int ox = -1; ox <= 1; ox++) {
+            vec2 cell = ci + vec2(float(ox), float(oy));
+            vec2 hj = hash22(cell + 3.7);
+            vec2 cc = (cell + 0.2 + 0.6 * hj) * S;
+            vec4 Ac = fetchTex(uA, cc);
+            float gl = length(Ac.gb);
+            float sl = gl * K_RELIEF;
+            vec2 dir = Ac.gb / max(gl, 1e-6);
+            vec3 nc = normalize(vec3(-Ac.gb * K_RELIEF, 1.0));
+            float shc = dot(nc, L) - L.z;
+            float hc = Ac.r;
+            float want = smoothstep(0.25, 1.5, sl) * smoothstep(0.1, 0.3, hc);
+            want *= 0.18 + 0.82 * smoothstep(0.02, -0.14, shc);
+            float gate = hash12(cell * 1.7 + 11.0);
+            if (gate < want * (0.08 + 1.5 * ik) * smoothstep(0.08, 0.3, uInk)) {
+              float len = S * (1.0 + 0.9 * hj.x) * (0.55 + 0.45 * smoothstep(0.9, 3.5, sl));
+              vec2 rp = p - cc;
+              float along = dot(rp, dir);
+              float across = dot(rp, vec2(-dir.y, dir.x));
+              float taper = 1.0 - 0.6 * smoothstep(0.0, 1.0, (along / len + 0.5));
+              float dd = length(vec2(max(abs(along) - 0.5 * len, 0.0), across));
+              acc = max(acc, (1.0 - smoothstep(0.0, 1.0, dd / (lw * taper + 1e-4))) * (0.55 + 0.45 * ik));
+            }
+          }
+        hatch = acc * uDetail * (1.0 - snow * 0.7) * smoothstep(0.012, 0.06, h0);
+      }
     }
     landAbs += shadowAbs;
+    // On dark paper the glazes add light, and overlapping washes would glow: cap how bright they get.
+    if (uNight > 0.5) landAbs = max(landAbs, vec3(-1.05));
   }
 
   vec3 seaCol = paper * exp(-seaAbs);
   vec3 landCol = paper * exp(-landAbs);
-  landCol = mix(landCol, uContour * (uNight > 0.5 ? 1.0 : 0.85), ctLine * 0.75);
+  if (uNight > 0.5) landCol = mix(landCol, vec3(0.47, 0.55, 0.70), snowOut * 0.8);
+  {
+    // Shadow glaze: lose the warm wash's mud and lay a cool violet-grey over it, translucent.
+    float cool = clamp(coolAmt, 0.0, 1.0);
+    vec3 tint = exp(-uAbs[SHADOW] * 1.0);
+    float lum = dot(landCol, vec3(0.3, 0.59, 0.11));
+    landCol = mix(landCol, vec3(lum), 0.34 * cool);
+    landCol *= mix(vec3(1.0), tint, cool * 0.8);
+  }
+  vec3 contourCol = mix(uContour, uInkCol, ctInk * 0.75);
+  landCol = mix(landCol, contourCol, ctLine * 0.75);
+  landCol = mix(landCol, mix(uInkCol, uContour, 0.25), hatch * 0.8);
   vec3 col = mix(seaCol, landCol, landA);
 
   // ---- outside the neat line there is only paper
@@ -396,6 +464,7 @@ export class Painter {
     gl.uniform3fv(this.uniforms.uPaper, palette.paper);
     gl.uniform3fv(this.uniforms.uPaperEdge, palette.paperEdge);
     gl.uniform3fv(this.uniforms.uContour, palette.contour);
+    gl.uniform3fv(this.uniforms.uInkCol, palette.ink);
     gl.uniform1f(this.uniforms.uSnow, palette.snowLine);
     gl.uniform1f(this.uniforms.uNight, palette.night ? 1 : 0);
     gl.uniform1f(this.uniforms.uGrain, palette.paperGrain);

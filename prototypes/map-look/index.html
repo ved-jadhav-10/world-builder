@@ -70,6 +70,110 @@
       #gl[hidden] {
         display: none;
       }
+      /* Place names on the 3D view: screen-space labels that follow the terrain. */
+      #three {
+        --lbl-ink: #1d2233;
+        --lbl-rubric: #6a3a2a;
+        --lbl-water: #2f4d7e;
+        --lbl-halo: #f1ead8;
+        --ls: 1;
+      }
+      #three .lbl3d-layer {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+      }
+      .pl3d {
+        position: relative;
+        width: 0;
+        height: 0;
+        pointer-events: none;
+        user-select: none;
+        font-family: 'EB Garamond', 'Iowan Old Style', Georgia, serif;
+        color: var(--lbl-ink);
+        transition: opacity 0.2s;
+        --halo: var(--lbl-halo);
+        text-shadow:
+          0 0 2px var(--halo),
+          0 0 2px var(--halo),
+          0 0 4px var(--halo),
+          0 0 4px var(--halo),
+          0 0 7px var(--halo);
+      }
+      .pl3d.gone {
+        opacity: 0;
+      }
+      .pl3d img {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        transform: translate(-50%, 0);
+        filter: drop-shadow(0 0 2px var(--halo));
+      }
+      .pl3d .t {
+        position: absolute;
+        left: 0;
+        white-space: nowrap;
+        transform: translateX(-50%);
+        line-height: 1;
+      }
+      .pl3d.town .t {
+        top: 5px;
+        font-weight: 600;
+        font-size: calc(17px * var(--ls));
+        font-variant: small-caps;
+        letter-spacing: 0.07em;
+      }
+      .pl3d.minor .t {
+        top: calc(-1.05em * var(--ls));
+        left: calc(-9px * var(--ls));
+        transform: translateX(-100%);
+        font-style: italic;
+        font-weight: 500;
+        font-size: calc(13.5px * var(--ls));
+      }
+      .pl3d.cape .t {
+        top: 4px;
+        font-style: italic;
+        font-weight: 500;
+        font-size: calc(13.5px * var(--ls));
+      }
+      .pl3d.islet .t,
+      .pl3d.water .t {
+        top: 4px;
+        font-style: italic;
+        font-weight: 500;
+        font-size: calc(15px * var(--ls));
+        color: var(--lbl-water);
+      }
+      .pl3d.island .t {
+        transform: translate(-50%, -50%);
+        font-weight: 500;
+        font-size: calc(13px * var(--ls));
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: var(--lbl-rubric);
+      }
+      .pl3d.region .t {
+        transform: translate(-50%, -50%);
+        font-weight: 500;
+        font-size: calc(34px * var(--ls));
+        letter-spacing: 0.34em;
+        padding-left: 0.34em;
+        color: var(--lbl-rubric);
+      }
+      .pl3d.range .t {
+        transform: translate(-50%, -50%);
+        font-weight: 600;
+        font-size: calc(15px * var(--ls));
+        letter-spacing: 0.3em;
+        padding-left: 0.3em;
+        font-variant: small-caps;
+      }
+      #three {
+        font-size: 16px;
+      }
       #ui {
         position: fixed;
         left: 12px;

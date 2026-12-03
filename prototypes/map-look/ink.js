@@ -524,23 +524,14 @@ export function labelItems(world) {
   ];
 }
 
-// ---------------------------------------------------------------------------------- the draw
-
-export function drawInk(ctx, view, state) {
-  const { width: W, height: H, cx, cy, zoom: z, s } = view;
-  const { terrain, world, pal, bake } = state;
-  const balance = zoomBalance(z);
-  const ink = state.ink;
-  const colour = state.colour;
-  const wMul = (0.55 + 1.2 * ink) * s;
-  const aMul = Math.min(1, 0.3 + 0.95 * ink);
-  const washA = 0.22 + 0.7 * colour;
-  const X = (x) => (x - cx) * z + W / 2;
-  const Y = (y) => (y - cy) * z + H / 2;
+/** The drawing kit for one palette, ink and colour level: line weights, wash strength and fills. */
+function buildKit(pal, ink, colour, z, s) {
   const night = pal.night;
   const inkc = pal.ink;
   const paperc = pal.paper;
-  const washFill = (name, d = 1) => washColour(pal, name, d * (0.45 + 0.8 * colour));
+  const wMul = (0.55 + 1.2 * ink) * s;
+  const aMul = Math.min(1, 0.3 + 0.95 * ink);
+  const washA = 0.22 + 0.7 * colour;
   const fills = {
     lit: night ? mixc(pal.pigments.ochre, [1, 1, 0.85], 0.25) : mixc(washColour(pal, 'ochre', 0.55), washColour(pal, 'warm', 0.7), 0.4),
     dark: night ? mixc(pal.pigments.rock, [0, 0, 0.2], 0.35) : mixc(washColour(pal, 'rock', 1.0), washColour(pal, 'shadow', 0.95), 0.62),
@@ -563,6 +554,35 @@ export function drawInk(ctx, view, state) {
     snow: true,
     treeStyle: pal.treeStyle,
   };
+  return { k, wMul, aMul, washA, night, inkc, paperc };
+}
+
+/** A town, hall, inn, lighthouse or wreck stamp on its own small canvas (for the 3D labels). */
+export function stampIcon(kind, size, pal, ink, colour) {
+  const { k } = buildKit(pal, ink, colour, 2, 2);
+  const dpr = 2;
+  const w = Math.ceil(size * 2.3);
+  const h = Math.ceil(size * 2.0);
+  const c = document.createElement('canvas');
+  c.width = w * dpr;
+  c.height = h * dpr;
+  const ctx = c.getContext('2d');
+  ctx.scale(dpr, dpr);
+  townStamp(ctx, kind, w / 2, h * 0.84, size, { ...k, wMul: k.wMul * 0.62 });
+  return { url: c.toDataURL('image/png'), w, h, foot: h * 0.84 };
+}
+
+// ---------------------------------------------------------------------------------- the draw
+
+export function drawInk(ctx, view, state) {
+  const { width: W, height: H, cx, cy, zoom: z, s } = view;
+  const { terrain, world, pal, bake } = state;
+  const balance = zoomBalance(z);
+  const ink = state.ink;
+  const colour = state.colour;
+  const { k, wMul, aMul, washA, night, inkc, paperc } = buildKit(pal, ink, colour, z, s);
+  const X = (x) => (x - cx) * z + W / 2;
+  const Y = (y) => (y - cy) * z + H / 2;
   ctx.clearRect(0, 0, W, H);
   ctx.save();
   const visible = (x, y, pad = 60) => x > -pad && y > -pad && x < W + pad && y < H + pad;
@@ -598,70 +618,123 @@ export function drawInk(ctx, view, state) {
   });
   ctx.setLineDash([]);
 
-  // ---- rivers: a watery wash, then ink that thickens toward the sea
+  // ---- rivers: ink banks of thin, varying width round a lighter wash; they taper to the source
+  // and open out toward the mouth. Small streams (and everything at far zoom) are one ink stroke.
   const accMin = z < 0.9 ? 3600 : z < 1.7 ? 1100 : 0;
-  const riverWash = night ? mixc(pal.pigments.seaMid, [0.3, 0.5, 0.7], 0.3) : washColour(pal, 'seaMid', 0.75);
-  for (const river of terrain.rivers) {
-    const maxAcc = river.acc.reduce((m, v) => Math.max(m, v), 0);
+  const riverFill = night ? mixc(pal.pigments.seaMid, [0.3, 0.5, 0.7], 0.3) : mixc(washColour(pal, 'seaShallow', 1.3), washColour(pal, 'seaMid', 0.9), 0.55);
+  const riverPool = night ? mixc(pal.pigments.seaMid, [0.35, 0.55, 0.8], 0.2) : washColour(pal, 'seaMid', 1.5);
+  const bankInk = night ? mixc(pal.waterInk, inkc, 0.3) : mixc(inkc, pal.waterInk, 0.3);
+  const colourK = 0.4 + 0.6 * colour;
+  const bankFull = 3.4 * s; // the width at which a stream becomes two banks
+  riverLoop: for (let ri = 0; ri < terrain.rivers.length; ri++) {
+    const river = terrain.rivers[ri];
+    let maxAcc = 0;
+    for (const a of river.acc) if (a > maxAcc) maxAcc = a;
     if (maxAcc < accMin) continue;
-    const pts = river.pts;
-    const widths = river.acc.map((a) => (0.45 + 0.05 * Math.sqrt(a)) * z);
-    // Ribbon polygons.
-    const left = [];
-    const right = [];
-    let any = false;
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[Math.max(0, i - 1)];
-      const b = pts[Math.min(pts.length - 1, i + 1)];
+    const src = river.pts;
+    const n0 = src.length;
+    // Arc length from the source, and to the mouth.
+    const arc = [0];
+    for (let i = 1; i < n0; i++) arc.push(arc[i - 1] + Math.hypot(src[i][0] - src[i - 1][0], src[i][1] - src[i - 1][1]));
+    const total = arc[n0 - 1];
+    // Thin the points to about one per 2.5 pixels, keeping the ends.
+    const keep = [0];
+    let lx = X(src[0][0]);
+    let ly = Y(src[0][1]);
+    let any = visible(lx, ly, 100);
+    for (let i = 1; i < n0; i++) {
+      const x = X(src[i][0]);
+      const y = Y(src[i][1]);
+      if (visible(x, y, 100)) any = true;
+      if (i === n0 - 1 || Math.hypot(x - lx, y - ly) >= 2.5 * s) {
+        keep.push(i);
+        lx = x;
+        ly = y;
+      }
+    }
+    if (!any || keep.length < 2) continue riverLoop;
+    const m = keep.length;
+    const P = [];
+    const W = [];
+    for (let k = 0; k < m; k++) {
+      const i = keep[k];
+      const d = arc[i];
+      const toMouth = total - d;
+      const taper = 0.22 + 0.78 * smoothstep(0, 38, d);
+      const flare = 1 + 0.4 * (1 - smoothstep(0, 46, toMouth));
+      const wob = 1 + 0.16 * Math.sin(d * 0.07 + ri * 1.7) + 0.09 * Math.sin(d * 0.19 + ri * 0.6);
+      P.push([X(src[i][0]), Y(src[i][1])]);
+      W.push((0.45 + 0.05 * Math.sqrt(river.acc[i])) * z * taper * flare * wob);
+    }
+    // Unit normals along the river, and how "wide" (two banks) each point is: 0 for a thread, 1 for a river.
+    const Nrm = [];
+    const F = [];
+    for (let k = 0; k < m; k++) {
+      const a = P[Math.max(0, k - 1)];
+      const b = P[Math.min(m - 1, k + 1)];
       const dx = b[0] - a[0];
       const dy = b[1] - a[1];
       const len = Math.hypot(dx, dy) || 1;
-      const hw = Math.max(0.5 * s, widths[i] * 0.5);
-      const x = X(pts[i][0]);
-      const y = Y(pts[i][1]);
-      if (visible(x, y, 100)) any = true;
-      left.push([x - (dy / len) * hw, y + (dx / len) * hw]);
-      right.push([x + (dy / len) * hw, y - (dx / len) * hw]);
+      Nrm.push([-dy / len, dx / len]);
+      F.push(smoothstep(1.2 * s, bankFull, W[k]));
     }
-    if (!any) continue;
-    const wide = widths[widths.length - 1] > 4.2 * s;
-    // Wash, a little wider than the line.
-    ctx.strokeStyle = rgba(riverWash, 0.55 * (0.4 + 0.6 * colour));
-    ctx.lineCap = 'round';
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const x0 = X(pts[i][0]);
-      const y0 = Y(pts[i][1]);
-      if (!visible(x0, y0, 60)) continue;
-      ctx.lineWidth = Math.max(widths[i] + 3 * s, 2.5 * s);
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(X(pts[i + 1][0]), Y(pts[i + 1][1]));
-      ctx.stroke();
-    }
-    if (wide) {
-      ctx.fillStyle = rgba(riverWash, 0.7 * (0.4 + 0.6 * colour));
-      ctx.beginPath();
-      pathPoly(ctx, [...left, ...right.slice().reverse()], true);
-      ctx.fill();
-      ctx.strokeStyle = rgba(night ? pal.waterInk : inkc, aMul * 0.9);
-      ctx.lineWidth = 0.85 * wMul;
-      ctx.beginPath();
-      pathPoly(ctx, left);
-      pathPoly(ctx, right);
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = rgba(night ? pal.waterInk : mixc(inkc, pal.waterInk, 0.4), aMul * 0.95);
-      for (let i = 0; i + 1 < pts.length; i++) {
-        const x0 = X(pts[i][0]);
-        const y0 = Y(pts[i][1]);
-        if (!visible(x0, y0, 60)) continue;
-        ctx.lineWidth = Math.max(0.7 * s, widths[i] * 0.7) * (0.6 + 0.5 * ink);
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(X(pts[i + 1][0]), Y(pts[i + 1][1]));
-        ctx.stroke();
+    // A ribbon around the river, `off` from the centre line, `hw` half-wide. All ribbons given go in one path.
+    const addRibbon = (off, hw) => {
+      const lft = [];
+      const rgt = [];
+      for (let k = 0; k < m; k++) {
+        const [nx, ny] = Nrm[k];
+        const o = off(k);
+        const h = hw(k);
+        lft.push([P[k][0] + nx * (o + h), P[k][1] + ny * (o + h)]);
+        rgt.push([P[k][0] + nx * (o - h), P[k][1] + ny * (o - h)]);
       }
+      pathPoly(ctx, [...lft, ...rgt.reverse()], true);
+    };
+    const wideAny = F.some((f) => f > 0.5);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // The wash: a light fill the width of the river (a little more for the threads).
+    ctx.fillStyle = rgba(riverFill, (wideAny ? 0.78 : 0.7) * colourK);
+    ctx.beginPath();
+    addRibbon(() => 0, (k) => W[k] * 0.5 + 1.2 * s * (1 - F[k]) + 0.3 * s);
+    ctx.fill();
+    if (wideAny) {
+      // Pigment pools against the banks, inside the river.
+      ctx.save();
+      ctx.beginPath();
+      addRibbon(() => 0, (k) => Math.max(0.5 * s, W[k] * 0.5));
+      ctx.clip();
+      ctx.strokeStyle = rgba(riverPool, 0.42 * colourK);
+      ctx.lineWidth = Math.min(5, 1.8 + 0.12 * Math.max(...W)) * s;
+      ctx.beginPath();
+      for (const side of [1, -1]) {
+        for (let k = 0; k < m; k++) {
+          const hw = Math.max(0.5 * s, W[k] * 0.5);
+          const x = P[k][0] + Nrm[k][0] * hw * side;
+          const y = P[k][1] + Nrm[k][1] * hw * side;
+          if (k) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
     }
+    // The ink: two banks of thin, varying width that close into one stroke where the stream is a
+    // thread. A single filled path, so the ink never builds up where ribbons overlap.
+    const bankW = (0.7 + 1.35 * ink) * s * Math.min(1.5, 0.9 + 0.2 * Math.log2(1 + z));
+    const bankA = Math.min(1, 0.28 + 1.0 * ink);
+    const vAt = (k) => 0.92 + 0.34 * Math.sin(arc[keep[k]] * 0.23 + ri) * Math.sin(arc[keep[k]] * 0.071 + 2 * ri);
+    const inkHw = (k) => {
+      const narrow = Math.max(0.65 * s, W[k] * 0.75) * (0.55 + 0.6 * ink) * (0.88 + 0.24 * (vAt(k) - 0.6)) * 0.5;
+      const bank = bankW * vAt(k) * 0.5;
+      return narrow * (1 - F[k]) + bank * F[k];
+    };
+    ctx.fillStyle = rgba(bankInk, Math.min(1, bankA + 0.06));
+    ctx.beginPath();
+    addRibbon((k) => W[k] * 0.5 * F[k], inkHw);
+    addRibbon((k) => -W[k] * 0.5 * F[k], inkHw);
+    ctx.fill();
   }
 
   // ---- the road, dotted, and the sea lane, dashed in red
@@ -1003,7 +1076,7 @@ function drawLabels(ctx, view, state, c) {
   for (const item of sorted) {
     if (z < item.minZ) continue;
     const water = item.kind === 'water' || item.kind === 'islet';
-    if (bake && !(item.kind === 'water' && item.curve) && item.kind !== 'region') continue;
+    if (bake && !(item.kind === 'water' && item.curve)) continue;
     // Lettering would smear down the slopes of the 3D relief, so a region name over high ground is left off.
     if (bake && item.kind === 'region' && item.curve.some(([x, y]) => terrain.heightAt(x, y) > 0.2)) continue;
     // Style.

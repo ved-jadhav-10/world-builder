@@ -487,8 +487,27 @@ export function generateTerrain(world) {
   const masses = [];
   for (const p of world.peaks)
     masses.push({ x: p.x, y: p.y, h: 0.5 + 0.34 * ((p.s - 0.9) / 0.7), r: 44 + 28 * p.s });
-  for (const p of world.outlierPeaks)
-    masses.push({ x: p.x, y: p.y, h: 0.42 + 0.3 * ((p.s - 0.7) / 0.4), r: 30 + 22 * p.s });
+  // The small islands' peaks are not cones: each is a short ridge with shoulders and a satellite
+  // knob or two, laid at its own angle, so that the summit reads as a crest rather than a point.
+  const islandMasses = [];
+  world.outlierPeaks.forEach((p, k) => {
+    const a = (hash(k, 3, 17) - 0.5) * Math.PI * 1.6 + 0.4;
+    const r = 30 + 22 * p.s;
+    const h = 0.4 + 0.26 * ((p.s - 0.7) / 0.4);
+    islandMasses.push({ x: p.x, y: p.y, h, r, a, asp: 1.55 + hash(k, 5, 17) * 0.8 });
+    for (const sgn of [-1, 1]) {
+      const along = sgn * r * (1.5 + hash(k, 7 + sgn, 17) * 0.9);
+      const off = (hash(k, 11 + sgn, 17) - 0.5) * r * 0.9;
+      islandMasses.push({
+        x: p.x + Math.cos(a) * along - Math.sin(a) * off,
+        y: p.y + Math.sin(a) * along + Math.cos(a) * off,
+        h: h * (0.42 + hash(k, 13 + sgn, 17) * 0.22),
+        r: r * (0.62 + hash(k, 19 + sgn, 17) * 0.2),
+        a: a + (hash(k, 23 + sgn, 17) - 0.5) * 0.9,
+        asp: 1.3,
+      });
+    }
+  });
   const spur = [
     [1318, 828, 0.62, 68],
     [1392, 872, 0.58, 62],
@@ -536,11 +555,28 @@ export function generateTerrain(world) {
       }
       const M = 1 - Math.exp(-1.25 * sum);
       const R = ridged(wx * 0.0125, wy * 0.0125, 6, 21);
+      // The islands' own peaks: elongated masses, a stronger warp, gentler ridged noise.
+      let sumI = 0;
+      for (const m of islandMasses) {
+        if (Math.abs(x - m.x) > m.r * m.asp * 3.4 + 40 || Math.abs(y - m.y) > m.r * m.asp * 3.4 + 40) continue;
+        const iw = x + (fbm(x * 0.013 + 5, y * 0.013 + 9, 3, 61) - 0.5) * 70;
+        const jw = y + (fbm(x * 0.013 - 8, y * 0.013 + 2, 3, 62) - 0.5) * 70;
+        const ca = Math.cos(m.a);
+        const sa = Math.sin(m.a);
+        const ux = ((iw - m.x) * ca + (jw - m.y) * sa) / (m.r * m.asp);
+        const uy = (-(iw - m.x) * sa + (jw - m.y) * ca) / m.r;
+        const d2 = ux * ux + uy * uy;
+        if (d2 < 9) sumI += m.h * Math.exp(-d2);
+      }
+      let Mi = 1 - Math.exp(-1.4 * sumI);
+      const Rs = ridged(x * 0.011 + 3, y * 0.011 - 5, 4, 71);
+      let Hi = Mi * (0.14 + 0.62 * Rs);
+      Hi = Hi < 0.3 ? Hi : 0.3 + 0.2 * Math.tanh((Hi - 0.3) / 0.2);
       const rise = 0.17 * (1 - Math.exp(-d / 85)) * (0.75 + 0.5 * fbm(x * 0.004, y * 0.004, 3, 8));
       const roll = Math.max(0, fbm(x * 0.0058 + 20, y * 0.0058 - 7, 4, 5) - 0.36) * 0.34;
       const fine = (fbm(x * 0.03, y * 0.03, 3, 6) - 0.5) * 0.03 + (fbm(x * 0.012 + 3, y * 0.012 - 8, 3, 9) - 0.5) * 0.045;
       let h = rise + roll * smooth(15, 150, d) + fine * smooth(10, 60, d);
-      h += M * (0.16 + 0.95 * Math.pow(R, 1.35));
+      h += M * (0.16 + 0.95 * Math.pow(R, 1.35)) + Hi;
       h *= smooth(0, 14, d) * 0.85 + 0.15 * smooth(0, 3, d);
       h = h < 0.72 ? h : 0.72 + 0.3 * Math.tanh((h - 0.72) / 0.3);
       raw[idx] = Math.min(1, Math.max(0.002, h));
