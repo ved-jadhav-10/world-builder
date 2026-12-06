@@ -57,7 +57,7 @@ function FindingCard({
       )}
     >
       <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
           <h3 className="font-medium leading-snug">{title}</h3>
           <p className="mt-0.5 text-sm text-muted-foreground">{detail}</p>
         </div>

@@ -16,6 +16,8 @@ import { cn } from '@/lib/utils';
 
 const VB_W = 1000;
 const FALLBACK_COLOR = '#64748b';
+/** Screen pixels to keep clear round the picture, for the names at its edge. */
+const LABEL_ROOM = 45;
 
 /** The picture's size on the screen, in pixels; null until it has been measured. */
 function useSize(element: Element | null) {
@@ -87,9 +89,15 @@ export function WikiGraphView({
   }, [data, hiddenLinks]);
 
   const placed = useMemo(() => {
-    const positions = layoutGraph(shown.nodes, shown.edges, { width: VB_W, height: vbH });
-    return new Map(positions.map((p) => [p.id, p]));
-  }, [shown, vbH]);
+    // The layout keeps its own small margin; add room for the names, which hang half a label
+    // either side of a dot, so those at the edge are not cut off on a narrow screen.
+    const pad = Math.max(0, LABEL_ROOM * unit - 60);
+    const positions = layoutGraph(shown.nodes, shown.edges, {
+      width: VB_W - pad * 2,
+      height: vbH - pad * 2,
+    });
+    return new Map(positions.map((p) => [p.id, { ...p, x: p.x + pad, y: p.y + pad }]));
+  }, [shown, vbH, unit]);
 
   const neighbours = useMemo(() => {
     const map = new Map<string, Set<string>>();

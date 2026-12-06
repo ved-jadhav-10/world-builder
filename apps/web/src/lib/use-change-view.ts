@@ -8,6 +8,8 @@ export function useChangeView() {
   return (next: PreviewAudience | null) => {
     setViewAs(next);
     // What is on screen belongs to the old audience; forget it so nothing leaks into the new view.
+    // The wiki settings are the GM's alone: a preview would only get a 403 for them.
+    if (next) qc.removeQueries({ queryKey: ['wiki-settings'] });
     void qc.resetQueries();
   };
 }

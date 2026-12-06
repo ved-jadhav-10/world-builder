@@ -170,7 +170,7 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
   const isGm = world.role === 'owner' || world.role === 'editor';
   const gm = audience === 'gm';
   // Only editors may read the wiki's settings; for them, an open wiki gets a link here.
-  const wiki = useWikiSettings(world.id, canEdit);
+  const wiki = useWikiSettings(world.id, canEdit && gm);
   const atTable = gm || audience === 'player';
   const newActivity = useActivityDot(world.id, audience);
 
