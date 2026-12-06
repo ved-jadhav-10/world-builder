@@ -1,0 +1,30 @@
+{
+  "id": 202,
+  "name": "The Gilded Eel",
+  "is_private": false,
+  "title": null,
+  "entity": {
+    "id": 5011,
+    "entity_id": 202,
+    "parent_id": 5010,
+    "type_id": 3,
+    "name": "The Gilded Eel",
+    "type": "Tavern",
+    "entry": "<p>A tavern on the third stilt of [location:5010]. Run by [character:5001|Mira Vey].</p>",
+    "is_private": false,
+    "tooltip": null,
+    "image_path": null,
+    "header_image": null,
+    "status_id": null,
+    "entityTags": [{ "tag_id": 4 }],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  }
+}

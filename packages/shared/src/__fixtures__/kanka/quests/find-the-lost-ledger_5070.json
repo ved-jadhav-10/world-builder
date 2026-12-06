@@ -1,0 +1,32 @@
+{
+  "id": 801,
+  "name": "Find the lost ledger",
+  "is_private": false,
+  "instigator_id": 5001,
+  "date": "Spring, year 1412",
+  "entity": {
+    "id": 5070,
+    "entity_id": 801,
+    "parent_id": null,
+    "type_id": 10,
+    "name": "Find the lost ledger",
+    "type": "Main quest",
+    "entry": "<p>Someone took [character:5001|Mira]'s ledger from [location:5011].</p>",
+    "is_private": false,
+    "tooltip": null,
+    "entityTags": [],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  },
+  "elements": [
+    { "id": 1, "quest_id": 801, "entity_id": 5002, "name": null, "role": "Witness", "entry": null, "visibility_id": 1 },
+    { "id": 2, "quest_id": 801, "entity_id": null, "name": "A bribe of ten crowns", "role": "Cost", "entry": null, "visibility_id": 1 }
+  ]
+}

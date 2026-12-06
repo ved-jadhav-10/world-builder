@@ -1,0 +1,23 @@
+{
+  "entity": {
+    "id": 5110,
+    "entity_id": null,
+    "parent_id": null,
+    "type_id": 10012,
+    "name": "Kraken",
+    "type": "Sea monster",
+    "entry": "<p>Sleeps under the third stilt of [location:5010].</p>",
+    "is_private": false,
+    "tooltip": null,
+    "entityTags": [],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  }
+}

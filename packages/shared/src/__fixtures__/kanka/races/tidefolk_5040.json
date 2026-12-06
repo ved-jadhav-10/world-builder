@@ -1,0 +1,26 @@
+{
+  "id": 601,
+  "name": "Tidefolk",
+  "is_private": false,
+  "entity": {
+    "id": 5040,
+    "entity_id": 601,
+    "parent_id": null,
+    "type_id": 9,
+    "name": "Tidefolk",
+    "type": "Humanoid",
+    "entry": "<p>Born on the water, <strong>never</strong> quite dry.</p>",
+    "is_private": false,
+    "tooltip": null,
+    "entityTags": [],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  }
+}

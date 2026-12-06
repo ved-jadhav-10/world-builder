@@ -1,0 +1,26 @@
+{
+  "id": 701,
+  "name": "Rules of the tide",
+  "is_private": false,
+  "entity": {
+    "id": 5060,
+    "entity_id": 701,
+    "parent_id": null,
+    "type_id": 6,
+    "name": "Rules of the tide",
+    "type": "House rules",
+    "entry": "<p>[icon:fa-solid fa-star] Read these before play.</p><table><thead><tr><th>Tide</th><th>Effect</th></tr></thead><tbody><tr><td>High</td><td>Piers are awash</td></tr><tr><td>Low</td><td>Smugglers walk the seabed</td></tr></tbody></table><ol><li>No swimming</li><li>No questions</li></ol><p>Ask about [conversation:5090|the dockside chat] or <span style=\"color:red\">[character:5002]</span>.</p><pre><code>if tide &lt; 2: hide()</code></pre>",
+    "is_private": false,
+    "tooltip": null,
+    "entityTags": [],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  }
+}

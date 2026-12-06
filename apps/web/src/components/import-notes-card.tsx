@@ -46,7 +46,13 @@ export function ImportNotesCard() {
   const [split, setSplit] = useState<'auto' | '1' | '2' | 'none'>('auto');
   const [busy, setBusy] = useState('');
   const [report, setReport] = useState<
-    (MarkdownImportResult & { linked: number; sources: string; ignored: string[] }) | null
+    | (MarkdownImportResult & {
+        linked: number;
+        sources: string;
+        ignored: string[];
+        warnings: string[];
+      })
+    | null
   >(null);
 
   async function run(list: FileList | null) {
@@ -64,13 +70,14 @@ export function ImportNotesCard() {
         toast.error(
           read.ignored.length
             ? `Nothing to bring in: ${read.ignored[0]}`
-            : 'No notes among those files (Markdown, Word, or a zip of either)',
+            : 'No notes among those files (Markdown, Word, a Kanka export, or a zip of them)',
         );
         return;
       }
       const sources = [
         read.from.notion ? `${read.from.notion} from Notion` : '',
         read.from.word ? `${read.from.word} from Word documents` : '',
+        read.from.kanka ? `${read.from.kanka} from Kanka` : '',
         read.from.markdown ? `${read.from.markdown} from Markdown notes` : '',
       ]
         .filter(Boolean)
@@ -79,7 +86,16 @@ export function ImportNotesCard() {
         linked: number;
         sources: string;
         ignored: string[];
-      } = { created: 0, skipped: [], byType: {}, linked: 0, sources, ignored: read.ignored };
+        warnings: string[];
+      } = {
+        created: 0,
+        skipped: [],
+        byType: {},
+        linked: 0,
+        sources,
+        ignored: read.ignored,
+        warnings: read.warnings,
+      };
       const groups = batches(notes);
       for (const [index, group] of groups.entries()) {
         setBusy(`Making entries… (${index + 1} of ${groups.length})`);
@@ -143,6 +159,13 @@ export function ImportNotesCard() {
           Google Doc as Word (.docx), then choose it. Headings, lists, bold, italic and links come
           across.
         </li>
+        <li>
+          <strong className="font-medium text-foreground">Kanka:</strong> in Kanka, Settings ›
+          Export › JSON, then choose the zip as it is (or its unzipped folder). Characters,
+          locations, organisations, items and the rest become entries by their module; types, tags,
+          attributes, relations and posts are kept, and mentions become links. Pictures, maps’ pins
+          and calendar dates are not; the report says what was left out.
+        </li>
       </ul>
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1.5">
@@ -195,27 +218,36 @@ export function ImportNotesCard() {
           type="file"
           className="hidden"
           aria-label="Files to import"
-          accept=".md,.markdown,.txt,.docx,.zip"
+          accept=".md,.markdown,.txt,.docx,.zip,.json"
           multiple
           onChange={(event) => run(event.target.files)}
         />
       </div>
       {busy ? <p className="text-sm text-muted-foreground">{busy}</p> : null}
       {report ? (
-        <p className="text-sm" role="status">
-          Brought in {report.created} {report.created === 1 ? 'entry' : 'entries'}
-          {Object.keys(report.byType).length
-            ? ` (${Object.entries(report.byType)
-                .map(([name, count]) => `${count} ${name}`)
-                .join(', ')})`
-            : ''}{' '}
-          and made {report.linked} {report.linked === 1 ? 'link' : 'links'}
-          {report.sources ? ` (${report.sources})` : ''}.
-          {report.ignored.length ? ` Not read: ${report.ignored.slice(0, 4).join('; ')}.` : ''}
-          {report.skipped.length
-            ? ` Left alone, because the name is already taken: ${report.skipped.slice(0, 8).join(', ')}${report.skipped.length > 8 ? ` and ${report.skipped.length - 8} more` : ''}.`
-            : ''}
-        </p>
+        <>
+          <p className="text-sm" role="status">
+            Brought in {report.created} {report.created === 1 ? 'entry' : 'entries'}
+            {Object.keys(report.byType).length
+              ? ` (${Object.entries(report.byType)
+                  .map(([name, count]) => `${count} ${name}`)
+                  .join(', ')})`
+              : ''}{' '}
+            and made {report.linked} {report.linked === 1 ? 'link' : 'links'}
+            {report.sources ? ` (${report.sources})` : ''}.
+            {report.ignored.length ? ` Not read: ${report.ignored.slice(0, 4).join('; ')}.` : ''}
+            {report.skipped.length
+              ? ` Left alone, because the name is already taken: ${report.skipped.slice(0, 8).join(', ')}${report.skipped.length > 8 ? ` and ${report.skipped.length - 8} more` : ''}.`
+              : ''}
+          </p>
+          {report.warnings.length ? (
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              {report.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          ) : null}
+        </>
       ) : null}
     </section>
   );

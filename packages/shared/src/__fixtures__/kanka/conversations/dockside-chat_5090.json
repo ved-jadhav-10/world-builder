@@ -1,0 +1,7 @@
+{
+  "id": 21,
+  "name": "Dockside chat",
+  "is_private": false,
+  "target": "characters",
+  "entity": { "id": 5090, "entity_id": 21, "parent_id": null, "type_id": 14, "name": "Dockside chat", "type": null, "entry": null, "is_private": false }
+}

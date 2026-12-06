@@ -1,0 +1,33 @@
+{
+  "id": 901,
+  "name": "Vesh harbour",
+  "is_private": false,
+  "location_id": 201,
+  "grid": 0,
+  "height": 1200,
+  "width": 1800,
+  "entity": {
+    "id": 5080,
+    "entity_id": 901,
+    "parent_id": null,
+    "type_id": 17,
+    "name": "Vesh harbour",
+    "type": "Street map",
+    "entry": "<p>Every pier of [location:5010], numbered.</p>",
+    "is_private": false,
+    "tooltip": null,
+    "entityTags": [],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  },
+  "layers": [{ "id": 1, "name": "Base", "image": "w/77/maps/base.png" }],
+  "groups": [],
+  "markers": [{ "id": 1, "name": "Pier 3", "latitude": 400, "longitude": 900 }]
+}

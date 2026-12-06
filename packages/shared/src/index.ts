@@ -69,6 +69,7 @@ export * from './wiki';
 export * from './boards';
 export * from './docx-import';
 export * from './notion-import';
+export * from './kanka-import';
 export * from './schemas/boards';
 export * from './markdown-import';
 export * from './heightfield';

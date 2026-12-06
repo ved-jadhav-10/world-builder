@@ -1,19 +1,23 @@
 import type * as Fflate from 'fflate';
 import {
   docxToNotes,
+  kankaToNotes,
+  looksLikeKanka,
   looksLikeNotion,
   notionToNotes,
   type DocxParts,
   type DocxSplit,
+  type KankaFile,
   type NotionFile,
 } from '@atlas/shared';
 
 /*
  * Reading what a person picked for import, in the browser, into Markdown notes. Markdown and text
  * files are read as they are; a Word document (or a Google Doc downloaded as Word) is read by
- * docx-import; a .zip is opened, and if it is a Notion export it is read by notion-import, else
- * its notes are taken as a folder of Markdown (an Obsidian vault, zipped). Nothing is uploaded
- * except the finished notes, so the server never has to unpack anything.
+ * docx-import; a .zip is opened, and if it is a Notion export it is read by notion-import, if it
+ * is a Kanka export (its JSON files, zipped or in a folder) by kanka-import, else its notes are
+ * taken as a folder of Markdown (an Obsidian vault, zipped). Nothing is uploaded except the
+ * finished notes, so the server never has to unpack anything.
  */
 
 export interface ImportNote {
@@ -24,9 +28,11 @@ export interface ImportNote {
 export interface ImportRead {
   notes: ImportNote[];
   /** How many notes came from each kind of source. */
-  from: { markdown: number; notion: number; word: number };
+  from: { markdown: number; notion: number; word: number; kanka: number };
   /** Files that were not notes, with the reason, for the report. */
   ignored: string[];
+  /** What a source could not bring across (Kanka's maps and pictures, say), in plain words. */
+  warnings: string[];
 }
 
 const NOTE = /\.(md|markdown|txt)$/i;
@@ -36,6 +42,8 @@ const MAX_UNZIPPED_BYTES = 10_000_000;
 const MAX_ZIP_FILES = 8_000;
 const MAX_WORD_BYTES = 30_000_000;
 const MAX_ZIP_DEPTH = 3;
+/** The JSON files of a Kanka export that matter: its info, its campaign and one per entity. */
+const KANKA_JSON = /(^|\/)(info|campaign)\.json$|_\d+\.json$/i;
 
 const hidden = (path: string) =>
   path.split('/').some((part) => part.startsWith('.') || part === '__MACOSX');
@@ -46,6 +54,8 @@ interface Pool {
   /** Markdown and text, and the names of database .csv files (read as empty). */
   files: NotionFile[];
   words: { name: string; bytes: Uint8Array }[];
+  /** The JSON files that could belong to a Kanka export. */
+  kanka: KankaFile[];
   ignored: string[];
 }
 
@@ -54,7 +64,7 @@ function addZip(fflate: Unzip, bytes: Uint8Array, prefix: string, pool: Pool, de
     filter: (file) =>
       file.originalSize <= MAX_UNZIPPED_BYTES &&
       !file.name.endsWith('/') &&
-      /\.(md|markdown|txt|csv|docx|zip)$/i.test(file.name),
+      (/\.(md|markdown|txt|csv|docx|zip)$/i.test(file.name) || KANKA_JSON.test(file.name)),
   });
   const names = Object.keys(entries);
   if (names.length + pool.files.length > MAX_ZIP_FILES) {
@@ -71,6 +81,8 @@ function addZip(fflate: Unzip, bytes: Uint8Array, prefix: string, pool: Pool, de
       pool.words.push({ name: name.split('/').pop()!, bytes: data });
     } else if (/\.csv$/i.test(name)) {
       pool.files.push({ path, content: '' });
+    } else if (/\.json$/i.test(name)) {
+      pool.kanka.push({ path, content: fflate.strFromU8(data) });
     } else {
       pool.files.push({ path, content: fflate.strFromU8(data).slice(0, MAX_NOTE_CHARS) });
     }
@@ -103,7 +115,7 @@ function withoutWrapper(files: NotionFile[]): NotionFile[] {
 }
 
 export async function readImportFiles(files: File[], split: DocxSplit): Promise<ImportRead> {
-  const pool: Pool = { files: [], words: [], ignored: [] };
+  const pool: Pool = { files: [], words: [], kanka: [], ignored: [] };
   let fflate: Unzip | null = null;
   const loadZip = async () => (fflate ??= await import('fflate'));
 
@@ -123,6 +135,10 @@ export async function readImportFiles(files: File[], split: DocxSplit): Promise<
         addZip(await loadZip(), new Uint8Array(await file.arrayBuffer()), '', pool, 0);
       } else if (/\.csv$/i.test(file.name)) {
         pool.files.push({ path, content: '' });
+      } else if (/\.json$/i.test(file.name) && KANKA_JSON.test(path)) {
+        // A folder of an unzipped Kanka export.
+        if (file.size > MAX_UNZIPPED_BYTES) throw new Error('over 10 MB');
+        pool.kanka.push({ path, content: await file.text() });
       }
     } catch (error) {
       pool.ignored.push(
@@ -132,7 +148,8 @@ export async function readImportFiles(files: File[], split: DocxSplit): Promise<
   }
 
   const notes: ImportNote[] = [];
-  const from = { markdown: 0, notion: 0, word: 0 };
+  const from = { markdown: 0, notion: 0, word: 0, kanka: 0 };
+  const warnings: string[] = [];
 
   const pages = pool.files.filter((file) => /\.(md|markdown|txt)$/i.test(file.path));
   if (pages.length) {
@@ -145,6 +162,13 @@ export async function readImportFiles(files: File[], split: DocxSplit): Promise<
       notes.push(...plain);
       from.markdown = plain.length;
     }
+  }
+
+  if (pool.kanka.length && looksLikeKanka(pool.kanka)) {
+    const kanka = kankaToNotes(pool.kanka);
+    notes.push(...kanka.notes);
+    from.kanka = kanka.notes.length;
+    warnings.push(...kanka.warnings);
   }
 
   if (pool.words.length) {
@@ -160,5 +184,5 @@ export async function readImportFiles(files: File[], split: DocxSplit): Promise<
       }
     }
   }
-  return { notes, from, ignored: pool.ignored };
+  return { notes, from, ignored: pool.ignored, warnings };
 }

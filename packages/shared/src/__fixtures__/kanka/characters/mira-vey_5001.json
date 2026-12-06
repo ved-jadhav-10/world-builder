@@ -1,0 +1,129 @@
+{
+  "id": 101,
+  "name": "Mira Vey",
+  "is_private": false,
+  "campaign_id": 77,
+  "title": "Owner of the Gilded Eel",
+  "age": "41",
+  "sex": "Female",
+  "pronouns": "she/her",
+  "is_personality_visible": false,
+  "is_appearance_pinned": true,
+  "is_personality_pinned": false,
+  "created_at": "2026-03-02T10:05:00.000000Z",
+  "updated_at": "2026-11-20T18:02:11.000000Z",
+  "entity": {
+    "id": 5001,
+    "entity_id": 101,
+    "parent_id": null,
+    "type_id": 1,
+    "name": "Mira Vey",
+    "type": "NPC",
+    "entry": "<h2>Background</h2><p>Mira runs the <a href=\"#\" class=\"mention\" data-name=\"The Gilded Eel\" data-mention=\"[location:5011]\">The Gilded Eel</a> and keeps the books for the [organisation:5020|harbour guild]. She and [character:5002] have been <em>business partners</em> for twenty years &amp; neither will say why.</p><ul><li>Never lends money</li><li>Owes <strong>everyone</strong> a favour<ul><li>especially [character:99999|the Pilot]</li></ul></li></ul><p>See the <a href=\"https://example.com/ledger?a=1&amp;b=2\">ledger</a> for the sums.<br>She keeps the [item:5050] under the bar.</p><p><img src=\"https://kanka-user-assets.example/w/77/ledger.png\" alt=\"The ledger\"></p>",
+    "is_private": false,
+    "tooltip": "Keeps the <strong>Eel</strong> and the books of the guild.",
+    "is_template": false,
+    "is_attributes_private": false,
+    "focus_x": null,
+    "focus_y": null,
+    "created_at": "2026-03-02T10:05:00.000000Z",
+    "updated_at": "2026-11-20T18:02:11.000000Z",
+    "created_by": 12,
+    "updated_by": 12,
+    "image_path": "w/77/characters/5b7c2d.jpg",
+    "image_uuid": null,
+    "header_image": null,
+    "header_uuid": null,
+    "marketplace_uuid": null,
+    "status_id": 3,
+    "entityTags": [{ "tag_id": 4 }],
+    "relationships": [
+      {
+        "id": 8001,
+        "owner_id": 5001,
+        "target_id": 5002,
+        "relation": "Business partner",
+        "visibility_id": 1,
+        "mirror_id": 8002,
+        "attitude": 60,
+        "is_pinned": true,
+        "colour": null,
+        "marketplace_uuid": null
+      },
+      {
+        "id": 8003,
+        "owner_id": 5001,
+        "target_id": 5002,
+        "relation": "Owes money to",
+        "visibility_id": 1,
+        "mirror_id": null,
+        "attitude": -20,
+        "is_pinned": false,
+        "colour": null,
+        "marketplace_uuid": null
+      }
+    ],
+    "posts": [
+      {
+        "id": 3001,
+        "entity_id": 5001,
+        "name": "Rumours",
+        "entry": "<p>They say Mira once sailed with [character:5002|Odo].</p>",
+        "visibility_id": 1,
+        "position": 2,
+        "layout_id": null,
+        "is_pinned": false
+      },
+      {
+        "id": 3002,
+        "entity_id": 5001,
+        "name": "GM notes",
+        "entry": "<p>She is the one who took the ledger.</p>",
+        "visibility_id": 2,
+        "position": 1,
+        "layout_id": null,
+        "is_pinned": false
+      }
+    ],
+    "abilities": [],
+    "reminders": [
+      {
+        "id": 55,
+        "calendar_id": 1,
+        "year": 1412,
+        "month": 3,
+        "day": 9,
+        "comment": "Birthday",
+        "is_recurring": true,
+        "visibility_id": 1
+      }
+    ],
+    "entityAttributes": [
+      { "id": 6001, "type_id": 1, "name": "Hair", "value": "Grey, in a braid", "is_private": false, "default_order": 1, "is_pinned": true, "is_hidden": false },
+      { "id": 6002, "type_id": 3, "name": "Smuggler", "value": "1", "is_private": true, "default_order": 2, "is_pinned": false, "is_hidden": false },
+      { "id": 6003, "type_id": 6, "name": "Gold", "value": "1200", "is_private": false, "default_order": 3, "is_pinned": false, "is_hidden": false },
+      { "id": 6004, "type_id": 4, "name": "Secrets", "value": null, "is_private": false, "default_order": 4, "is_pinned": false, "is_hidden": false },
+      { "id": 6005, "type_id": 2, "name": "Last known plan", "value": "<p>Leave on the next tide.</p>", "is_private": true, "default_order": 5, "is_pinned": false, "is_hidden": false }
+    ],
+    "assets": [
+      { "id": 9001, "entity_id": 5001, "type_id": 3, "name": "The Barkeep", "is_pinned": true, "metadata": null },
+      { "id": 9002, "entity_id": 5001, "type_id": 2, "name": "Her ledger, online", "is_pinned": false, "metadata": { "url": "https://example.com/mira/ledger" } },
+      { "id": 9003, "entity_id": 5001, "type_id": 1, "name": "Portrait sketch", "is_pinned": false, "metadata": { "path": "w/77/assets/9f8e.png", "type": "image/png", "size": 20411 } }
+    ],
+    "mentions": [{ "target_id": 5002 }],
+    "inventories": [
+      { "id": 7001, "entity_id": 5001, "item_id": 501, "name": null, "amount": 1, "position": "Carried", "description": null, "is_equipped": true },
+      { "id": 7002, "entity_id": 5001, "item_id": null, "name": "Bar towel", "amount": 3, "position": "Carried", "description": null, "is_equipped": false }
+    ],
+    "entityLocations": [{ "location_id": 201 }]
+  },
+  "characterTraits": [
+    { "name": "Hair", "entry": "<p>Grey, tied back.</p>", "is_private": false, "section_id": 1, "default_order": 1 },
+    { "name": "Temper", "entry": "<p>Patient until she is not.</p>", "is_private": false, "section_id": 2, "default_order": 1 }
+  ],
+  "characterFamilies": [{ "id": 1, "character_id": 101, "family_id": 301 }],
+  "characterRaces": [{ "id": 1, "character_id": 101, "race_id": 601 }],
+  "organisationMemberships": [
+    { "id": 12, "character_id": 101, "organisation_id": 401, "role": "Treasurer", "parent_id": null, "pin_id": 0, "status_id": 0, "is_private": false }
+  ]
+}

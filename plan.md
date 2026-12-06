@@ -721,6 +721,15 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** parser tests against the real export, API tests for the new route, and Chrome checks (JSON and picture, JSON only, wrong files, a picture of the wrong shape, a failure part-way) with pins checked against the Azgaar picture.
 - **Deferred:** a state's smaller islands and enclaves (only its largest outline is kept), provinces, cultures, religions and biomes, river widths, and Azgaar's own `.map` save file.
 
+## Milestone 56 (Import from Kanka): done
+
+- **What to choose:** the zip from Kanka's campaign export (the JSON backup), or its unpacked folder. Like the Notion and Word importers, it is read in the browser and becomes Markdown notes for the M51 importer, so the server gained nothing.
+- **Built from Kanka's source, not a guess** (github.com/owlchester/kanka: `ExportService.php`, `ExportableTrait.php`, `Entity::export()`, `MentionTrait.php` and the import mappers): `info.json` and `campaign.json`, one folder per module with one file per entity (`characters/mira-vey_5001.json`), the shared part under `entity` (subtype, entry HTML, tooltip, tags, attributes, relations, aliases, locations), module lists such as families and memberships, custom modules, and older exports that keep `entry` on the module row. The findings and URLs head `packages/shared/src/kanka-import.ts`.
+- **What comes across:** characters, locations, organisations and families, items, races and creatures, notes and abilities, journals (as Sessions), events and quests, each in its matching type; maps, timelines, calendars and custom modules as Lore Articles with their description. The entry's HTML becomes Markdown (headings, lists, bold, italic, links, tables, quotes); `[character:5002]` mentions and mention links become links between entries; the tooltip becomes the summary, aliases and tags come across, Kanka's subtype fills Kind where the type has one, attributes and columns fill matching fields (Age and so on) and the rest is listed; parents, memberships, relations and the like are listed as links in the article. Entries arrive GM-only, and Kanka's private ones say so.
+- **Left out, and said so after the import:** pictures, conversations, dice rolls, bookmarks, whiteboards, attribute templates, reminders, statuses, map pins and timeline eras.
+- **Verified:** 10 shared tests on a hand-built export laid out as the source writes it, and web tests for reading the zip.
+- **Not verified:** a real Kanka export (none was at hand), and the Kanka Markdown export (it comes in as plain notes).
+
 ## Milestone 57 (Shops players can see, and selling to a character): done
 
 - **Wares linked to entries:** an item in a "Wares for sale" list can be linked to an entry (the picker lists Item entries first), shown as a link. Anyone who cannot see the linked entry (players, readers, a "view as" preview, audience exports) gets the ware with its name but without the link; so does a link to an entry in the Trash or another world (`redactWareLinks` in `fields.ts`, `ware-links.ts` in the API).

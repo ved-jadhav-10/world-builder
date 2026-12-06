@@ -33,7 +33,7 @@ describe('reading what was picked for import', () => {
       'auto',
     );
     expect(read.notes.map((note) => note.path)).toEqual(['Characters/Mira.md', 'Notes.txt']);
-    expect(read.from).toEqual({ markdown: 2, notion: 0, word: 0 });
+    expect(read.from).toEqual({ markdown: 2, notion: 0, word: 0, kanka: 0 });
   });
 
   it('opens a Word document and cuts it at its headings', async () => {
@@ -106,5 +106,58 @@ describe('reading what was picked for import', () => {
     const read = await readImportFiles([file('MyVault.zip', zip)], 'auto');
     expect(read.notes.map((note) => note.path)).toEqual(['Characters/Mira.md', 'Places/Vesh.md']);
     expect(read.from.markdown).toBe(2);
+  });
+
+  it('reads a zipped Kanka export, and a folder of one, into notes with links and a report', async () => {
+    const entity = (id: number, name: string, entry: string, extra: object = {}) =>
+      JSON.stringify({ id, name, entity: { id: id + 1000, name, entry, type: 'NPC' }, ...extra });
+    const tree: Record<string, Uint8Array> = {
+      'info.json': strToU8('{"kanka_version":"4.2.0"}'),
+      'campaign.json': strToU8('{"id":1,"name":"Aerth"}'),
+      'characters/mira_1001.json': strToU8(
+        entity(1, 'Mira Vey', '<p>Friend of [character:1002|Odo].</p>', { age: '41' }),
+      ),
+      'characters/odo_1002.json': strToU8(entity(2, 'Odo Karr', '<p>Old.</p>')),
+      'maps/chart_1003.json': strToU8(entity(3, 'The chart', '<p>A map.</p>')),
+      'gallery/portrait.png': strToU8('png'),
+      'settings/modules.json': strToU8('{}'),
+    };
+    const read = await readImportFiles([file('aerth.zip', zipSync(tree))], 'auto');
+    expect(read.from).toEqual({ markdown: 0, notion: 0, word: 0, kanka: 3 });
+    expect(read.notes.map((note) => note.path)).toEqual([
+      'Characters/Mira Vey.md',
+      'Characters/Odo Karr.md',
+      'Maps/The chart.md',
+    ]);
+    expect(read.notes[0]!.content).toContain('[[Odo Karr|Odo]]');
+    expect(read.notes[0]!.content).toContain('type: Character');
+    expect(read.notes[0]!.content).toContain('Age: 41');
+    expect(read.warnings.join(' ')).toContain('maps (1)');
+    expect(read.ignored).toEqual([]);
+
+    // The same export, unzipped and picked as a folder.
+    const folder = await readImportFiles(
+      Object.entries(tree)
+        .filter(([name]) => name.endsWith('.json'))
+        .map(([name, data]) => file(name.split('/').pop()!, data, `Aerth/${name}`)),
+      'auto',
+    );
+    expect(folder.from.kanka).toBe(3);
+    expect(folder.notes.map((note) => note.path)).toEqual(read.notes.map((note) => note.path));
+  });
+
+  it('leaves JSON files that are not a Kanka export alone', async () => {
+    const zip = zipSync({
+      'Vault/Notes/Mira.md': strToU8('# Mira'),
+      'Vault/data/rows_12.json': strToU8('{"id":12}'),
+      'Vault/package.json': strToU8('{}'),
+    });
+    const read = await readImportFiles(
+      [file('Vault.zip', zip), file('rows_5.json', '{"id":5}', 'Data/rows_5.json')],
+      'auto',
+    );
+    expect(read.notes.map((note) => note.path)).toEqual(['Notes/Mira.md']);
+    expect(read.from.kanka).toBe(0);
+    expect(read.warnings).toEqual([]);
   });
 });

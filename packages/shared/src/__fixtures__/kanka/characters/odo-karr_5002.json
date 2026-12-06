@@ -1,0 +1,43 @@
+{
+  "id": 102,
+  "name": "Odo Karr",
+  "is_private": true,
+  "campaign_id": 77,
+  "title": "Harbourmaster",
+  "age": "58",
+  "sex": "Male",
+  "pronouns": null,
+  "is_personality_visible": false,
+  "is_appearance_pinned": false,
+  "is_personality_pinned": false,
+  "entity": {
+    "id": 5002,
+    "entity_id": 102,
+    "parent_id": null,
+    "type_id": 1,
+    "name": "Odo Karr",
+    "type": "PC",
+    "entry": "<p>Patient, exact and tired. Reports to the [organisation:5020|Harbour Guild] and drinks at [location:5011].</p><blockquote><p>The tide keeps its own books.</p></blockquote>",
+    "is_private": true,
+    "tooltip": null,
+    "image_path": null,
+    "header_image": null,
+    "status_id": null,
+    "entityTags": [{ "tag_id": 4 }],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  },
+  "characterTraits": [],
+  "characterFamilies": [],
+  "characterRaces": [],
+  "organisationMemberships": [
+    { "id": 13, "character_id": 102, "organisation_id": 401, "role": "Harbourmaster", "parent_id": null, "pin_id": 0, "status_id": 0, "is_private": false }
+  ]
+}

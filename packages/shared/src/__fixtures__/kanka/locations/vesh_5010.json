@@ -1,0 +1,33 @@
+{
+  "id": 201,
+  "name": "Vesh",
+  "is_private": false,
+  "title": null,
+  "entity": {
+    "id": 5010,
+    "entity_id": 201,
+    "parent_id": null,
+    "type_id": 3,
+    "name": "Vesh",
+    "type": "City",
+    "entry": "<p>A harbour city built on seven stilts.</p><p>Its guild is the [organisation:5020|Harbour Guild]; its heart is [location:5011].</p>",
+    "is_private": false,
+    "tooltip": "A city on stilts.",
+    "image_path": "w/77/locations/c41d9e.jpg",
+    "header_image": null,
+    "status_id": null,
+    "entityTags": [],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [
+      { "id": 6101, "type_id": 1, "name": "Population", "value": "12,000", "is_private": false, "default_order": 1, "is_pinned": false, "is_hidden": false },
+      { "id": 6102, "type_id": 1, "name": "Climate", "value": "Wet and warm", "is_private": false, "default_order": 2, "is_pinned": false, "is_hidden": false }
+    ],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  }
+}

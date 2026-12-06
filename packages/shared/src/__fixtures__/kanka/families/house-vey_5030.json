@@ -1,0 +1,27 @@
+{
+  "id": 301,
+  "name": "House Vey",
+  "is_private": false,
+  "entity": {
+    "id": 5030,
+    "entity_id": 301,
+    "parent_id": null,
+    "type_id": 2,
+    "name": "House Vey",
+    "type": null,
+    "entry": "<p>Old pier-owners, now down to one tavern.</p>",
+    "is_private": false,
+    "tooltip": null,
+    "entityTags": [],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  },
+  "pivotMembers": [{ "id": 1, "character_id": 101, "family_id": 301 }]
+}

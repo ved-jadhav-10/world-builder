@@ -1,0 +1,30 @@
+{
+  "id": 4,
+  "name": "Harbour folk",
+  "is_private": false,
+  "colour": "blue",
+  "icon": null,
+  "is_auto_applied": false,
+  "is_hidden": false,
+  "entity": {
+    "id": 5100,
+    "entity_id": 4,
+    "parent_id": null,
+    "type_id": 12,
+    "name": "Harbour folk",
+    "type": null,
+    "entry": "<p>People of the quay.</p>",
+    "is_private": false,
+    "tooltip": null,
+    "entityTags": [],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  }
+}

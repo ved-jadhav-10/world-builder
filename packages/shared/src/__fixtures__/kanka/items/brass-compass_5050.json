@@ -1,0 +1,30 @@
+{
+  "id": 501,
+  "name": "Brass compass",
+  "is_private": false,
+  "price": "300 gp",
+  "size": "Palm",
+  "weight": "1 lb",
+  "entity": {
+    "id": 5050,
+    "entity_id": 501,
+    "parent_id": null,
+    "type_id": 5,
+    "name": "Brass compass",
+    "type": "Artifact",
+    "entry": "<p>Made by [character:5002|Odo] when he was young. It points at whatever its owner has lost.</p>",
+    "is_private": false,
+    "tooltip": "Points at what you have lost.",
+    "entityTags": [],
+    "relationships": [],
+    "posts": [],
+    "abilities": [],
+    "reminders": [],
+    "entityAttributes": [],
+    "assets": [],
+    "mentions": [],
+    "inventories": [],
+    "entityLocations": []
+  },
+  "itemCreators": [{ "id": 1, "item_id": 501, "creator_id": 5002 }]
+}
