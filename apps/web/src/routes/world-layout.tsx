@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ExternalLink,
   ChevronLeft,
+  Activity,
   ClipboardList,
   ListChecks,
   ListTree,
@@ -42,6 +43,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'reac
 import { toast } from 'sonner';
 import { errorMessage } from '@/api/client';
 import { useLeaveWorld } from '@/api/member-queries';
+import { useActivityDot } from '@/api/activity-queries';
 import { useEntityTypes, useWorldBySlug } from '@/api/queries';
 import { useCalendar } from '@/api/timeline-queries';
 import { useWikiSettings } from '@/api/wiki-queries';
@@ -104,6 +106,8 @@ interface NavEntry {
   label: string;
   icon: LucideIcon;
   end?: boolean;
+  /** A small dot for something new. */
+  dot?: boolean;
 }
 
 /** A titled group of links that folds away; the choice is remembered on this device. */
@@ -118,8 +122,8 @@ function NavGroup({ id, title, items }: { id: string; title: string; items: NavE
   });
   const { pathname } = useLocation();
   if (!items.length) return null;
-  // A folded group still shows the page you are on, so you never lose your place.
-  const shown = open ? items : items.filter((item) => pathname.startsWith(item.to));
+  // A folded group still shows the page you are on, and anything with news, so you never lose your place.
+  const shown = open ? items : items.filter((item) => item.dot || pathname.startsWith(item.to));
   const toggle = () => {
     const next = !open;
     setOpen(next);
@@ -145,6 +149,13 @@ function NavGroup({ id, title, items }: { id: string; title: string; items: NavE
       {shown.map((item) => (
         <NavLink key={item.to} to={item.to} end={item.end} className={navItem}>
           <item.icon /> {item.label}
+          {item.dot ? (
+            <span
+              role="img"
+              aria-label="Something new"
+              className="ml-auto size-2 rounded-full bg-primary"
+            />
+          ) : null}
         </NavLink>
       ))}
     </nav>
@@ -161,6 +172,7 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
   // Only editors may read the wiki's settings; for them, an open wiki gets a link here.
   const wiki = useWikiSettings(world.id, canEdit);
   const atTable = gm || audience === 'player';
+  const newActivity = useActivityDot(world.id, audience);
 
   // The four views of one world come first; the rest is grouped by what you are doing.
   const views: NavEntry[] = [
@@ -183,6 +195,7 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
     ...(canComment ? [{ to: `${base}/comments`, label: 'Comments', icon: MessageSquare }] : []),
   ];
   const explore: NavEntry[] = [
+    { to: `${base}/activity`, label: 'Activity', icon: Activity, dot: newActivity },
     { to: `${base}/tree`, label: 'Content tree', icon: ListTree },
     { to: `${base}/graph`, label: 'Graph', icon: Network },
     ...(atTable ? [{ to: `${base}/boards`, label: 'Boards', icon: StickyNote }] : []),

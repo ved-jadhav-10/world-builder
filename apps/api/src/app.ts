@@ -10,6 +10,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { env } from './env';
 import { errorHandler, HttpError } from './errors';
+import { activityRoutes } from './modules/activity/routes';
 import { atlasRoutes } from './modules/atlas/routes';
 import { calendarRoutes } from './modules/calendar/routes';
 import { continuityRoutes } from './modules/continuity/routes';
@@ -83,6 +84,7 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(memberRoutes);
   await app.register(wikiSettingsRoutes);
   await app.register(importRoutes);
+  await app.register(activityRoutes);
 };
 
 export async function buildApp(

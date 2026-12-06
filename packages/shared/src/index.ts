@@ -74,3 +74,4 @@ export * from './schemas/boards';
 export * from './markdown-import';
 export * from './heightfield';
 export * from './azgaar-import';
+export * from './activity';
