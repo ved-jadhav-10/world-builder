@@ -15,6 +15,7 @@ import { atlasRoutes } from './modules/atlas/routes';
 import { calendarRoutes } from './modules/calendar/routes';
 import { continuityRoutes } from './modules/continuity/routes';
 import { revisionRoutes } from './modules/revisions/routes';
+import { eventRoutes } from './modules/events/routes';
 import { handoutRoutes } from './modules/handouts/routes';
 import { wikiRoutes, wikiSettingsRoutes } from './modules/wiki/routes';
 import { webhookRoutes } from './modules/webhooks/routes';
@@ -46,6 +47,7 @@ import { tableRoutes } from './modules/tables/routes';
 import { tagRoutes } from './modules/tags/routes';
 import { timelineRoutes } from './modules/timeline/routes';
 import { worldCollectionRoutes, worldItemRoutes } from './modules/worlds/routes';
+import { publishActivityDebounced } from './lib/world-events';
 import { requireSession, requireWorldMember } from './plugins/auth-guard';
 import { authRoutes } from './plugins/auth-routes';
 
@@ -53,6 +55,15 @@ import { authRoutes } from './plugins/auth-routes';
 const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('onRequest', requireSession);
   app.addHook('onRequest', requireWorldMember);
+  // Any change made to a world may show in its activity feed, so open pages are told to ask
+  // again (a hint with no content; see lib/world-events.ts). Failed requests changed nothing.
+  app.addHook('onResponse', async (request, reply) => {
+    if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS')
+      return;
+    if (reply.statusCode < 200 || reply.statusCode >= 300 || !request.world) return;
+    publishActivityDebounced(request.world.id);
+  });
+  await app.register(eventRoutes);
   await app.register(worldItemRoutes);
   await app.register(entityTypeRoutes);
   await app.register(entityRoutes);

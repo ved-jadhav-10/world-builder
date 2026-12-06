@@ -65,7 +65,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 
 - [x] **GM screen** with widgets: dice, table roller, pinned entries, scratchpad, clocks and the current session (M9), rearranged by dragging (M50).
 - [x] **Session notes and recaps** linked to the entries involved (M9). Live tables in prep notes came in M60.
-- [x] **Player handouts** (text and a picture) revealed to players, who are told within seconds by polling (M20). Handouts tied to entries, scenes and pins, revealed from those pages, the GM screen or a full-screen table view, came in M62. Still to do: instant push.
+- [x] **Player handouts** (text and a picture) revealed to players, who are told at once by server-sent events (M20, live since M66). Handouts tied to entries, scenes and pins, revealed from those pages, the GM screen or a full-screen table view, came in M62.
 - [x] **Shops and merchants:** a "Wares for sale" list on locations and characters, with prices and optional stock (M40). A shop card for players, selling into a character's Possessions, and wares linked to item entries came in M57. Still to do: converting prices between currencies.
 - [x] **Rollable tables:** weighted rows and dice ranges, chained tables, dice expressions in results, pasted-row import, and a **dice roller and roll log** (M8). A roller inside articles and session notes came in M60.
 - [ ] **Entry-aware generators** that read your own world and save results as entries, input variables, culture-based name generators, encounter templates [v2].

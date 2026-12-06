@@ -5,6 +5,7 @@ import type {
   HandoutListQuery,
   HandoutUpdateInput,
 } from '@atlas/shared';
+import { useLiveInterval } from '@/lib/use-world-events';
 import { api, apiUpload } from './client';
 
 export const handoutKey = (worldId: string) => ['handouts', worldId] as const;
@@ -15,20 +16,22 @@ export const handoutImageUrl = (worldId: string, handout: Handout, thumbnail = f
 
 /**
  * The handouts this person can see. With `poll`, the list is asked for again every few seconds
- * while the tab is open, which is how a reveal reaches players without anyone reloading.
+ * while the tab is open, so a reveal reaches players without anyone reloading. While the world's
+ * live stream is connected it asks only now and then, since the stream says when to ask.
  */
 export const useHandouts = (
   worldId: string,
   options: { poll?: number; enabled?: boolean; tiedTo?: HandoutListQuery } = {},
 ) => {
   const tiedTo = options.tiedTo;
+  const liveMs = useLiveInterval(options.poll ?? 0);
   const query = tiedTo ? new URLSearchParams(tiedTo as Record<string, string>).toString() : '';
   return useQuery({
     // Under the world's key, so any change to a handout refreshes every list of them.
     queryKey: query ? [...handoutKey(worldId), query] : handoutKey(worldId),
     queryFn: () => api<Handout[]>('GET', `/worlds/${worldId}/handouts${query ? `?${query}` : ''}`),
     enabled: options.enabled ?? true,
-    refetchInterval: options.poll ?? false,
+    refetchInterval: options.poll ? liveMs : false,
     refetchIntervalInBackground: false,
   });
 };

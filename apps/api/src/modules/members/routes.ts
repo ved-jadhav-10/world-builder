@@ -17,6 +17,7 @@ import { env } from '../../env';
 import { inviteEmail, memberJoinedEmail } from '../../lib/email-templates';
 import { sendMailSoon } from '../../lib/mailer';
 import { limits } from '../../lib/rate-limits';
+import { publishActivityDebounced } from '../../lib/world-events';
 import { currentUser, currentWorldId, requireRole, requireSession } from '../../plugins/auth-guard';
 import {
   acceptInvitation,
@@ -42,6 +43,8 @@ async function tellOwnersOfJoin(
   joiner: { name: string },
   world: { id: string; name: string; slug: string; role: Role },
 ) {
+  // A new member is something the world's feed reports; open pages should ask again.
+  publishActivityDebounced(world.id);
   const owners = await db
     .select({ email: user.email })
     .from(worldMembers)

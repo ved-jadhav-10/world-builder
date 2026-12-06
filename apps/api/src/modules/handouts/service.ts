@@ -248,6 +248,7 @@ export async function createHandout(
       body: input.body,
       visibility: input.visibility,
       revealedAt: isRevealed(input.visibility) ? new Date() : null,
+      revealedBy: isRevealed(input.visibility) ? userId : null,
       entityId: input.entityId,
       sceneId: input.sceneId,
       mapFeatureId: input.mapFeatureId,
@@ -262,6 +263,7 @@ export async function updateHandout(
   worldId: string,
   id: string,
   input: z.output<typeof handoutUpdateSchema>,
+  userId: string,
 ): Promise<Handout> {
   const existing = await getRow(db, worldId, id);
   await assertTies(db, worldId, input);
@@ -273,9 +275,14 @@ export async function updateHandout(
   if (input.mapFeatureId !== undefined) set.mapFeatureId = input.mapFeatureId;
   if (input.visibility !== undefined) {
     set.visibility = input.visibility;
-    if (!isRevealed(input.visibility)) set.revealedAt = null;
-    // Showing it again after hiding it counts as a new reveal, so players are told again.
-    else if (!existing.revealedAt || !isRevealed(existing.visibility)) set.revealedAt = new Date();
+    if (!isRevealed(input.visibility)) {
+      set.revealedAt = null;
+      set.revealedBy = null;
+    } else if (!existing.revealedAt || !isRevealed(existing.visibility)) {
+      // Showing it again after hiding it counts as a new reveal, so players are told again.
+      set.revealedAt = new Date();
+      set.revealedBy = userId;
+    }
   }
   if (Object.keys(set).length === 0) return (await present(db, worldId, [existing], 'gm'))[0]!;
   const [row] = await db.update(handouts).set(set).where(eq(handouts.id, id)).returning();

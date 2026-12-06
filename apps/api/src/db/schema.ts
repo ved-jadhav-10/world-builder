@@ -837,6 +837,8 @@ export const handouts = pgTable(
     visibility: visibilityEnum('visibility').notNull().default('gm'),
     /** When it was first shown to anyone besides the GM; null while hidden. */
     revealedAt: timestamp('revealed_at', { withTimezone: true }),
+    /** Who showed it (or showed it again) last; null for handouts shown before this was kept. */
+    revealedBy: text('revealed_by').references(() => user.id, { onDelete: 'set null' }),
     /** The picture, if any, lives in file storage under this handout's own id. */
     imageWidth: integer('image_width'),
     imageHeight: integer('image_height'),

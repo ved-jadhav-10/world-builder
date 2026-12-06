@@ -27,7 +27,8 @@ export const useActivity = (worldId: string, audience: string) =>
 
 /**
  * Whether anything new, by someone else, has happened since this browser last looked. One small
- * request when the world opens (and when the window comes back), no polling. The first visit
+ * request when the world opens and when the window comes back; after that the world's event
+ * stream (use-world-events.ts) says when to ask again, so nothing polls. The first visit
  * counts what is there as seen, so a new member is not greeted by a dot.
  */
 export function useActivityDot(worldId: string, audience: string): boolean {
@@ -45,12 +46,7 @@ export function useActivityDot(worldId: string, audience: string): boolean {
     // A first visit counts what is already there as seen.
     if (loaded && seen === null) markActivitySeen(worldId, first ?? new Date().toISOString());
   }, [loaded, seen, first, worldId]);
-  // A handout shown carries no actor, so the GM's own Show would light their dot: skip those.
-  const newest = data
-    ? newestActivityBy(
-        data.items.filter((item) => !(audience === 'gm' && item.kind === 'handout_shown')),
-        me,
-      )
-    : null;
+  // Your own actions do not light your dot (a handout you showed names you, for the GM).
+  const newest = data ? newestActivityBy(data.items, me) : null;
   return newest !== null && isNewerThan(newest.at, seen);
 }

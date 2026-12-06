@@ -1,0 +1,2 @@
+ALTER TABLE "handouts" ADD COLUMN "revealed_by" text;--> statement-breakpoint
+ALTER TABLE "handouts" ADD CONSTRAINT "handouts_revealed_by_user_id_fk" FOREIGN KEY ("revealed_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;

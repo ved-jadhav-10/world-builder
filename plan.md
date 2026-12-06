@@ -396,7 +396,7 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Web:** a Handouts page for the GM (cards with Hidden or Shown, Show to players or Hide, edit with a picture and a remove-picture button, delete with confirmation, a "show straight away" box on creation) and for players (the shared handouts, opened in a viewer with the picture and text).
 - **Verified in Chrome** (scripted, 8 steps, with a real player in a second session): create with a picture, the player seeing nothing and the picture refused, the reveal popping up on the player's page while they were on another page and the picture loading in the viewer, no repeat of the message after a reload, hide then show again telling the player again, edit and delete, and a phone-sized page.
 - **Deferred:**
-  - instant delivery by server-sent events or websockets instead of polling
+  - instant delivery by server-sent events instead of polling (done in M66)
   - revealing in the middle of a session from the Sessions page or GM screen, handouts tied to a scene, entry or map pin, and a "show on the table" full-screen view
   - several pictures or rich text per handout, and per-player handouts
 
@@ -768,7 +768,7 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **No new table:** the feed is read from what is already recorded (`revisions`, `entities`, `manuscript_nodes`, `comments`, `handouts.revealed_at`, `maps`, `boards`, `world_member_events`), merged in one SQL union, newest first, with a cursor of time and id that stays stable when times are equal (`GET /worlds/:id/activity?before=&limit=`, `modules/activity`).
 - **Who sees what** (`shapeActivity` in `packages/shared/src/activity.ts`, tested on its own and applied again after the SQL pre-filter): the GM side sees everything with names. Players and readers see only entries they can see now being created or "updated", never who did it (history is GM-only, and it would tell of edits made while an entry was hidden), handouts shown to them, and joins by name only; never scenes, maps, boards, the Trash, comments or the rest of the trail. Commenters also see comments on entries readers can see. A "view as" preview gets exactly the previewed audience's feed.
 - **Verified:** 20 shared tests (audiences, Trash, comments, cursor, days across time zones) and 15 API tests (names for the GM only, nothing hidden reaching players in the serialized response, previews, comments, paging seven items with the same time, isolation between worlds). Not tried in a browser yet.
-- **Not in the feed** because it is not recorded: who showed a handout (so the GM's own dot skips handout items, and a co-GM's Show does not light it; a `revealed_by` column would fix it), who sent an entry to the Trash or brought it back, visibility changes, edits to maps, boards and chapters. No index covers these tables by world and date; on a very large world an index on `(world_id, created_at)` for `revisions` and `comments` would be the fix.
+- **Not in the feed** because it is not recorded: who showed a handout (recorded since M66 in `revealed_by`), who sent an entry to the Trash or brought it back, visibility changes, edits to maps, boards and chapters. No index covers these tables by world and date; on a very large world an index on `(world_id, created_at)` for `revisions` and `comments` would be the fix.
 
 ## Milestone 64 (Discord webhooks): done
 
@@ -832,6 +832,16 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** shared tests (17 for drawing) and API tests (accepted, refused with reasons, the caps, hidden from players everywhere, a player cannot save).
 - **Not verified in a browser** yet: touch and pen input, the two-finger gesture, phone width, and clicks reaching the line.
 - **Deferred:** resizing strokes, an eraser, moving several strokes as one drawing, shapes and straight lines, and drawing from the keyboard.
+
+## Milestone 66 (Live updates, and who showed a handout): done
+
+- **Server-sent events:** `GET /worlds/:id/events` keeps one stream open per page while a world is open and tells it when to ask again. Members only (401 signed out, 404 otherwise, like the other world routes); six open streams per person, a seventh gets 429; a comment line every 25 seconds keeps proxies from closing it, and `X-Accel-Buffering: no` stops nginx holding it back. Streams end before the server closes.
+- **Hints, never content:** an event is only `{ "type": "handouts" | "rolls" | "activity" }`: no titles, ids, names or text. The page then asks the normal, audience-filtered endpoints, so a hidden handout or a GM's private roll cannot leak through the stream (tested). A change only the GM can see (a hidden handout made or edited, a private roll) is not announced to players at all, so even its timing stays private.
+- **What sends them:** handouts made, shown, shown again, hidden, deleted or given a picture send "handouts"; a roll sends "rolls" (a private one to GMs only; clearing the log to everyone); any successful change to a world sends "activity", at most once every 2 seconds per world with one trailing event, and so does someone joining by invitation. Players can therefore tell that something changed in the world, though not what.
+- **In the browser:** `useWorldEvents` is mounted once in the world layout (pop-outs and the table view included) and refreshes the matching lists. While the stream works, the handout lists and the roll log check only once a minute as a safety net; if it drops they go back to 8 and 5 seconds until it returns, and everything is refetched once on the way back. The activity dot never polled; it now refreshes on events.
+- **Who showed a handout:** `handouts.revealed_by` (migration 0037) records who showed or re-showed a handout and is cleared when it is hidden. The GM's feed reads "Pippa revealed the handout Letter"; players and readers still see no names, and older handouts have no one on record. The activity dot now ignores your own actions in general, replacing the earlier special case for the GM's handouts.
+- **Verified:** 17 API tests (auth and membership, headers, payload shape, heartbeat, a handout show reaching members, GM-only changes not reaching players, shared and private rolls, activity after a change and not after a refused one, the per-user cap and its release, streams ending when the server closes, the debounce, the revealer rules and the feed's audiences), shared tests, and the full API suite on the branch (597).
+- **Limits:** the bus lives in one process (`lib/world-events.ts`); with more than one API machine it needs a Postgres LISTEN/NOTIFY version behind the same interface. A member removed from a world keeps an open stream until it reconnects, though it only ever carries hints.
 
 ## Roadmap: what's left
 

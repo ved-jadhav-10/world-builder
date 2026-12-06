@@ -272,8 +272,9 @@ function branches(worldId: string, viewer: ActivityViewer): Branch[] {
     id: idOf('handout_shown', handouts.id),
     kind: 'handout_shown',
     at: sql`${handouts.revealedAt}`,
-    actorId: NULL_TEXT,
-    actorName: NULL_TEXT,
+    // Who showed it, for the GM only (shaping drops it for everyone else). Null on old rows.
+    actorId: sql`${handouts.revealedBy}`,
+    actorName: sql`${user.name}`,
     subjectKind: 'handout',
     subjectId: sql`${handouts.id}::text`,
     subjectName: sql`${handouts.title}`,
@@ -282,7 +283,7 @@ function branches(worldId: string, viewer: ActivityViewer): Branch[] {
     trashed: FALSE,
     detail: NULL_TEXT,
     role: NULL_TEXT,
-    from: sql`${handouts}`,
+    from: sql`${handouts} left join ${user} on ${user.id} = ${handouts.revealedBy}`,
     where: gm
       ? sql`${handouts.worldId} = ${worldId} and ${handouts.revealedAt} is not null`
       : sql`${handouts.worldId} = ${worldId} and ${handouts.revealedAt} is not null

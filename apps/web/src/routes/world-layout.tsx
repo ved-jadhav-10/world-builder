@@ -60,6 +60,7 @@ import { PreviewBanner, ViewAsSwitcher } from '@/components/view-as-switcher';
 import { isHandoutTablePath } from '@/lib/handout-table';
 import { isPopoutPath } from '@/lib/popout';
 import { useWorldShortcuts } from '@/lib/use-shortcuts';
+import { useWorldEvents } from '@/lib/use-world-events';
 import { cn } from '@/lib/utils';
 import { useViewAs } from '@/lib/view-as';
 import { buildWorldContext, WorldContext, type WorldContextValue } from '@/lib/world-context';
@@ -333,6 +334,8 @@ export function WorldLayout() {
   const typesQuery = useEntityTypes(worldQuery.data?.id);
   const calendarQuery = useCalendar(worldQuery.data?.id);
   const viewAs = useViewAs();
+  // Live updates for the whole world, once, however the pages inside it come and go.
+  useWorldEvents(worldQuery.data?.id);
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const { pathname } = useLocation();

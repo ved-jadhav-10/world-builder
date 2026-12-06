@@ -7,9 +7,11 @@ import {
   tableParamsSchema,
   tableRollSchema,
   worldParamsSchema,
+  type RollLogEntry,
 } from '@atlas/shared';
 import { db } from '../../db/client';
 import { limits } from '../../lib/rate-limits';
+import { publishWorldEvent } from '../../lib/world-events';
 import { postRollShared } from '../webhooks/service';
 import {
   currentAudience,
@@ -29,6 +31,10 @@ import {
   rollTableById,
   updateTable,
 } from './service';
+
+/** Open pages ask for the roll log again; a roll kept to the GM is announced to GMs only. */
+const announceRoll = (worldId: string, roll: RollLogEntry) =>
+  publishWorldEvent(worldId, 'rolls', { gmOnly: roll.visibility !== 'player' });
 
 export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
   // Tables are filtered by visibility like everything else; a player sees the ones shared with them.
@@ -87,6 +93,7 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
         request.body,
       );
       postRollShared(db, worldId, roll);
+      announceRoll(worldId, roll);
       return roll;
     },
   );
@@ -102,6 +109,7 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
       const worldId = currentWorldId(request);
       const roll = await rollDiceExpression(db, worldId, currentUser(request).id, request.body);
       postRollShared(db, worldId, roll);
+      announceRoll(worldId, roll);
       return roll;
     },
   );
@@ -115,6 +123,7 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
     { onRequest: requireRole('editor'), schema: { params: worldParamsSchema } },
     async (request, reply) => {
       await clearRolls(db, currentWorldId(request));
+      publishWorldEvent(currentWorldId(request), 'rolls');
       return reply.status(204).send();
     },
   );

@@ -149,7 +149,7 @@ function wordsFor(raw: RawActivity, who: string | null): string {
       return who ? `${who} ${verb} ${target}` : `A comment was added on ${target}`;
     }
     case 'handout_shown':
-      return `The handout ${name} was revealed`;
+      return who ? `${who} revealed the handout ${name}` : `The handout ${name} was revealed`;
     case 'map_created':
       return `The map ${name} was added`;
     case 'board_created':
@@ -176,7 +176,8 @@ function wordsFor(raw: RawActivity, who: string | null): string {
  * - Players and readers are told only that an entry they can see now was created or updated,
  *   never who did it or what changed, and never about the trash, the manuscript, maps and boards
  *   that are the GM's, or the member trail beyond "X joined" (without the role or link note).
- * - A handout is shown to them when it has been revealed and is visible to their audience.
+ * - A handout is shown to them when it has been revealed and is visible to their audience, and
+ *   never says who showed it.
  * - Comments are for the team: an owner, co-GM or commenter (not in a preview), and then only on
  *   entries that audience can see; a scene's comments stay with the GM.
  * - The public is told about entries and handouts only.

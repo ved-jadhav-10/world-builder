@@ -8,6 +8,7 @@ import type {
   RollTableUpdateInput,
   TableRollInput,
 } from '@atlas/shared';
+import { useLiveInterval } from '@/lib/use-world-events';
 import { api } from './client';
 
 export const tableKeys = {
@@ -60,13 +61,18 @@ export function useDeleteTable(worldId: string) {
   });
 }
 
-/** The latest rolls. Refreshed every few seconds so a player sees what the GM shares. */
-export const useRolls = (worldId: string, limit = 30) =>
-  useQuery({
+/**
+ * The latest rolls. Refreshed every few seconds so a player sees what the GM shares; while the
+ * world's live stream is connected, only now and then, as the stream says when to ask.
+ */
+export function useRolls(worldId: string, limit = 30) {
+  const refetchInterval = useLiveInterval(5000);
+  return useQuery({
     queryKey: [...tableKeys.rolls(worldId), limit],
     queryFn: () => api<RollLogEntry[]>('GET', `/worlds/${worldId}/rolls?limit=${limit}`),
-    refetchInterval: 5000,
+    refetchInterval,
   });
+}
 
 export function useRollDice(worldId: string) {
   const qc = useQueryClient();

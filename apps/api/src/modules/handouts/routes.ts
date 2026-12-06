@@ -6,10 +6,13 @@ import {
   handoutListQuerySchema,
   handoutParamsSchema,
   handoutUpdateSchema,
+  isRevealed,
   MAX_HANDOUT_BYTES,
+  type Handout,
 } from '@atlas/shared';
 import { db } from '../../db/client';
 import { limits } from '../../lib/rate-limits';
+import { publishWorldEvent } from '../../lib/world-events';
 import { postHandoutShown } from '../webhooks/service';
 import { receiveUpload } from '../../lib/upload';
 import {
@@ -31,6 +34,16 @@ import {
 
 // A handout's picture changes only when its version does, and it is private to the world.
 const CACHE = 'private, max-age=31536000, immutable';
+
+/**
+ * Tells open pages to ask for the handouts again. A change nobody but the GM can see (it was and
+ * is hidden) is announced to GMs only. The activity feed hears of it from the world-wide hook.
+ */
+function announce(worldId: string, ...states: Handout[]) {
+  publishWorldEvent(worldId, 'handouts', {
+    gmOnly: !states.some((state) => isRevealed(state.visibility)),
+  });
+}
 
 export const handoutRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(multipart, {
@@ -60,6 +73,7 @@ export const handoutRoutes: FastifyPluginAsyncZod = async (app) => {
       );
       // Made already shown to players: the channel hears of it like any other reveal.
       if (handout.revealedAt) postHandoutShown(db, currentWorldId(request), handout.id);
+      announce(currentWorldId(request), handout);
       return reply.status(201).send(handout);
     },
   );
@@ -69,8 +83,16 @@ export const handoutRoutes: FastifyPluginAsyncZod = async (app) => {
     { ...edit, schema: { params: handoutParamsSchema, body: handoutUpdateSchema } },
     async (request) => {
       const worldId = currentWorldId(request);
-      const { revealedAt: before } = await getHandout(db, worldId, request.params.id);
-      const handout = await updateHandout(db, worldId, request.params.id, request.body);
+      const previous = await getHandout(db, worldId, request.params.id);
+      const before = previous.revealedAt;
+      const handout = await updateHandout(
+        db,
+        worldId,
+        request.params.id,
+        request.body,
+        currentUser(request).id,
+      );
+      announce(worldId, previous, handout);
       // A fresh reveal (hidden before, shown now) is what the channel is told about.
       if (handout.revealedAt && handout.revealedAt !== before) {
         postHandoutShown(db, worldId, handout.id);
@@ -83,7 +105,10 @@ export const handoutRoutes: FastifyPluginAsyncZod = async (app) => {
     '/handouts/:id',
     { ...edit, schema: { params: handoutParamsSchema } },
     async (request, reply) => {
-      await deleteHandout(db, currentWorldId(request), request.params.id);
+      const worldId = currentWorldId(request);
+      const previous = await getHandout(db, worldId, request.params.id);
+      await deleteHandout(db, worldId, request.params.id);
+      announce(worldId, previous);
       return reply.status(204).send();
     },
   );
@@ -94,12 +119,10 @@ export const handoutRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request) => {
       const upload = await receiveUpload(request, MAX_HANDOUT_BYTES);
       try {
-        return await setHandoutImage(
-          db,
-          currentWorldId(request),
-          request.params.id,
-          upload.imagePath,
-        );
+        const worldId = currentWorldId(request);
+        const handout = await setHandoutImage(db, worldId, request.params.id, upload.imagePath);
+        announce(worldId, handout);
+        return handout;
       } finally {
         await rm(upload.imagePath, { force: true });
       }
@@ -109,7 +132,12 @@ export const handoutRoutes: FastifyPluginAsyncZod = async (app) => {
   app.delete(
     '/handouts/:id/image',
     { ...edit, schema: { params: handoutParamsSchema } },
-    async (request) => removeHandoutImage(db, currentWorldId(request), request.params.id),
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const handout = await removeHandoutImage(db, worldId, request.params.id);
+      announce(worldId, handout);
+      return handout;
+    },
   );
 
   for (const [path, which] of [

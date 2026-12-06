@@ -82,9 +82,30 @@ describe('shapeActivity for the GM', () => {
     );
     expect(shapeActivity(raw('comment_added'), gm)?.summary).toBe('Ved commented on Mira');
     expect(
-      shapeActivity(raw('handout_shown', { subjectKind: 'handout', subjectName: 'Map scrap' }), gm)
-        ?.summary,
+      shapeActivity(
+        raw('handout_shown', {
+          subjectKind: 'handout',
+          subjectName: 'Map scrap',
+          actorId: null,
+          actorName: null,
+        }),
+        gm,
+      )?.summary,
     ).toBe('The handout Map scrap was revealed');
+    expect(
+      shapeActivity(
+        raw('handout_shown', {
+          subjectKind: 'handout',
+          subjectName: 'Map scrap',
+          actorId: 'u2',
+          actorName: 'Pippa',
+        }),
+        gm,
+      ),
+    ).toMatchObject({
+      actor: { id: 'u2', name: 'Pippa' },
+      summary: 'Pippa revealed the handout Map scrap',
+    });
   });
 
   it('words the member trail, with the note and the role', () => {
@@ -197,6 +218,18 @@ describe('shapeActivity for players and readers', () => {
       actor: null,
       summary: 'The handout Letter was revealed',
     });
+    // Even when the row records who showed it, the player is not told.
+    expect(
+      shapeActivity(
+        raw('handout_shown', {
+          ...handout,
+          subjectVisibility: 'player',
+          actorId: 'u2',
+          actorName: 'Pippa',
+        }),
+        player,
+      ),
+    ).toMatchObject({ actor: null, summary: 'The handout Letter was revealed' });
     expect(
       shapeActivity(raw('handout_shown', { ...handout, subjectVisibility: 'gm' }), player),
     ).toBeNull();
