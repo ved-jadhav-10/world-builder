@@ -14,6 +14,7 @@ import { env } from '../../env';
 import { forbidden } from '../../errors';
 import { limits } from '../../lib/rate-limits';
 import { currentWorldId, requireRole } from '../../plugins/auth-guard';
+import { readTile, readThumbnail } from '../atlas/service';
 import { readImage } from '../gallery/service';
 import {
   checkWikiPassword,
@@ -28,6 +29,7 @@ import {
   wikiTimeline,
   wikiWorld,
 } from './service';
+import { wikiMapView, wikiMaps } from './maps';
 
 type WorldRow = typeof worlds.$inferSelect;
 
@@ -50,6 +52,12 @@ export const wikiSettingsRoutes: FastifyPluginAsyncZod = async (app) => {
 };
 
 const slugParams = z.object({ slug: z.string().min(1).max(200) });
+const mapParams = slugParams.extend({ mapId: idSchema });
+const tileParams = mapParams.extend({
+  z: z.coerce.number().int().min(0).max(32),
+  x: z.coerce.number().int().min(0).max(1_000_000),
+  y: z.coerce.number().int().min(0).max(1_000_000),
+});
 const progressQuery = z.object({ chapter: wikiProgressSchema });
 
 const cookieName = (world: WorldRow) => `wiki_${world.id}`;
@@ -77,6 +85,17 @@ async function openWiki(request: FastifyRequest, reply: FastifyReply, slug: stri
   }
   return world;
 }
+
+/**
+ * How long a browser may keep a map picture. A map can be made private or fogged at any time, so
+ * nothing is kept for long; a fogged picture changes as areas are revealed, so it is not kept.
+ */
+const mapCache = (world: WorldRow, fogged: boolean) =>
+  fogged
+    ? 'private, no-cache'
+    : world.wikiPasswordHash
+      ? 'private, max-age=3600'
+      : 'public, max-age=3600';
 
 /** The public reader wiki. No session: anyone with the address (and the password, if set). */
 export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -113,6 +132,57 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
       const world = await openWiki(request, reply, request.params.slug);
       if (!world) return reply;
       return wikiTimeline(db, world, request.query.chapter);
+    },
+  );
+
+  app.get(
+    '/:slug/maps',
+    { config: limits.wikiRead, schema: { params: slugParams, querystring: progressQuery } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      return wikiMaps(db, world, request.query.chapter);
+    },
+  );
+
+  app.get(
+    '/:slug/maps/:mapId',
+    { config: limits.wikiRead, schema: { params: mapParams, querystring: progressQuery } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      return wikiMapView(db, world, request.params.mapId, request.query.chapter);
+    },
+  );
+
+  // Tiles are the atlas module's own, for the public audience: a map that is not public is a 404
+  // and fog of war is painted over what has not been revealed, exactly as in the app.
+  app.get(
+    '/:slug/maps/:mapId/tiles/:z/:x/:y',
+    { config: limits.wikiTile, schema: { params: tileParams } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      const { mapId, z, x, y } = request.params;
+      const tile = await readTile(db, world.id, mapId, z, x, y, 'public');
+      return reply
+        .header('content-type', 'image/webp')
+        .header('cache-control', mapCache(world, tile.fogged))
+        .send(tile.data);
+    },
+  );
+
+  app.get(
+    '/:slug/maps/:mapId/thumbnail',
+    { config: limits.wikiTile, schema: { params: mapParams } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      const image = await readThumbnail(db, world.id, request.params.mapId, 'public');
+      return reply
+        .header('content-type', 'image/webp')
+        .header('cache-control', mapCache(world, true))
+        .send(image);
     },
   );
 

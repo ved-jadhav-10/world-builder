@@ -1,11 +1,20 @@
-import { ArrowLeft, CalendarRange, Lock, Search } from 'lucide-react';
+import { ArrowLeft, CalendarRange, Lock, Map as MapIcon, Search } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, Outlet, useOutletContext, useParams, useSearchParams } from 'react-router';
+import {
+  Link,
+  Outlet,
+  useNavigate,
+  useOutletContext,
+  useParams,
+  useSearchParams,
+} from 'react-router';
 import { READER_END, READER_START, type WikiProgress } from '@atlas/shared';
 import { ApiError, errorMessage } from '@/api/client';
 import {
   useWikiEntry,
   useWikiHome,
+  useWikiMap,
+  useWikiMaps,
   useWikiTimeline,
   useWikiUnlock,
   wikiImageUrl,
@@ -18,6 +27,7 @@ import { RichTextView } from '@/components/rich-text-view';
 import { Button } from '@/components/ui/button';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
 import { PageSpinner } from '@/components/ui/misc';
+import { WikiMapViewer } from '@/components/wiki-map-view';
 import { hasRichText } from '@/lib/rich-text';
 
 /*
@@ -221,12 +231,18 @@ export function WikiHomePage() {
         </p>
       ) : null}
 
-      <p>
+      <p className="flex flex-wrap gap-x-6 gap-y-2">
         <Link
           to={href('/timeline')}
           className="inline-flex items-center gap-2 text-sm font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
         >
           <CalendarRange className="size-4" /> The timeline
+        </Link>
+        <Link
+          to={href('/maps')}
+          className="inline-flex items-center gap-2 text-sm font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+        >
+          <MapIcon className="size-4" /> The maps
         </Link>
       </p>
 
@@ -518,6 +534,247 @@ export function WikiTimelinePage() {
           ))}
         </div>
       )}
+    </section>
+  );
+}
+
+/** "As of Chapter 7", the line under a page's heading that says what the page is worked out for. */
+function useAsOf() {
+  const { progress, home } = useWiki();
+  const chapter = home.chapters.find((c) => c.id === progress);
+  return progress === READER_END
+    ? 'As at the end of the story'
+    : chapter
+      ? `As of ${chapter.label}`
+      : 'As at the start of the story';
+}
+
+export function WikiMapsPage() {
+  const { slug, href, progress } = useWiki();
+  const maps = useWikiMaps(slug, progress);
+  const asOf = useAsOf();
+
+  const back = (
+    <Link
+      to={href()}
+      className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <ArrowLeft className="size-4" /> All entries
+    </Link>
+  );
+  if (maps.isError) {
+    return (
+      <div>
+        {back}
+        <h1 className="mt-6 font-serif text-4xl font-medium">The maps could not be opened</h1>
+        <p className="mt-2 text-muted-foreground">Try again in a moment.</p>
+      </div>
+    );
+  }
+  if (!maps.data) return <PageSpinner />;
+
+  return (
+    <section aria-labelledby="wiki-maps">
+      {back}
+      <header className="mt-6">
+        <p className="text-sm text-muted-foreground">{asOf}</p>
+        <h1 id="wiki-maps" className="mt-1 font-serif text-5xl font-medium leading-none">
+          The maps
+        </h1>
+      </header>
+      {maps.data.maps.length === 0 ? (
+        <p className="mt-6 max-w-xl text-muted-foreground">No maps have been published here yet.</p>
+      ) : (
+        <ul className="mt-8 grid gap-5 sm:grid-cols-2">
+          {maps.data.maps.map((map) => (
+            <li key={map.id}>
+              <Link to={href(`/maps/${map.id}`)} className="group block">
+                <img
+                  src={map.thumbnailUrl}
+                  alt=""
+                  loading="lazy"
+                  width={640}
+                  height={400}
+                  className="aspect-[8/5] w-full rounded-lg border bg-muted object-cover"
+                />
+                <span className="mt-2 block font-serif text-xl group-hover:text-primary">
+                  {map.name}
+                </span>
+                {map.description ? (
+                  <span className="mt-0.5 line-clamp-2 block text-[15px] text-muted-foreground">
+                    {map.description}
+                  </span>
+                ) : null}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function WikiMapPage() {
+  const { mapId = '' } = useParams();
+  const { slug, href, progress } = useWiki();
+  const view = useWikiMap(slug, mapId, progress);
+  const navigate = useNavigate();
+  const asOf = useAsOf();
+  // A choice belongs to one map at one chapter: moving to another leaves nothing selected.
+  const scope = `${mapId}:${progress}`;
+  const [selection, setSelection] = useState<{ scope: string; id: string } | null>(null);
+  const selectedId = selection?.scope === scope ? selection.id : null;
+  const setSelectedId = (id: string | null) => setSelection(id ? { scope, id } : null);
+  // Layers the reader has switched on or off themselves; the rest follow the map's own setting.
+  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+
+  const data = view.data;
+  const hiddenLayers = useMemo(
+    () =>
+      new Set(
+        (data?.layers ?? [])
+          .filter((layer) => !(overrides[layer.id] ?? layer.visibleByDefault))
+          .map((layer) => layer.id),
+      ),
+    [data?.layers, overrides],
+  );
+
+  useEffect(() => {
+    if (data) document.title = `${data.map.name}: ${data.world.name}`;
+  }, [data]);
+
+  const back = (
+    <Link
+      to={href('/maps')}
+      className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <ArrowLeft className="size-4" /> All maps
+    </Link>
+  );
+  if (view.isError) {
+    const missing = view.error instanceof ApiError && view.error.status === 404;
+    return (
+      <div>
+        {back}
+        <h1 className="mt-6 font-serif text-4xl font-medium">
+          {missing ? 'No map here' : 'This map could not be opened'}
+        </h1>
+        <p className="mt-2 max-w-xl text-muted-foreground">
+          {missing
+            ? 'There is no public map at this address. It may have been taken down.'
+            : 'Try again in a moment.'}
+        </p>
+      </div>
+    );
+  }
+  if (!data) return <PageSpinner />;
+
+  const selected = data.items.find((item) => item.id === selectedId) ?? null;
+  const selectedName = selected ? selected.label || selected.entry?.name || '' : '';
+  const toggle = (layerId: string) =>
+    setOverrides((current) => ({ ...current, [layerId]: hiddenLayers.has(layerId) }));
+
+  return (
+    <section aria-labelledby="wiki-map-name">
+      {back}
+      <header className="mt-6">
+        <p className="text-sm text-muted-foreground">
+          {asOf}
+          {data.map.parent ? (
+            <>
+              <span aria-hidden="true"> · </span>
+              Inside{' '}
+              <Link
+                to={href(`/maps/${data.map.parent.id}`)}
+                className="underline underline-offset-4 hover:text-foreground"
+              >
+                {data.map.parent.name}
+              </Link>
+            </>
+          ) : null}
+        </p>
+        <h1
+          id="wiki-map-name"
+          className="mt-1 font-serif text-4xl font-medium leading-none sm:text-5xl"
+        >
+          {data.map.name}
+        </h1>
+        {data.map.description ? (
+          <p className="mt-3 max-w-2xl text-muted-foreground">{data.map.description}</p>
+        ) : null}
+        {data.map.entry ? (
+          <p className="mt-2 text-sm">
+            <Link
+              to={href(`/e/${data.map.entry.id}`)}
+              className="font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+            >
+              About {data.map.entry.name}
+            </Link>
+          </p>
+        ) : null}
+      </header>
+
+      <div className="mt-6">
+        <WikiMapViewer
+          data={data}
+          hiddenLayers={hiddenLayers}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onOpenMap={(id) => navigate(href(`/maps/${id}`))}
+        />
+      </div>
+
+      {data.layers.length ? (
+        <fieldset className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <legend className="sr-only">Layers</legend>
+          {data.layers.map((layer) => (
+            <label key={layer.id} className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={!hiddenLayers.has(layer.id)}
+                onChange={() => toggle(layer.id)}
+              />
+              {layer.name}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+
+      <div className="mt-4 min-h-16" aria-live="polite">
+        {selected ? (
+          <div className="rounded-lg border bg-card p-4">
+            <p className="font-serif text-2xl leading-tight">{selectedName || 'Unnamed place'}</p>
+            {selected.notes ? (
+              <p className="mt-2 whitespace-pre-line text-[15px]">{selected.notes}</p>
+            ) : null}
+            <p className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+              {selected.entry ? (
+                <Link
+                  to={href(`/e/${selected.entry.id}`)}
+                  className="font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+                >
+                  Read about {selected.entry.name}
+                </Link>
+              ) : null}
+              {selected.linkMapId ? (
+                <Link
+                  to={href(`/maps/${selected.linkMapId}`)}
+                  className="font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+                >
+                  Open this place’s map
+                </Link>
+              ) : null}
+            </p>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {data.items.length
+              ? 'Click a place on the map to read about it. Drag to move, scroll or pinch to zoom.'
+              : 'Nothing is marked on this map for this point in the story.'}
+          </p>
+        )}
+      </div>
     </section>
   );
 }

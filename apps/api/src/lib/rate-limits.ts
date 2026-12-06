@@ -27,6 +27,8 @@ export const limits = {
   export: limit(6, '10 minutes'),
   /** Reading a public wiki; counted by address, since readers have no account. */
   wikiRead: limit(300, '1 minute'),
+  /** A wiki map's tiles: panning and zooming asks for dozens at once. */
+  wikiTile: limit(1500, '1 minute'),
   /** Trying a wiki's password: slows down guessing. */
   wikiUnlock: limit(10, '10 minutes'),
 };

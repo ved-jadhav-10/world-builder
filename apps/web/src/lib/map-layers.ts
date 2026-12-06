@@ -3,11 +3,16 @@ import {
   clusterPins,
   FEATURE_POINT_LIMITS,
   journeyProgress,
-  type EntityType,
   type MapFeature,
   type MapPoint,
 } from '@atlas/shared';
-import { LINE_WEIGHT, pinElement, resolveStyle, textLabelElement } from '@/lib/map-style';
+import {
+  LINE_WEIGHT,
+  pinElement,
+  resolveStyle,
+  textLabelElement,
+  type TypeLook,
+} from '@/lib/map-style';
 
 /*
  * Leaflet's "simple" coordinate system puts the map's top-left corner at (0, 0) with y growing
@@ -72,7 +77,7 @@ export interface MapView {
 
 interface BuildOptions {
   view: MapView;
-  typeById: Map<string, EntityType>;
+  typeById: ReadonlyMap<string, TypeLook>;
   selected: boolean;
   /** Whether the item takes clicks (off while a drawing tool is active). */
   interactive: boolean;

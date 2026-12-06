@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { dayToDate, formatDate, formatYear } from './calendar';
+import { journeyProgress } from './journey';
 import { buildSceneIndex, type SceneIndex, type StoryPoint } from './progressions';
+import type { FeatureKind, FeatureSize, LineStyle, MapPoint } from './schemas/atlas';
 import type { CalendarDef } from './schemas/calendar';
 import type { ManuscriptNode } from './types';
 
@@ -321,6 +323,178 @@ export function wikiTimelineYears(
       years.push({ year: item.year, label: formatYear(calendar, item.year), events: [item.event] });
   }
   return years.map(({ label, events }) => ({ label, events }));
+}
+
+/* Maps. A reader is sent only what the public audience sees of a public map, narrowed again to
+ * their place in the book. Height, GM notes, reveal areas, fog's own shape and the dates that
+ * decided what to show never leave the server. */
+
+/** A public map as the wiki lists it. */
+export interface WikiMapCard {
+  id: string;
+  name: string;
+  description: string;
+  width: number;
+  height: number;
+  imageVersion: number;
+  thumbnailUrl: string;
+}
+
+export interface WikiMaps {
+  world: { name: string; slug: string };
+  progress: WikiProgress;
+  maps: WikiMapCard[];
+}
+
+/** The entry an item or a map is tied to, named as the reader's point in the book knows it. */
+export interface WikiMapEntry {
+  id: string;
+  name: string;
+  typeKey: string;
+}
+
+/** One pin, label, path, region, journey, arrow or circle, ready to draw. */
+export interface WikiMapItem {
+  id: string;
+  kind: Exclude<FeatureKind, 'reveal'>;
+  points: MapPoint[];
+  label: string;
+  notes: string;
+  layerId: string | null;
+  entry: WikiMapEntry | null;
+  /** Another map on the wiki this item opens; null when that map is not public. */
+  linkMapId: string | null;
+  icon: string | null;
+  color: string | null;
+  size: FeatureSize;
+  lineStyle: LineStyle;
+  minZoom: number;
+}
+
+export interface WikiMapLayer {
+  id: string;
+  name: string;
+  visibleByDefault: boolean;
+}
+
+export interface WikiMapView {
+  world: { name: string; slug: string };
+  progress: WikiProgress;
+  map: {
+    id: string;
+    name: string;
+    description: string;
+    width: number;
+    height: number;
+    imageVersion: number;
+    /** The tiles, as a Leaflet-style template with {z}, {x} and {y}. */
+    tileUrl: string;
+    /** The bigger public map this one sits inside, if any. */
+    parent: { id: string; name: string } | null;
+    /** The entry this map shows, when the reader may see it. */
+    entry: WikiMapEntry | null;
+  };
+  items: WikiMapItem[];
+  layers: WikiMapLayer[];
+  /** How the entry types used by the items are drawn (icon and colour), by key. */
+  types: Pick<WikiType, 'key' | 'icon' | 'color'>[];
+}
+
+/** What the wiki needs to know of a map item the public audience can already see. */
+export interface WikiMapCandidate {
+  id: string;
+  kind: FeatureKind;
+  points: MapPoint[];
+  label: string;
+  notes: string;
+  layerId: string | null;
+  entityId: string | null;
+  linkMapId: string | null;
+  icon: string | null;
+  color: string | null;
+  size: FeatureSize;
+  lineStyle: LineStyle;
+  minZoom: number;
+  pointDays: (number | null)[] | null;
+  validFromDay: number | null;
+  validToDay: number | null;
+}
+
+/**
+ * The map items a reader may be shown. The caller has already limited `candidates` to what the
+ * public audience sees (public, not under fog, not tied to a private entry); this narrows them to
+ * the reader's place in the book. The rules lean to the safe side:
+ *  - An item tied to an entry the reader cannot see (`entries` holds the ones they can, named as
+ *    they stood at their point) is dropped whole, never shown unlinked.
+ *  - Reveal areas are never shown.
+ *  - A dated item (holds from or until a day, or a journey with dated stops) follows the timeline's
+ *    rule: at the end of the story all show; before it, none show until the scenes read so far
+ *    have an in-world day, and then only those that hold on that day.
+ *  - A dated journey shows only the part already travelled on that day, ending where the party is.
+ *  - A link to another map is kept only for maps the reader can open (`openMaps`).
+ * Dates themselves are not sent.
+ */
+export function wikiMapItems(
+  candidates: readonly WikiMapCandidate[],
+  entries: ReadonlyMap<string, WikiMapEntry>,
+  point: ReaderPoint | null,
+  openMaps: ReadonlySet<string>,
+): WikiMapItem[] {
+  const items: WikiMapItem[] = [];
+  for (const item of candidates) {
+    if (item.kind === 'reveal') continue;
+    let entry: WikiMapEntry | null = null;
+    if (item.entityId !== null) {
+      entry = entries.get(item.entityId) ?? null;
+      if (!entry) continue;
+    }
+    const datedJourney =
+      item.kind === 'journey' && (item.pointDays?.some((day) => day !== null) ?? false);
+    const dated = item.validFromDay !== null || item.validToDay !== null || datedJourney;
+    let points = item.points;
+    if (point !== null && dated) {
+      const day = point.day;
+      if (day === null) continue;
+      if (item.validFromDay !== null && item.validFromDay > day) continue;
+      if (item.validToDay !== null && item.validToDay < day) continue;
+      if (datedJourney) {
+        const progress = journeyProgress(item.points, item.pointDays, day);
+        if (!progress.started) continue;
+        // The interpolated stop can repeat the last corner; drop the duplicate.
+        points = progress.travelled.filter(
+          (corner, i, all) =>
+            i === 0 || corner[0] !== all[i - 1]![0] || corner[1] !== all[i - 1]![1],
+        );
+      }
+    }
+    items.push({
+      id: item.id,
+      kind: item.kind,
+      points,
+      label: item.label,
+      notes: item.notes,
+      layerId: item.layerId,
+      entry,
+      linkMapId: item.linkMapId !== null && openMaps.has(item.linkMapId) ? item.linkMapId : null,
+      icon: item.icon,
+      color: item.color,
+      size: item.size,
+      lineStyle: item.lineStyle,
+      minZoom: item.minZoom,
+    });
+  }
+  return items;
+}
+
+/** The layers that still hold something once the reader's items are chosen. */
+export function wikiMapLayers(
+  layers: readonly WikiMapLayer[],
+  items: readonly WikiMapItem[],
+): WikiMapLayer[] {
+  const used = new Set(items.map((item) => item.layerId));
+  return layers
+    .filter((layer) => used.has(layer.id))
+    .map(({ id, name, visibleByDefault }) => ({ id, name, visibleByDefault }));
 }
 
 /** Sent with a 401 when the wiki is behind a password the visitor has not given yet. */

@@ -1,16 +1,24 @@
+import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
+  AtlasMap,
   Entity,
   EntityType,
   ManuscriptNode,
+  MapFeature,
   Progression,
   WikiEntry,
   WikiHome,
+  WikiMaps,
+  WikiMapView,
   WikiSettings,
   WikiTimeline,
 } from '@atlas/shared';
 import { buildApp } from '../src/app';
-import { joinWorld, signUpWithWorld, type TestApp } from './helpers';
+import { env } from '../src/env';
+import { tilingIdle } from '../src/modules/atlas/tiling';
+import { apiClient, joinWorld, multipartForm, signUpWithWorld, type TestApp } from './helpers';
 
 let app: TestApp;
 beforeAll(async () => {
@@ -528,5 +536,350 @@ describe('the wiki timeline', () => {
   it('is closed by default like the rest of the wiki', async () => {
     const gm = await signUpWithWorld(app, `Closed ${Math.random().toString(36).slice(2, 8)}`);
     expect((await visit(`${gm.world.slug}/timeline`)).statusCode).toBe(404);
+  });
+});
+
+describe('maps on the wiki', () => {
+  const png = () =>
+    sharp({ create: { width: 512, height: 512, channels: 3, background: '#3a7a5a' } })
+      .png()
+      .toBuffer();
+  const reveal = [
+    [0.1, 0.1],
+    [0.5, 0.1],
+    [0.5, 0.5],
+    [0.1, 0.5],
+  ];
+
+  /** The book from `build`, a public map "Salt Coast" and a GM-only map, and scenes with days. */
+  async function withMaps() {
+    const world = await build();
+    const { gm, scenes, mira, king, smuggler } = world;
+    for (const [index, day] of [1000, 2000, 3000].entries()) {
+      const res = await gm.api.patch(`${gm.w}/manuscript/nodes/${scenes[index]!.id}`, {
+        inWorldDay: day,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    const makeMap = async (name: string, visibility: string, extra: object = {}) => {
+      const form = multipartForm(
+        { name, visibility, description: `About ${name}` },
+        { name: 'map.png', type: 'image/png', data: await png() },
+      );
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api${gm.w}/maps`,
+        headers: { cookie: gm.cookie, ...form.headers },
+        payload: form.payload,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      await tilingIdle();
+      const id = res.json<AtlasMap>().id;
+      if (Object.keys(extra).length) {
+        const patched = await gm.api.patch(`${gm.w}/maps/${id}`, extra);
+        expect(patched.statusCode, patched.body).toBe(200);
+      }
+      return id;
+    };
+    const item = async (mapId: string, payload: object) => {
+      const res = await gm.api.post(`${gm.w}/maps/${mapId}/features`, {
+        kind: 'pin',
+        points: [[0.3, 0.3]],
+        visibility: 'public',
+        ...payload,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json<MapFeature>();
+    };
+    const coast = await makeMap('Salt Coast', 'public');
+    const hidden = await makeMap('Smugglers Cove', 'gm');
+    const view = async (chapter: string, mapId = coast) => {
+      const res = await visit(`${world.slug}/maps/${mapId}?chapter=${chapter}`);
+      expect(res.statusCode, res.body).toBe(200);
+      return { res, data: res.json<WikiMapView>() };
+    };
+    const labels = async (chapter: string, mapId = coast) =>
+      (await view(chapter, mapId)).data.items.map((i) => i.label || i.entry?.name).sort();
+    return { ...world, mira, king, smuggler, coast, hidden, makeMap, item, view, labels, gm };
+  }
+
+  it('lists public maps only, with a thumbnail address, and answers for a private one as for a missing one', async () => {
+    const { slug, coast, hidden } = await withMaps();
+    const list = await visit(`${slug}/maps`);
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.headers['x-robots-tag']).toContain('noai');
+    const data = list.json<WikiMaps>();
+    expect(data.maps.map((m) => m.name)).toEqual(['Salt Coast']);
+    expect(data.maps[0]!.thumbnailUrl).toContain(`/api/wiki/${slug}/maps/${coast}/thumbnail`);
+    expect(list.body).not.toContain('Smugglers Cove');
+
+    const missing = await visit(`${slug}/maps/${randomUUID()}`);
+    for (const path of ['', '/tiles/0/0/0', '/thumbnail']) {
+      const res = await visit(`${slug}/maps/${hidden}${path}`);
+      expect(res.statusCode, path).toBe(404);
+      expect(res.body).toBe((await visit(`${slug}/maps/${randomUUID()}${path}`)).body);
+    }
+    expect(missing.statusCode).toBe(404);
+    // The tiles and the thumbnail of a public map are served.
+    const tile = await visit(`${slug}/maps/${coast}/tiles/0/0/0`);
+    expect(tile.statusCode).toBe(200);
+    expect(tile.headers['content-type']).toBe('image/webp');
+    expect(tile.headers['x-robots-tag']).toContain('noai');
+    expect((await visit(`${slug}/maps/${coast}/thumbnail`)).statusCode).toBe(200);
+  });
+
+  it('sends only items the public sees, never GM notes, GM layers, height or reveal areas', async () => {
+    const { gm, coast, item, view, labels } = await withMaps();
+    const secretLayer = await gm.api.post(`${gm.w}/maps/${coast}/layers`, {
+      name: 'Smuggler routes',
+    });
+    const openLayer = await gm.api.post(`${gm.w}/maps/${coast}/layers`, { name: 'Roads' });
+    await item(coast, {
+      label: 'Lighthouse',
+      notes: 'Visible to all',
+      gmNotes: 'The key is under the mat',
+      layerId: openLayer.json<{ id: string }>().id,
+    });
+    await item(coast, { label: 'Secret dock', visibility: 'gm' });
+    await item(coast, {
+      label: 'Hidden stash',
+      visibility: 'gm',
+      layerId: secretLayer.json<{ id: string }>().id,
+    });
+    await item(coast, { label: 'Players only', visibility: 'player' });
+    const { res, data } = await view('end');
+    expect(await labels('end')).toEqual(['Lighthouse']);
+    expect(data.layers.map((l) => l.name)).toEqual(['Roads']);
+    for (const leak of [
+      'under the mat',
+      'gmNotes',
+      'Smuggler',
+      'Secret dock',
+      'Players only',
+      'heightVersion',
+      'relief',
+      'fogEnabled',
+      'visibility',
+      'validFromDay',
+      'pointDays',
+    ]) {
+      expect(res.body, leak).not.toContain(leak);
+    }
+  });
+
+  it('drops items tied to entries the reader cannot see, and names the rest as of their chapter', async () => {
+    const { chapters, mira, king, smuggler, coast, item, labels, view } = await withMaps();
+    await item(coast, { label: 'Own label' });
+    await item(coast, { entityId: mira.id });
+    await item(coast, { entityId: king.id, label: 'Sunken tower' });
+    await item(coast, { entityId: smuggler.id, label: 'Tam hideout' });
+    expect(await labels('start')).toEqual(['Mira Vey', 'Own label']);
+    expect(await labels(chapters[1]!.id)).toEqual(['Own label', 'Pilot-Captain Vey']);
+    expect(await labels(chapters[2]!.id)).toEqual([
+      'Own label',
+      'Pilot-Captain Vey',
+      'Sunken tower',
+    ]);
+    // Nothing named after a secret, and no id of one, at any point.
+    for (const chapter of ['start', chapters[0]!.id, chapters[2]!.id, 'end']) {
+      const { res } = await view(chapter);
+      expect(res.body).not.toContain('Tam hideout');
+      expect(res.body).not.toContain(smuggler.id);
+    }
+    const early = (await view('start')).res.body;
+    expect(early).not.toContain('Sunken tower');
+    expect(early).not.toContain(king.id);
+  });
+
+  it('shows dated items only while they hold on the latest day read', async () => {
+    const { chapters, coast, item, labels, view } = await withMaps();
+    await item(coast, { label: 'Always' });
+    await item(coast, { label: 'Not yet', validFromDay: 1500 });
+    await item(coast, { label: 'Fading', validToDay: 1500 });
+    // Scenes are dated 1000, 2000 and 3000; before the first there is no day to judge by.
+    expect(await labels('start')).toEqual(['Always']);
+    expect(await labels(chapters[0]!.id)).toEqual(['Always', 'Fading']);
+    expect(await labels(chapters[1]!.id)).toEqual(['Always', 'Not yet']);
+    expect(await labels('end')).toEqual(['Always', 'Fading', 'Not yet']);
+    expect((await view(chapters[1]!.id)).res.body).not.toContain('1500');
+  });
+
+  it('shows no dated item while the scenes read have no in-world day', async () => {
+    const world = await build();
+    const { gm, slug, chapters } = world;
+    const form = multipartForm(
+      { name: 'Undated book', visibility: 'public' },
+      { name: 'map.png', type: 'image/png', data: await png() },
+    );
+    const made = await app.inject({
+      method: 'POST',
+      url: `/api${gm.w}/maps`,
+      headers: { cookie: gm.cookie, ...form.headers },
+      payload: form.payload,
+    });
+    await tilingIdle();
+    const mapId = made.json<AtlasMap>().id;
+    for (const payload of [{ label: 'Plain' }, { label: 'Dated', validFromDay: 5 }]) {
+      await gm.api.post(`${gm.w}/maps/${mapId}/features`, {
+        kind: 'pin',
+        points: [[0.5, 0.5]],
+        visibility: 'public',
+        ...payload,
+      });
+    }
+    const at = async (chapter: string) =>
+      (await visit(`${slug}/maps/${mapId}?chapter=${chapter}`))
+        .json<WikiMapView>()
+        .items.map((i) => i.label);
+    expect(await at(chapters[1]!.id)).toEqual(['Plain']);
+    expect(await at('end')).toEqual(['Plain', 'Dated']);
+  });
+
+  it('cuts a dated journey off where the party has got to', async () => {
+    const { chapters, coast, item, view } = await withMaps();
+    await item(coast, {
+      kind: 'journey',
+      label: 'The crossing',
+      points: [
+        [0.1, 0.9],
+        [0.5, 0.9],
+        [0.9, 0.9],
+      ],
+      pointDays: [500, 2000, 4000],
+    });
+    expect((await view('start')).data.items).toHaveLength(0);
+    const second = (await view(chapters[1]!.id)).data.items[0]!;
+    expect(second.points).toEqual([
+      [0.1, 0.9],
+      [0.5, 0.9],
+    ]);
+    expect((await view('end')).data.items[0]!.points).toHaveLength(3);
+  });
+
+  it('puts fog over the tiles as the public sees them, and drops items under it', async () => {
+    const { gm, slug, makeMap, item, view } = await withMaps();
+    const fogMap = await makeMap('Wilds', 'public', { fogEnabled: true });
+    await item(fogMap, { label: 'Camp', points: [[0.3, 0.3]] });
+    await item(fogMap, { label: 'Dragon lair', points: [[0.8, 0.8]] });
+    await item(fogMap, { kind: 'reveal', label: 'Start area', points: reveal, visibility: 'gm' });
+    const { res, data } = await view('end', fogMap);
+    expect(data.items.map((i) => i.label)).toEqual(['Camp']);
+    expect(res.body).not.toContain('Dragon lair');
+    expect(res.body).not.toContain('Start area');
+
+    const preview = apiClient(app, gm.cookie, { 'x-view-as': 'public' });
+    for (const tile of ['1/0/0', '1/1/1', '0/0/0']) {
+      const wiki = await visit(`${slug}/maps/${fogMap}/tiles/${tile}`);
+      const inApp = await preview.get(`${gm.w}/maps/${fogMap}/tiles/${tile}`);
+      expect(wiki.statusCode, tile).toBe(200);
+      expect(wiki.rawPayload.equals(inApp.rawPayload), tile).toBe(true);
+      expect(wiki.headers['cache-control']).toContain('no-cache');
+    }
+    // A tile wholly outside the revealed square is plain fog, not the picture.
+    const covered = await visit(`${slug}/maps/${fogMap}/tiles/1/1/1`);
+    const { data: pixels, info } = await sharp(covered.rawPayload)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const at = (128 * info.width + 128) * info.channels;
+    expect(Math.abs(pixels[at]! - 0x0f)).toBeLessThanOrEqual(3);
+    expect(Math.abs(pixels[at + 1]! - 0x17)).toBeLessThanOrEqual(3);
+    // The thumbnail of a fogged map is plain fog too.
+    const thumb = await visit(`${slug}/maps/${fogMap}/thumbnail`);
+    const gmThumb = await gm.api.get(`${gm.w}/maps/${fogMap}/thumbnail`);
+    expect(thumb.rawPayload.equals(gmThumb.rawPayload)).toBe(false);
+  });
+
+  it('links to another map only when that map is public', async () => {
+    const { coast, hidden, makeMap, item, view } = await withMaps();
+    const inner = await makeMap('Harbour', 'public');
+    await item(coast, { label: 'To harbour', linkMapId: inner });
+    await item(coast, { label: 'To cove', linkMapId: hidden });
+    const items = (await view('end')).data.items;
+    expect(items.find((i) => i.label === 'To harbour')!.linkMapId).toBe(inner);
+    expect(items.find((i) => i.label === 'To cove')!.linkMapId).toBeNull();
+    expect((await view('end')).res.body).not.toContain(hidden);
+  });
+
+  it('sits behind the same password, switch and wiki setting as the pages', async () => {
+    const { gm, slug, coast } = await withMaps();
+    const paths = [
+      `${slug}/maps`,
+      `${slug}/maps/${coast}`,
+      `${slug}/maps/${coast}/tiles/0/0/0`,
+      `${slug}/maps/${coast}/thumbnail`,
+    ];
+    await gm.api.patch(`${gm.w}/wiki-settings`, { password: 'saltroad' });
+    for (const path of paths) {
+      const locked = await visit(path);
+      expect(locked.statusCode, path).toBe(401);
+      expect(locked.json()).toEqual({ locked: true, world: { name: gm.world.name } });
+    }
+    const unlock = await app.inject({
+      method: 'POST',
+      url: `/api/wiki/${slug}/unlock`,
+      payload: { password: 'saltroad' },
+    });
+    const cookie = unlock.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+    for (const path of paths) expect((await visit(path, cookie)).statusCode, path).toBe(200);
+    // A password-protected wiki's pictures are not kept by shared caches.
+    expect((await visit(paths[2]!, cookie)).headers['cache-control']).toContain('private');
+
+    await gm.api.patch(`${gm.w}/wiki-settings`, { password: '' });
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: false });
+    for (const path of paths) expect((await visit(path)).statusCode, path).toBe(404);
+
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: true });
+    const was = env.publicWikis;
+    env.publicWikis = false;
+    try {
+      for (const path of paths) expect((await visit(path)).statusCode, path).toBe(404);
+    } finally {
+      env.publicWikis = was;
+    }
+  });
+
+  it('is closed by default like the rest of the wiki', async () => {
+    const gm = await signUpWithWorld(app, `Closed ${Math.random().toString(36).slice(2, 8)}`);
+    expect((await visit(`${gm.world.slug}/maps`)).statusCode).toBe(404);
+  });
+});
+
+describe('wares linked to entries on the wiki', () => {
+  it('takes the link off a ware whose entry the reader cannot see', async () => {
+    const { gm, chapters } = await build();
+    const make = async (typeKey: string, name: string, extra: object = {}) => {
+      const res = await gm.api.post(`${gm.w}/entities`, {
+        typeId: gm.typeId(typeKey),
+        name,
+        ...extra,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json<Entity>();
+    };
+    const secret = await make('item', 'Black Pearl', { visibility: 'gm' });
+    const later = await make('item', 'Drowned Crown', {
+      visibility: 'public',
+      revealNodeId: chapters[2]!.id,
+    });
+    const open = await make('item', 'Brass Lantern', { visibility: 'public' });
+    const shop = await make('location', 'The Rusty Anchor', {
+      visibility: 'public',
+      fields: {
+        wares: [
+          { name: 'Rope', price: '1 gp', entityId: secret.id },
+          { name: 'Crown', price: '9 gp', entityId: later.id },
+          { name: 'Lantern', price: '2 gp', entityId: open.id },
+        ],
+      },
+    });
+    const slug = gm.world.slug;
+    const early = await visit(`${slug}/entries/${shop.id}?chapter=start`);
+    expect(early.statusCode, early.body).toBe(200);
+    expect(early.body).toContain('Rope');
+    for (const hidden of [secret.id, later.id, 'entityId']) {
+      expect(early.body).not.toContain(hidden);
+    }
+    expect((await visit(`${slug}/entries/${shop.id}?chapter=end`)).body).not.toContain(secret.id);
   });
 });

@@ -14,6 +14,7 @@ import {
   placeProgression,
   readerPoint,
   READER_START,
+  redactWareLinks,
   resolveSpoilerBlocks,
   stripSecretBlocks,
   toStoryPoint,
@@ -170,7 +171,7 @@ export async function wikiWorld(db: DbOrTx, slug: string): Promise<WorldRow> {
 /** Past every scene and every date: the point of someone who has read it all. */
 const THE_END: StoryPoint = { sceneIndex: Number.MAX_SAFE_INTEGER, day: Number.MAX_SAFE_INTEGER };
 
-interface Book {
+export interface Book {
   chapters: WikiChapter[];
   scenes: SceneIndex;
   /** Null at the end of the book. */
@@ -179,7 +180,7 @@ interface Book {
   progress: WikiProgress;
 }
 
-async function openBook(db: DbOrTx, worldId: string, progress: WikiProgress): Promise<Book> {
+export async function openBook(db: DbOrTx, worldId: string, progress: WikiProgress): Promise<Book> {
   const nodes = await listTree(db, worldId);
   const scenes = buildSceneIndex(nodes);
   const chapters = wikiChapters(nodes);
@@ -201,7 +202,7 @@ async function openBook(db: DbOrTx, worldId: string, progress: WikiProgress): Pr
 type TypeRow = typeof entityTypes.$inferSelect;
 type EntityRow = typeof entities.$inferSelect;
 
-interface Shelf {
+export interface Shelf {
   types: Map<string, TypeRow>;
   /** Entries the reader may see, each as it stands at their point in the book. */
   entries: Map<string, { row: EntityRow; state: ReturnType<typeof applyProgressions> }>;
@@ -223,7 +224,7 @@ function toProgression(row: typeof progressions.$inferSelect): Progression {
 }
 
 /** Every public entry the reader has reached, resolved at their point. */
-async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promise<Shelf> {
+export async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promise<Shelf> {
   const [typeRows, entityRows, progressionRows] = await Promise.all([
     db.select().from(entityTypes).where(eq(entityTypes.worldId, worldId)),
     db
@@ -277,6 +278,12 @@ async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promise<Shelf
       book.scenes,
     );
     entries.set(row.id, { row, state });
+  }
+  // A ware or possession may link to another entry (an Item, say). A link to one this reader
+  // cannot see (private, or held back until a later chapter) is taken off, so its id never leaves.
+  for (const entry of entries.values()) {
+    const schema = types.get(entry.row.typeId)?.fieldSchema ?? [];
+    entry.state.fields = redactWareLinks(schema, entry.state.fields, (id) => entries.has(id));
   }
   return { types, entries };
 }

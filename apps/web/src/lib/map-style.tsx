@@ -45,7 +45,10 @@ const safeColor = (color: string | null | undefined, fallback: string) =>
   color && HEX.test(color) ? color : fallback;
 
 /** What a feature looks like on the map: its own settings, else its linked entry's, else a default. */
-export function resolveStyle(feature: MapFeature, typeById: Map<string, EntityType>) {
+/** The part of an entry type a feature takes its look from. */
+export type TypeLook = Pick<EntityType, 'color' | 'icon'>;
+
+export function resolveStyle(feature: MapFeature, typeById: ReadonlyMap<string, TypeLook>) {
   const type = feature.entity ? typeById.get(feature.entity.typeId) : undefined;
   return {
     color: safeColor(feature.color ?? type?.color, DEFAULT_COLORS[feature.kind]),

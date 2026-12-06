@@ -745,6 +745,15 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** typecheck, lint and a Markdown export test. Not tried in a browser yet.
 - **Deferred:** rolling inside the manuscript's scenes (they use a different editor), and showing a result to players as a handout.
 
+## Milestone 61 (Maps on the reader wiki): done
+
+- **What readers get:** "The maps" on the wiki index, a page of map cards, and a read-only map (Leaflet, the app's own pin, path, region and journey drawing from `lib/map-layers`, with clustering and layer boxes). Clicking a pin shows its notes, "Read about X" for its entry and "Open this place's map" for a linked map, all keeping the reader's chapter.
+- **As of the reader's point:** only Public maps that have finished tiling; items as the public audience sees them in the app (visibility, fog, items tied to hidden entries all come from the atlas code), then narrowed to the reader's chapter: an item tied to an entry held back until later is dropped whole, linked entries show their names as they stood then, dated items follow the timeline's strict rule (`wikiTimelineYears`), and a dated journey is cut where the party is. Layers are listed only if they still hold an item, so a GM-only layer's name never shows. Never sent: GM notes, reveal areas, height, fog settings, dates, visibility. Rules in `wiki.ts` (`wikiMapItems`, `wikiMapLayers`); routes in `modules/wiki/maps.ts`.
+- **API:** `GET /api/wiki/:slug/maps`, `/maps/:mapId`, `/maps/:mapId/tiles/:z/:x/:y` and `/maps/:mapId/thumbnail`, with the wiki's lock, switch and crawler headers. Tiles come from the atlas module's own reader with the public audience, so they match the in-app public view byte for byte; a looser `wikiTile` rate limit (1500 a minute) allows panning; fogged tiles are never cached.
+- **Also:** the wiki now drops ware links to entries the reader cannot see (M57), as a second guard.
+- **Verified:** shared tests and 33 wiki API tests (private maps, hidden and held-back items, as-of names, dated items and journeys, fog matching the app, layers, lock and switch, linked maps). Not tried in a browser yet.
+- **Deferred:** holding a whole map back until a chapter, and the 3D view, measuring and routes on the wiki.
+
 ## Milestone 58 (Exports that keep secrets, in every format): done
 
 - **Story bible for an audience:** the story-bible PDF takes the same "Export for" choice as the JSON and Markdown exports (`?audience=player|reader|public`) and goes through the same redaction (`exportWorld` with an audience), so a players' copy holds only what players can see and no manuscript outline. Its cover says who it is for and the file name ends in `-player`, `-reader` or `-public`.

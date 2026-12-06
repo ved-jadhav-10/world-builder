@@ -10,9 +10,14 @@ import {
   READER_START,
   readerPoint,
   wikiChapters,
+  wikiMapItems,
+  wikiMapLayers,
   wikiProgressSchema,
   wikiTimelineYears,
+  type ReaderPoint,
   type WikiDatedEntry,
+  type WikiMapCandidate,
+  type WikiMapItem,
 } from './wiki';
 
 let order = 0;
@@ -208,5 +213,117 @@ describe('the wiki timeline', () => {
     expect(wikiTimelineYears(DEFAULT_CALENDAR, [fall], reader(day(107, 0, 1)))).toEqual([]);
     const shown = wikiTimelineYears(DEFAULT_CALENDAR, [fall], reader(day(108, 0, 1)));
     expect(shown[0]!.events[0]!.when).toMatch(/^Until /);
+  });
+});
+
+describe('wikiMapItems', () => {
+  const entries = new Map([
+    ['mira', { id: 'mira', name: 'Pilot-Captain Vey', typeKey: 'character' }],
+  ]);
+  const open = new Set(['inner']);
+  const item = (id: string, extra: Partial<WikiMapCandidate> = {}): WikiMapCandidate => ({
+    id,
+    kind: 'pin',
+    points: [[0.5, 0.5]],
+    label: id,
+    notes: '',
+    layerId: null,
+    entityId: null,
+    linkMapId: null,
+    icon: null,
+    color: null,
+    size: 'md',
+    lineStyle: 'solid',
+    minZoom: 0,
+    pointDays: null,
+    validFromDay: null,
+    validToDay: null,
+    ...extra,
+  });
+  const at = (day: number | null): ReaderPoint => ({ chapterIndex: 1, sceneIndex: 1, day });
+  const ids = (items: { id: string }[]) => items.map((i) => i.id);
+
+  it('drops an item tied to an entry the reader cannot see, and names the rest as of now', () => {
+    const items = wikiMapItems(
+      [item('free'), item('seen', { entityId: 'mira' }), item('secret', { entityId: 'tam' })],
+      entries,
+      at(null),
+      open,
+    );
+    expect(ids(items)).toEqual(['free', 'seen']);
+    expect(items[1]!.entry).toEqual({
+      id: 'mira',
+      name: 'Pilot-Captain Vey',
+      typeKey: 'character',
+    });
+  });
+
+  it('never shows a reveal area', () => {
+    expect(wikiMapItems([item('fog', { kind: 'reveal' })], entries, null, open)).toEqual([]);
+  });
+
+  it('shows every dated item at the end of the story', () => {
+    const all = [item('a', { validFromDay: 5000 }), item('b', { validToDay: 10 })];
+    expect(ids(wikiMapItems(all, entries, null, open))).toEqual(['a', 'b']);
+  });
+
+  it('shows no dated item while the scenes read have no day, but undated ones stay', () => {
+    const all = [item('plain'), item('dated', { validFromDay: 10 })];
+    expect(ids(wikiMapItems(all, entries, at(null), open))).toEqual(['plain']);
+  });
+
+  it('shows a dated item only while it holds on the latest day read', () => {
+    const all = [
+      item('before', { validFromDay: 100 }),
+      item('during', { validFromDay: 10, validToDay: 50 }),
+      item('ended', { validToDay: 19 }),
+    ];
+    expect(ids(wikiMapItems(all, entries, at(20), open))).toEqual(['during']);
+    expect(ids(wikiMapItems(all, entries, at(100), open))).toEqual(['before']);
+    expect(ids(wikiMapItems(all, entries, at(50), open))).toEqual(['during']);
+  });
+
+  it('cuts a dated journey off where the party has got to', () => {
+    const journey = item('trek', {
+      kind: 'journey',
+      points: [
+        [0, 0],
+        [0.5, 0],
+        [1, 0],
+      ],
+      pointDays: [10, 20, 30],
+    });
+    expect(wikiMapItems([journey], entries, at(5), open)).toEqual([]);
+    expect(wikiMapItems([journey], entries, at(null), open)).toEqual([]);
+    const [half] = wikiMapItems([journey], entries, at(20), open);
+    expect(half!.points).toEqual([
+      [0, 0],
+      [0.5, 0],
+    ]);
+    expect(wikiMapItems([journey], entries, null, open)[0]!.points).toHaveLength(3);
+    // The dates are never part of what is sent.
+    expect(JSON.stringify(half)).not.toContain('pointDays');
+    expect(JSON.stringify(half)).not.toContain('validFromDay');
+  });
+
+  it('keeps a link to another map only when the reader can open that map', () => {
+    const items = wikiMapItems(
+      [item('in', { linkMapId: 'inner' }), item('out', { linkMapId: 'hidden' })],
+      entries,
+      null,
+      open,
+    );
+    expect(items.map((i) => i.linkMapId)).toEqual(['inner', null]);
+  });
+});
+
+describe('wikiMapLayers', () => {
+  it('lists only layers that still hold an item', () => {
+    const layers = [
+      { id: 'roads', name: 'Roads', visibleByDefault: true },
+      { id: 'secret', name: 'Smuggler routes', visibleByDefault: true },
+    ];
+    const items = [{ layerId: 'roads' }] as WikiMapItem[];
+    expect(wikiMapLayers(layers, items).map((l) => l.id)).toEqual(['roads']);
   });
 });

@@ -46,6 +46,14 @@ export const router = createBrowserRouter([
             lazy: async () => ({ Component: (await import('@/routes/wiki-pages')).WikiEntryPage }),
           },
           {
+            path: 'maps',
+            lazy: async () => ({ Component: (await import('@/routes/wiki-pages')).WikiMapsPage }),
+          },
+          {
+            path: 'maps/:mapId',
+            lazy: async () => ({ Component: (await import('@/routes/wiki-pages')).WikiMapPage }),
+          },
+          {
             path: 'timeline',
             lazy: async () => ({
               Component: (await import('@/routes/wiki-pages')).WikiTimelinePage,
@@ -95,6 +103,11 @@ export const router = createBrowserRouter([
               { path: 'boards', lazy: () => import('@/routes/boards-page') },
               { path: 'boards/:boardId', lazy: () => import('@/routes/board-page') },
               { path: 'handouts', lazy: () => import('@/routes/handouts-page') },
+              // One handout alone and large, for a screen the table can see (GM only).
+              {
+                path: 'handouts/:handoutId/table',
+                lazy: () => import('@/routes/handout-table-page'),
+              },
               { path: 'graph', lazy: () => import('@/routes/graph-page') },
               { path: 'family/:entityId', lazy: () => import('@/routes/family-page') },
               { path: 'screen', lazy: () => import('@/routes/screen-page') },
