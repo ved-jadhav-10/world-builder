@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { dayToDate, formatDate, formatYear } from './calendar';
 import { buildSceneIndex, type SceneIndex, type StoryPoint } from './progressions';
+import type { CalendarDef } from './schemas/calendar';
 import type { ManuscriptNode } from './types';
 
 /*
@@ -166,6 +168,23 @@ export function isRevealedToReader(
   return at >= 0 && at <= point.chapterIndex;
 }
 
+/** Stands in for "no chapter chosen": an id that matches no chapter or scene. */
+const NO_CHAPTER = 'no-chapter-chosen';
+
+/**
+ * Has the reader reached the chapter a spoiler block in an article waits for? The same rules as a
+ * held-back entry, except that a block with no chapter chosen counts as one whose chapter is
+ * gone: hidden until the end of the story, never shown by accident.
+ */
+export function isSpoilerRevealed(
+  chapterId: string,
+  point: ReaderPoint | null,
+  chapters: readonly WikiChapter[],
+  scenes: SceneIndex,
+): boolean {
+  return isRevealedToReader(chapterId || NO_CHAPTER, point, chapters, scenes);
+}
+
 /** How a chapter is named in the picker. */
 export function chapterLabel(chapter: WikiChapter, showTitle: boolean): string {
   const title = chapter.title.trim();
@@ -206,10 +225,102 @@ export interface WikiEntry extends WikiEntryCard {
   type: Omit<WikiType, 'count'>;
   /** Field values in words, in the type's order; empty ones are left out. */
   fields: { key: string; label: string; text: string }[];
-  /** The article, with the author's secret blocks removed. */
+  /** The article, with secret blocks removed and spoiler blocks resolved for the reader's point. */
   body: unknown;
   links: { label: string; notes: string; other: { id: string; name: string } }[];
   images: { id: string; caption: string; width: number; height: number; isPortrait: boolean }[];
+}
+
+/* The timeline page. Only dates are sent, never the scenes that set the reader's point. */
+
+export interface WikiTimelineEvent {
+  id: string;
+  typeKey: string;
+  name: string;
+  summary: string;
+  /** The date or period in the world's calendar, as the reader may know it. */
+  when: string;
+}
+
+/** Events that fall in one year of the world's calendar. */
+export interface WikiTimelineYear {
+  label: string;
+  events: WikiTimelineEvent[];
+}
+
+export interface WikiTimeline {
+  world: { name: string; slug: string };
+  progress: WikiProgress;
+  types: Omit<WikiType, 'count'>[];
+  years: WikiTimelineYear[];
+}
+
+/** A public, already revealed entry with a date, as it stands at the reader's point. */
+export interface WikiDatedEntry {
+  id: string;
+  typeKey: string;
+  name: string;
+  summary: string;
+  startDay: number | null;
+  endDay: number | null;
+}
+
+/**
+ * The events a reader may be told of, grouped by year. The rule leans to the safe side:
+ *  - At the end of the story (`point` null) every dated entry is shown.
+ *  - Otherwise nothing is shown until the scenes read so far include one with an in-world day,
+ *    because without it there is no telling what is in the reader's past ("clearly safe" is empty).
+ *  - An entry is shown once its first date (start, or end if it has no start) is on or before
+ *    that day. Later ones are left out entirely.
+ *  - A period that began but has not ended yet by that day shows only "from <start>": its end
+ *    date, which may give away how it turns out, is withheld.
+ * Entries held back by chapter, or not public, are not passed in at all (the caller's job).
+ */
+export function wikiTimelineYears(
+  calendar: CalendarDef,
+  entries: readonly WikiDatedEntry[],
+  point: ReaderPoint | null,
+): WikiTimelineYear[] {
+  if (point !== null && point.day === null) return [];
+  const cutoff = point === null ? Number.POSITIVE_INFINITY : point.day!;
+  const dated: { event: WikiTimelineEvent; day: number; year: number }[] = [];
+  for (const entry of entries) {
+    const first = entry.startDay ?? entry.endDay;
+    if (first === null || first > cutoff) continue;
+    const endKnown = entry.endDay !== null && entry.endDay <= cutoff;
+    const start = entry.startDay === null ? null : formatDate(calendar, entry.startDay);
+    const end = entry.endDay !== null && endKnown ? formatDate(calendar, entry.endDay) : null;
+    let when: string;
+    if (start !== null && end !== null && entry.startDay !== entry.endDay) {
+      when = `${start} to ${end}`;
+    } else if (start !== null && entry.endDay !== null && !endKnown) {
+      when = `From ${start}`;
+    } else if (start !== null) {
+      when = start;
+    } else {
+      when = `Until ${end}`;
+    }
+    dated.push({
+      day: first,
+      year: dayToDate(calendar, first).year,
+      event: {
+        id: entry.id,
+        typeKey: entry.typeKey,
+        name: entry.name,
+        summary: entry.summary,
+        when,
+      },
+    });
+  }
+  dated.sort((a, b) => a.day - b.day || a.event.name.localeCompare(b.event.name));
+  const years: (WikiTimelineYear & { year: number })[] = [];
+  for (const item of dated) {
+    const last = years[years.length - 1];
+    if (last && last.year === item.year) last.events.push(item.event);
+    else
+      years.push({ year: item.year, label: formatYear(calendar, item.year), events: [item.event] });
+  }
+  return years.map(({ label, events }) => ({ label, events }));
 }
 
 /** Sent with a 401 when the wiki is behind a password the visitor has not given yet. */

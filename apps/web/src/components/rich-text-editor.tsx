@@ -11,6 +11,7 @@ import {
   Bold,
   CalendarRange,
   Heading2,
+  EyeOff,
   Heading3,
   Italic,
   List,
@@ -26,7 +27,12 @@ import {
 import { useState } from 'react';
 import type { RichTextDoc } from '@atlas/shared';
 import { useMaps } from '@/api/atlas-queries';
-import { MapEmbed, SecretBlock, TimelineEmbed } from '@/components/rich-text-extensions';
+import {
+  MapEmbed,
+  SecretBlock,
+  SpoilerBlock,
+  TimelineEmbed,
+} from '@/components/rich-text-extensions';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { NativeSelect } from '@/components/ui/inputs';
 import { useWorld } from '@/lib/world-context';
@@ -67,6 +73,8 @@ function ToolbarButton({
 /** Extra blocks for lore articles: parts only the GM sees, and maps or timelines shown inline. */
 export interface LoreFeatures {
   secret?: boolean;
+  /** A block the reader wiki shows only after a chapter (GM only: it needs the manuscript). */
+  spoiler?: boolean;
   embeds?: boolean;
 }
 
@@ -155,6 +163,7 @@ export function Toolbar({ editor, features }: { editor: Editor; features?: LoreF
       ordered: e.isActive('orderedList'),
       quote: e.isActive('blockquote'),
       secret: e.isActive('secretBlock'),
+      spoiler: e.isActive('spoilerBlock'),
       canUndo: e.can().undo(),
       canRedo: e.can().redo(),
     }),
@@ -220,6 +229,14 @@ export function Toolbar({ editor, features }: { editor: Editor; features?: LoreF
           onClick={() => chain().toggleWrap('secretBlock').run()}
         />
       ) : null}
+      {features?.spoiler ? (
+        <ToolbarButton
+          icon={EyeOff}
+          label="Reveal on the wiki only after a chapter"
+          active={state.spoiler}
+          onClick={() => chain().toggleWrap('spoilerBlock').run()}
+        />
+      ) : null}
       {features?.embeds ? <EmbedMenu editor={editor} /> : null}
       <span className="ml-auto" />
       <ToolbarButton
@@ -262,6 +279,7 @@ export function RichTextEditor({
       // The nodes are always known so articles that hold them still open; the buttons that add
       // them only appear where the page asks for them.
       SecretBlock,
+      SpoilerBlock,
       MapEmbed,
       TimelineEmbed,
     ],

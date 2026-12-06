@@ -5,6 +5,7 @@ import type {
   WikiProgress,
   WikiSettings,
   WikiSettingsInput,
+  WikiTimeline,
 } from '@atlas/shared';
 import { api, ApiError } from '@/api/client';
 
@@ -54,6 +55,15 @@ export function useWikiEntry(slug: string, entryId: string, chapter: WikiProgres
     queryFn: () =>
       wikiGet<WikiEntry>(`${slug}/entries/${entryId}?chapter=${encodeURIComponent(chapter)}`),
     retry,
+  });
+}
+
+export function useWikiTimeline(slug: string, chapter: WikiProgress) {
+  return useQuery({
+    queryKey: ['wiki', slug, 'timeline', chapter],
+    queryFn: () => wikiGet<WikiTimeline>(`${slug}/timeline?chapter=${encodeURIComponent(chapter)}`),
+    retry,
+    placeholderData: (previous) => previous,
   });
 }
 

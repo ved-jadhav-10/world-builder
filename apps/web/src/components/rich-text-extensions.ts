@@ -1,6 +1,10 @@
 import { mergeAttributes, Node, ReactNodeViewRenderer } from '@tiptap/react';
-import { SECRET_BLOCK_NODE } from '@atlas/shared';
-import { MapEmbedView, TimelineEmbedView } from '@/components/rich-text-embed-views';
+import { SECRET_BLOCK_NODE, SPOILER_BLOCK_NODE } from '@atlas/shared';
+import {
+  MapEmbedView,
+  SpoilerBlockView,
+  TimelineEmbedView,
+} from '@/components/rich-text-embed-views';
 
 /** A part of an article only the GM sees. Everyone else is sent the article without it. */
 export const SecretBlock = Node.create({
@@ -14,6 +18,31 @@ export const SecretBlock = Node.create({
     mergeAttributes(HTMLAttributes, { 'data-secret-block': 'true', class: 'secret-block' }),
     0,
   ],
+});
+
+/**
+ * A part of an article the reader wiki holds back until the reader has read a chapter. Inside the
+ * app it is ordinary content; the wiki's server resolves it and never sends the chapter.
+ */
+export const SpoilerBlock = Node.create({
+  name: SPOILER_BLOCK_NODE,
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  addAttributes: () => ({
+    chapterId: {
+      default: '',
+      parseHTML: (element) => element.getAttribute('data-chapter-id') ?? '',
+      renderHTML: (attributes) => ({ 'data-chapter-id': String(attributes.chapterId ?? '') }),
+    },
+  }),
+  parseHTML: () => [{ tag: 'div[data-spoiler-block]' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'div',
+    mergeAttributes(HTMLAttributes, { 'data-spoiler-block': 'true', class: 'spoiler-block' }),
+    0,
+  ],
+  addNodeView: () => ReactNodeViewRenderer(SpoilerBlockView),
 });
 
 /** A map shown inside an article as a picture that opens the map. */

@@ -473,7 +473,11 @@ function EntityEditor({
                     value={field.value}
                     onChange={field.onChange}
                     editable={canEdit}
-                    features={{ secret: audience === 'gm', embeds: true }}
+                    features={{
+                      secret: audience === 'gm',
+                      spoiler: audience === 'gm',
+                      embeds: true,
+                    }}
                   />
                 )}
               />

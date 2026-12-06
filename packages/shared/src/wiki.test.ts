@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import { dateToDay, DEFAULT_CALENDAR } from './calendar';
 import { buildSceneIndex } from './progressions';
 import type { ManuscriptNode } from './types';
 import {
   chapterLabel,
   isRevealedToReader,
+  isSpoilerRevealed,
   READER_END,
   READER_START,
   readerPoint,
   wikiChapters,
   wikiProgressSchema,
+  wikiTimelineYears,
+  type WikiDatedEntry,
 } from './wiki';
 
 let order = 0;
@@ -125,5 +129,84 @@ describe('the reader wiki rules', () => {
     expect(wikiProgressSchema.parse('end')).toBe(READER_END);
     expect(wikiProgressSchema.safeParse('chapter-7').success).toBe(false);
     expect(wikiProgressSchema.safeParse('11111111-1111-4111-8111-111111111111').success).toBe(true);
+  });
+});
+
+describe('spoiler blocks on the wiki', () => {
+  it('follow the held-back rules, and a block with no chapter waits for the end', () => {
+    const shown = (chapterId: string, progress: string) =>
+      isSpoilerRevealed(chapterId, readerPoint(progress, chapters, scenes), chapters, scenes);
+    expect(shown('ch2', READER_START)).toBe(false);
+    expect(shown('ch2', 'ch1')).toBe(false);
+    expect(shown('ch2', 'ch2')).toBe(true);
+    expect(shown('ch2', READER_END)).toBe(true);
+    // A deleted chapter: hidden until the whole story.
+    expect(shown('gone', 'ch4')).toBe(false);
+    expect(shown('gone', READER_END)).toBe(true);
+    // No chapter chosen yet: the same, never shown by accident.
+    expect(shown('', 'ch4')).toBe(false);
+    expect(shown('', READER_END)).toBe(true);
+  });
+});
+
+describe('the wiki timeline', () => {
+  const day = (year: number, month: number, dayOfMonth: number) =>
+    dateToDay(DEFAULT_CALENDAR, { year, month, day: dayOfMonth });
+  const entry = (
+    id: string,
+    startDay: number | null,
+    endDay: number | null = null,
+  ): WikiDatedEntry => ({ id, typeKey: 'event', name: id, summary: '', startDay, endDay });
+  const ids = (years: ReturnType<typeof wikiTimelineYears>) =>
+    years.flatMap((year) => year.events.map((event) => event.id));
+
+  const founding = entry('founding', day(100, 0, 5));
+  const war = entry('war', day(110, 0, 1), day(120, 0, 1));
+  const coronation = entry('coronation', day(130, 0, 1));
+  const all = [coronation, war, founding];
+  const reader = (dayRead: number | null) => ({
+    chapterIndex: 0,
+    sceneIndex: 0,
+    day: dayRead,
+  });
+
+  it('shows everything, in date order and grouped by year, at the end of the story', () => {
+    const years = wikiTimelineYears(DEFAULT_CALENDAR, all, null);
+    expect(ids(years)).toEqual(['founding', 'war', 'coronation']);
+    expect(years).toHaveLength(3);
+    expect(years[0]!.events[0]!.when).toBe(
+      wikiTimelineYears(DEFAULT_CALENDAR, [founding], null)[0]!.events[0]!.when,
+    );
+  });
+
+  it('shows nothing while the scenes read so far have no date', () => {
+    expect(wikiTimelineYears(DEFAULT_CALENDAR, all, reader(null))).toEqual([]);
+  });
+
+  it('hides events dated after the latest day read', () => {
+    expect(ids(wikiTimelineYears(DEFAULT_CALENDAR, all, reader(day(105, 0, 1))))).toEqual([
+      'founding',
+    ]);
+    // The day itself counts as read.
+    expect(ids(wikiTimelineYears(DEFAULT_CALENDAR, all, reader(day(130, 0, 1))))).toEqual([
+      'founding',
+      'war',
+      'coronation',
+    ]);
+  });
+
+  it('shows a period that has begun without telling when it ends', () => {
+    const midWar = wikiTimelineYears(DEFAULT_CALENDAR, [war], reader(day(115, 0, 1)));
+    expect(midWar[0]!.events[0]!.when).toMatch(/^From /);
+    expect(midWar[0]!.events[0]!.when).not.toContain('120');
+    const afterWar = wikiTimelineYears(DEFAULT_CALENDAR, [war], reader(day(121, 0, 1)));
+    expect(afterWar[0]!.events[0]!.when).toContain(' to ');
+  });
+
+  it('treats an entry with only an end date as happening on that day', () => {
+    const fall = entry('fall', null, day(108, 0, 1));
+    expect(wikiTimelineYears(DEFAULT_CALENDAR, [fall], reader(day(107, 0, 1)))).toEqual([]);
+    const shown = wikiTimelineYears(DEFAULT_CALENDAR, [fall], reader(day(108, 0, 1)));
+    expect(shown[0]!.events[0]!.when).toMatch(/^Until /);
   });
 });

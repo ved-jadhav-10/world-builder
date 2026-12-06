@@ -1,4 +1,4 @@
-import { ArrowLeft, Lock, Search } from 'lucide-react';
+import { ArrowLeft, CalendarRange, Lock, Search } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, Outlet, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { READER_END, READER_START, type WikiProgress } from '@atlas/shared';
@@ -6,6 +6,7 @@ import { ApiError, errorMessage } from '@/api/client';
 import {
   useWikiEntry,
   useWikiHome,
+  useWikiTimeline,
   useWikiUnlock,
   wikiImageUrl,
   WikiLockedError,
@@ -220,6 +221,15 @@ export function WikiHomePage() {
         </p>
       ) : null}
 
+      <p>
+        <Link
+          to={href('/timeline')}
+          className="inline-flex items-center gap-2 text-sm font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+        >
+          <CalendarRange className="size-4" /> The timeline
+        </Link>
+      </p>
+
       {home.entries.length === 0 ? (
         <p className="text-muted-foreground">
           {progress === READER_END
@@ -422,5 +432,92 @@ export function WikiEntryPage() {
         </section>
       ) : null}
     </article>
+  );
+}
+
+export function WikiTimelinePage() {
+  const { slug, href, progress, home } = useWiki();
+  const timeline = useWikiTimeline(slug, progress);
+  const chapter = home.chapters.find((c) => c.id === progress);
+
+  const back = (
+    <Link
+      to={href()}
+      className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <ArrowLeft className="size-4" /> All entries
+    </Link>
+  );
+  if (timeline.isError) {
+    return (
+      <div>
+        {back}
+        <h1 className="mt-6 font-serif text-4xl font-medium">The timeline could not be opened</h1>
+        <p className="mt-2 text-muted-foreground">Try again in a moment.</p>
+      </div>
+    );
+  }
+  if (!timeline.data) return <PageSpinner />;
+  const { years, types } = timeline.data;
+  const typeByKey = new Map(types.map((type) => [type.key, type]));
+
+  return (
+    <section aria-labelledby="wiki-timeline">
+      {back}
+      <header className="mt-6">
+        <p className="text-sm text-muted-foreground">
+          {progress === READER_END
+            ? 'As at the end of the story'
+            : chapter
+              ? `As of ${chapter.label}`
+              : 'As at the start of the story'}
+        </p>
+        <h1 id="wiki-timeline" className="mt-1 font-serif text-5xl font-medium leading-none">
+          The timeline
+        </h1>
+      </header>
+
+      {years.length === 0 ? (
+        <p className="mt-6 max-w-xl text-muted-foreground">
+          {progress === READER_END
+            ? 'Nothing dated has been published here yet.'
+            : 'Nothing dated to show for this point in the story yet. Events appear here as you read on; tell the wiki how far you have read, above.'}
+        </p>
+      ) : (
+        <div className="mt-8 space-y-8">
+          {years.map((year) => (
+            <div key={year.label}>
+              <h2 className="border-b pb-1 font-serif text-2xl font-medium">{year.label}</h2>
+              <ul className="divide-y">
+                {year.events.map((event) => {
+                  const type = typeByKey.get(event.typeKey);
+                  return (
+                    <li key={event.id}>
+                      <Link
+                        to={href(`/e/${event.id}`)}
+                        className="group block py-3 hover:text-primary"
+                      >
+                        <span className="flex items-center gap-2">
+                          {type ? <EntityIcon icon={type.icon} color={type.color} /> : null}
+                          <span className="font-serif text-xl">{event.name}</span>
+                        </span>
+                        <span className="mt-0.5 block text-sm text-muted-foreground">
+                          {event.when}
+                        </span>
+                        {event.summary ? (
+                          <span className="mt-0.5 block text-[15px] text-muted-foreground">
+                            {event.summary}
+                          </span>
+                        ) : null}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

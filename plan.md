@@ -728,6 +728,14 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** API tests for each format both ways and for the story bible's player, reader and public copies (no GM-only entry, field, secret block or outline in the text).
 - **Limits:** a hidden location's name can still appear in a screenplay scene heading; the option is one switch for the whole file, not per chapter.
 
+## Milestone 59 (Spoiler blocks in articles, and the timeline on the reader wiki): done
+
+- **"Revealed on the wiki after Chapter N" blocks:** a new block in the article editor (GM only, the eye-off button) wraps part of an article and names a chapter, chosen from the same list as "held back until". The reader wiki leaves the block out until the reader has reached that chapter, then sends only its content; a block whose chapter was deleted, or that names none, waits for "The whole story". Blocks inside blocks are judged one by one. Players and readers inside the app, and audience exports, get the words with the block unwrapped, so the chapter id (a manuscript id) never leaves the GM's side, the same as `revealNodeId`. JSON: `{ type: 'spoilerBlock', attrs: { chapterId }, content }`; rules in `packages/shared/src/secret-blocks.ts` (`resolveSpoilerBlocks`, `unwrapSpoilerBlocks`).
+- **The timeline on the wiki:** `/wiki/:slug/timeline` (`GET /api/wiki/:slug/timeline?chapter=`), with the same lock, switch, rate limit and crawler headers as the other wiki pages. It lists public, dated entries as they stood at the reader's point, grouped by year. The cut-off is strict: before "The whole story", nothing shows until a scene read so far has an in-world day, and then only what had begun by that day; a period still running reads "From …" with its end withheld (`wikiTimelineYears` in `wiki.ts`).
+- **Verified:** shared tests (block resolution, unwrapping, the cut-off) and API tests (hidden then shown, no node or chapter id at any point, deleted or empty chapter, a mention in a hidden block not reaching the page or its connections, players in the app getting the words without the block; the timeline's private, held-back and future events, running periods, undated scenes, lock and switch).
+- **Not verified in a browser** yet (the editor block and the timeline page).
+- **Deferred:** a teaser showing readers that something is still hidden, a type filter on the wiki timeline, and history from before the story begins.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

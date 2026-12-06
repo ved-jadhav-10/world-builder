@@ -10,22 +10,27 @@ import {
   fieldValuesFor,
   isActiveAt,
   isRevealedToReader,
+  isSpoilerRevealed,
   placeProgression,
   readerPoint,
   READER_START,
+  resolveSpoilerBlocks,
   stripSecretBlocks,
   toStoryPoint,
   wikiChapters,
+  wikiTimelineYears,
   type Progression,
   type SceneIndex,
   type StoryPoint,
   type WikiChapter,
+  type WikiDatedEntry,
   type WikiEntry,
   type WikiEntryCard,
   type WikiHome,
   type WikiProgress,
   type WikiSettings,
   type WikiSettingsInput,
+  type WikiTimeline,
 } from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
 import {
@@ -39,6 +44,7 @@ import {
 } from '../../db/schema';
 import { env } from '../../env';
 import { notFound } from '../../errors';
+import { getCalendar } from '../calendar/service';
 import { listTree } from '../manuscript/service';
 
 /*
@@ -417,9 +423,54 @@ export async function wikiEntry(
     ...toCard(entry, type),
     type: { key: type.key, name: type.name, icon: type.icon, color: type.color },
     fields,
-    body: stripSecretBlocks(entry.row.body),
+    // Secret blocks go for everyone; a spoiler block stays only if the reader has reached its
+    // chapter, and then only its content is sent, never the node or the chapter it waited for.
+    body: resolveSpoilerBlocks(stripSecretBlocks(entry.row.body), (chapterId) =>
+      isSpoilerRevealed(chapterId, book.reader, book.chapters, book.scenes),
+    ),
     links,
     images: pictures,
+  };
+}
+
+/**
+ * The dated public entries as of the reader's chapter. An entry that is private or held back is
+ * not on the shelf, so it is not here; names are as they stood at that point. The cut-off by date
+ * is in `wikiTimelineYears`.
+ */
+export async function wikiTimeline(
+  db: DbOrTx,
+  world: WorldRow,
+  progress: WikiProgress,
+): Promise<WikiTimeline> {
+  const book = await openBook(db, world.id, progress);
+  const [shelf, calendar] = await Promise.all([
+    fillShelf(db, world.id, book),
+    getCalendar(db, world.id),
+  ]);
+  const dated: WikiDatedEntry[] = [];
+  const typesUsed = new Set<string>();
+  for (const { row, state } of shelf.entries.values()) {
+    const type = shelf.types.get(row.typeId);
+    if (!type || (row.startDay === null && row.endDay === null)) continue;
+    dated.push({
+      id: row.id,
+      typeKey: type.key,
+      name: state.name || row.name,
+      summary: state.summary,
+      startDay: row.startDay,
+      endDay: row.endDay,
+    });
+  }
+  const years = wikiTimelineYears(calendar.definition, dated, book.reader);
+  for (const year of years) for (const event of year.events) typesUsed.add(event.typeKey);
+  return {
+    world: { name: world.name, slug: world.slug },
+    progress: book.progress,
+    types: [...shelf.types.values()]
+      .filter((type) => typesUsed.has(type.key))
+      .map((type) => ({ key: type.key, name: type.name, icon: type.icon, color: type.color })),
+    years,
   };
 }
 

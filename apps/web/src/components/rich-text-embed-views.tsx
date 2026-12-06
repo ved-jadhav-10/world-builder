@@ -1,10 +1,72 @@
-import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { CalendarRange, Map as MapIcon } from 'lucide-react';
+import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
+import { CalendarRange, EyeOff, Map as MapIcon } from 'lucide-react';
+import { useMemo } from 'react';
 import { Link } from 'react-router';
+import { chapterLabel, spoilerChapterId, wikiChapters } from '@atlas/shared';
 import { useMap } from '@/api/atlas-queries';
 import { useTimeline } from '@/api/timeline-queries';
+import { NativeSelect } from '@/components/ui/inputs';
+import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { useDates } from '@/lib/use-dates';
 import { useWorld } from '@/lib/world-context';
+
+/**
+ * A "reveal after chapter" block. While writing it is labelled and has a chapter picker; to
+ * anyone just reading (players, readers) it is plain content, since only the reader wiki holds
+ * it back.
+ */
+export function SpoilerBlockView(props: NodeViewProps) {
+  if (!props.editor.isEditable) {
+    return (
+      <NodeViewWrapper>
+        <NodeViewContent />
+      </NodeViewWrapper>
+    );
+  }
+  return <SpoilerBlockEditView {...props} />;
+}
+
+function SpoilerBlockEditView({ node, updateAttributes }: NodeViewProps) {
+  const { tree } = useManuscriptTree();
+  const chapters = useMemo(() => wikiChapters(tree.nodes), [tree.nodes]);
+  const chapterId = spoilerChapterId(node);
+  const chosen = chapters.find((chapter) => chapter.id === chapterId);
+  const label = chosen
+    ? `Revealed on the wiki after ${chapterLabel(chosen, true)}`
+    : chapterId
+      ? 'Its chapter is gone: hidden on the wiki until the whole story'
+      : 'Choose a chapter: until then it is hidden on the wiki';
+  return (
+    <NodeViewWrapper className="spoiler-block">
+      <div
+        className="spoiler-block-bar mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1"
+        contentEditable={false}
+      >
+        <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-primary">
+          <EyeOff className="size-3.5" /> {label}
+        </span>
+        <NativeSelect
+          aria-label="Reveal on the wiki after chapter"
+          className="h-7 w-auto min-w-40 text-xs"
+          value={chapterId}
+          disabled={chapters.length === 0}
+          onChange={(event) => updateAttributes({ chapterId: event.target.value })}
+        >
+          <option value="">
+            {chapters.length ? 'Choose a chapter…' : 'No chapters in the manuscript yet'}
+          </option>
+          {chapters.map((chapter) => (
+            <option key={chapter.id} value={chapter.id}>
+              After {chapterLabel(chapter, true)}
+            </option>
+          ))}
+          {chapterId && !chosen ? <option value={chapterId}>A chapter that is gone</option> : null}
+        </NativeSelect>
+      </div>
+      <NodeViewContent />
+    </NodeViewWrapper>
+  );
+}
 
 /** How a map embedded in an article looks inside the editor and when read. */
 export function MapEmbedView({ node }: NodeViewProps) {

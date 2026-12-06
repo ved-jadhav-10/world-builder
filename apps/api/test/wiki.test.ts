@@ -7,6 +7,7 @@ import type {
   WikiEntry,
   WikiHome,
   WikiSettings,
+  WikiTimeline,
 } from '@atlas/shared';
 import { buildApp } from '../src/app';
 import { joinWorld, signUpWithWorld, type TestApp } from './helpers';
@@ -287,5 +288,245 @@ describe('the reader wiki', () => {
     expect(JSON.stringify(entry)).not.toContain('for the GM alone');
     if (second)
       expect(entry.fields.find((field) => field.key === second.key)?.text).toBe('plain to see');
+  });
+});
+
+const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+const spoiler = (chapterId: string, ...content: object[]) => ({
+  type: 'spoilerBlock',
+  attrs: { chapterId },
+  content,
+});
+
+describe('spoiler blocks in articles', () => {
+  /** A public article with a block for chapter 2, one for chapter 3, one nested and one with no chapter. */
+  async function withLore() {
+    const world = await build();
+    const { gm, chapters, king } = world;
+    const extra = await gm.api.post(`${gm.w}/manuscript/nodes`, {
+      kind: 'chapter',
+      title: 'Cut chapter',
+      parentId: (await gm.api.get(`${gm.w}/manuscript`))
+        .json<ManuscriptNode[]>()
+        .find((node) => node.kind === 'book')!.id,
+    });
+    const cut = extra.json<ManuscriptNode>();
+    const body = {
+      type: 'doc',
+      content: [
+        p('The lamp tower stands at the harbour mouth.'),
+        spoiler(chapters[1]!.id, p('The Guild keeps its ledgers here.')),
+        spoiler(
+          chapters[2]!.id,
+          p('Something sleeps beneath it.'),
+          { type: 'mention', attrs: { id: king.id, label: 'The Drowned King' } },
+          spoiler(chapters[1]!.id, p('Nested note for chapter two.')),
+        ),
+        spoiler(cut.id, p('From a chapter that was later cut.')),
+        spoiler('', p('No chapter chosen yet.')),
+      ],
+    };
+    const made = await gm.api.post(`${gm.w}/entities`, {
+      typeId: gm.typeId('location'),
+      name: 'Lamp Tower',
+      visibility: 'public',
+      body,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const tower = made.json<Entity>();
+    const removed = await gm.api.delete(`${gm.w}/manuscript/nodes/${cut.id}`);
+    expect(removed.statusCode, removed.body).toBeLessThan(300);
+    return { ...world, tower, cut };
+  }
+
+  it('hides a block until its chapter has been read, then shows just its content', async () => {
+    const { slug, chapters, tower } = await withLore();
+    const at = async (chapter: string) => {
+      const res = await visit(`${slug}/entries/${tower.id}?chapter=${chapter}`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res;
+    };
+
+    const start = await at('start');
+    expect(start.body).toContain('The lamp tower stands');
+    expect(start.body).not.toContain('Guild keeps its ledgers');
+    expect(start.body).not.toContain('sleeps beneath');
+
+    const two = await at(chapters[1]!.id);
+    expect(two.body).toContain('Guild keeps its ledgers');
+    expect(two.body).not.toContain('sleeps beneath');
+    // The inner block belongs to the unrevealed outer one, so it waits with it.
+    expect(two.body).not.toContain('Nested note');
+
+    const three = await at(chapters[2]!.id);
+    expect(three.body).toContain('Guild keeps its ledgers');
+    expect(three.body).toContain('sleeps beneath');
+    expect(three.body).toContain('Nested note for chapter two.');
+  });
+
+  it('never sends the node or a chapter id, whatever the reader has read', async () => {
+    const { slug, chapters, tower, cut } = await withLore();
+    for (const chapter of ['start', chapters[0]!.id, chapters[1]!.id, chapters[2]!.id, 'end']) {
+      const res = await visit(`${slug}/entries/${tower.id}?chapter=${chapter}`);
+      for (const secret of [
+        'spoilerBlock',
+        'chapterId',
+        chapters[1]!.id,
+        chapters[2]!.id,
+        cut.id,
+      ]) {
+        expect(res.body, `${chapter}: ${secret}`).not.toContain(secret);
+      }
+    }
+  });
+
+  it('keeps a block whose chapter was deleted, or never chosen, until the whole story', async () => {
+    const { slug, chapters, tower } = await withLore();
+    const last = chapters[2]!.id;
+    const beforeEnd = (await visit(`${slug}/entries/${tower.id}?chapter=${last}`)).body;
+    expect(beforeEnd).not.toContain('later cut');
+    expect(beforeEnd).not.toContain('No chapter chosen');
+    const end = (await visit(`${slug}/entries/${tower.id}?chapter=end`)).body;
+    expect(end).toContain('From a chapter that was later cut.');
+    expect(end).toContain('No chapter chosen yet.');
+  });
+
+  it('does not let a mention inside a hidden block reach the page or its connections', async () => {
+    const { slug, chapters, tower, king } = await withLore();
+    // The article's mention of the King is in a block for chapter 3; links come from the link
+    // table alone, and the article text is the only place the tower names him.
+    const early = (
+      await visit(`${slug}/entries/${tower.id}?chapter=${chapters[1]!.id}`)
+    ).json<WikiEntry>();
+    expect(JSON.stringify(early)).not.toContain(king.id);
+    expect(JSON.stringify(early)).not.toContain('Drowned King');
+    expect(early.links).toEqual([]);
+    const late = (await visit(`${slug}/entries/${tower.id}?chapter=end`)).json<WikiEntry>();
+    expect(JSON.stringify(late.body)).toContain(king.id);
+  });
+
+  it('is ordinary content inside the app', async () => {
+    const { gm, tower, chapters } = await withLore();
+    const own = (await gm.api.get(`${gm.w}/entities/${tower.id}`)).json<Entity>();
+    expect(JSON.stringify(own.body)).toContain('Guild keeps its ledgers');
+    expect(JSON.stringify(own.body)).toContain(chapters[1]!.id);
+    const player = await joinWorld(app, gm.world.id, 'player');
+    const seen = (await player.api.get(`${gm.w}/entities/${tower.id}`)).json<Entity>();
+    expect(JSON.stringify(seen.body)).toContain('sleeps beneath');
+    // Players get the words, but not the block or the manuscript chapter it names.
+    expect(JSON.stringify(seen.body)).not.toContain('spoilerBlock');
+    for (const chapter of chapters) expect(JSON.stringify(seen.body)).not.toContain(chapter.id);
+    // Searching and exporting treat the block as plain content too.
+    const found = await player.api.get(`${gm.w}/search?q=ledgers`);
+    expect(found.statusCode, found.body).toBe(200);
+  });
+});
+
+describe('the wiki timeline', () => {
+  /** Scenes dated 1000, 2000 and 3000; events before, between and after them. */
+  async function withEvents() {
+    const world = await build();
+    const { gm, scenes, chapters } = world;
+    for (const [index, day] of [1000, 2000, 3000].entries()) {
+      const res = await gm.api.patch(`${gm.w}/manuscript/nodes/${scenes[index]!.id}`, {
+        inWorldDay: day,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    const event = async (name: string, extra: object) => {
+      const res = await gm.api.post(`${gm.w}/entities`, {
+        typeId: gm.typeId('event'),
+        name,
+        visibility: 'public',
+        ...extra,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json<Entity>();
+    };
+    await event('The Landing', { startDay: 900 });
+    await event('The Oath', { startDay: 1900, summary: 'Mira swears to the Guild.' });
+    await event('The Long Siege', { startDay: 1950, endDay: 2900 });
+    await event('The Awakening', { startDay: 2900 });
+    await event('The Last Tide', { startDay: 5000 });
+    await event('Private Plot', { startDay: 950, visibility: 'gm' });
+    await event('Held Back Rising', { startDay: 800, revealNodeId: chapters[2]!.id });
+    return world;
+  }
+
+  const timelineAt = async (slug: string, chapter: string) => {
+    const res = await visit(`${slug}/timeline?chapter=${chapter}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const data = res.json<WikiTimeline>();
+    return { res, data, names: data.years.flatMap((y) => y.events.map((e) => e.name)) };
+  };
+
+  it('lists public dated events as of the reader’s chapter', async () => {
+    const { slug, chapters } = await withEvents();
+    expect((await timelineAt(slug, chapters[0]!.id)).names).toEqual(['The Landing']);
+    const two = await timelineAt(slug, chapters[1]!.id);
+    expect(two.names).toEqual(['The Landing', 'The Oath', 'The Long Siege']);
+    expect((await timelineAt(slug, chapters[2]!.id)).names).toEqual([
+      'Held Back Rising',
+      'The Landing',
+      'The Oath',
+      'The Long Siege',
+      'The Awakening',
+    ]);
+    const end = await timelineAt(slug, 'end');
+    expect(end.names).toContain('The Last Tide');
+    expect(end.res.headers['x-robots-tag']).toContain('noai');
+  });
+
+  it('never shows private events, and holds back gated ones', async () => {
+    const { slug, chapters } = await withEvents();
+    for (const chapter of ['start', chapters[0]!.id, chapters[1]!.id, chapters[2]!.id, 'end']) {
+      const { res } = await timelineAt(slug, chapter);
+      expect(res.body).not.toContain('Private Plot');
+    }
+    expect((await timelineAt(slug, chapters[1]!.id)).res.body).not.toContain('Held Back Rising');
+  });
+
+  it('gives away no end date while a period is still running', async () => {
+    const { slug, chapters } = await withEvents();
+    const two = await timelineAt(slug, chapters[1]!.id);
+    const siege = two.data.years.flatMap((y) => y.events).find((e) => e.name === 'The Long Siege');
+    expect(siege!.when).toMatch(/^From /);
+    const three = await timelineAt(slug, chapters[2]!.id);
+    const done = three.data.years.flatMap((y) => y.events).find((e) => e.name === 'The Long Siege');
+    expect(done!.when).toContain(' to ');
+  });
+
+  it('shows nothing dated while the scenes read so far have no date', async () => {
+    const { slug, chapters } = await build();
+    expect((await timelineAt(slug, 'start')).data.years).toEqual([]);
+    expect((await timelineAt(slug, chapters[0]!.id)).data.years).toEqual([]);
+  });
+
+  it('never names a scene, and sits behind the same lock and switch', async () => {
+    const { gm, slug, scenes, chapters } = await withEvents();
+    const { res } = await timelineAt(slug, chapters[2]!.id);
+    for (const hidden of [...scenes.map((scene) => scene.id), 'inWorldDay', 'sceneId']) {
+      expect(res.body).not.toContain(hidden);
+    }
+
+    await gm.api.patch(`${gm.w}/wiki-settings`, { password: 'saltroad' });
+    const locked = await visit(`${slug}/timeline`);
+    expect(locked.statusCode).toBe(401);
+    expect(locked.json()).toEqual({ locked: true, world: { name: gm.world.name } });
+    const unlock = await app.inject({
+      method: 'POST',
+      url: `/api/wiki/${slug}/unlock`,
+      payload: { password: 'saltroad' },
+    });
+    const cookie = unlock.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+    expect((await visit(`${slug}/timeline`, cookie)).statusCode).toBe(200);
+
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: false });
+    expect((await visit(`${slug}/timeline`, cookie)).statusCode).toBe(404);
+  });
+
+  it('is closed by default like the rest of the wiki', async () => {
+    const gm = await signUpWithWorld(app, `Closed ${Math.random().toString(36).slice(2, 8)}`);
+    expect((await visit(`${gm.world.slug}/timeline`)).statusCode).toBe(404);
   });
 });

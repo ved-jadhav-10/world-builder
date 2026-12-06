@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { fieldSchemaFor, fieldValuesFor } from './fields';
 import { canSee, PREVIEW_AUDIENCES, type Audience } from './audience';
 import { boardForPlayers } from './boards';
-import { stripSecretBlocks } from './secret-blocks';
+import { stripSecretBlocks, unwrapSpoilerBlocks } from './secret-blocks';
 import type { WorldExport } from './types';
 
 /** `?audience=` on the JSON and Markdown exports; left out means the GM's own full copy. */
@@ -29,7 +29,7 @@ export function redactWorldExport(data: WorldExport, audience: Audience): WorldE
     .filter((entity) => canSee(audience, entity.visibility))
     .map((entity) => ({
       ...entity,
-      body: stripSecretBlocks(entity.body),
+      body: unwrapSpoilerBlocks(stripSecretBlocks(entity.body)),
       fields: fieldValuesFor(schemaByType.get(entity.typeId) ?? [], entity.fields, audience),
       // The spoiler gate names a chapter of the manuscript, which is not in this copy.
       revealNodeId: null,

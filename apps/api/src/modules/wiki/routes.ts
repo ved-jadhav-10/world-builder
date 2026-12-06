@@ -25,6 +25,7 @@ import {
   wikiImageWorld,
   wikiPassSeconds,
   wikiPassValid,
+  wikiTimeline,
   wikiWorld,
 } from './service';
 
@@ -102,6 +103,16 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
       const world = await openWiki(request, reply, request.params.slug);
       if (!world) return reply;
       return wikiEntry(db, world, request.params.id, request.query.chapter);
+    },
+  );
+
+  app.get(
+    '/:slug/timeline',
+    { config: limits.wikiRead, schema: { params: slugParams, querystring: progressQuery } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      return wikiTimeline(db, world, request.query.chapter);
     },
   );
 

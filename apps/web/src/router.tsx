@@ -45,6 +45,12 @@ export const router = createBrowserRouter([
             path: 'e/:entryId',
             lazy: async () => ({ Component: (await import('@/routes/wiki-pages')).WikiEntryPage }),
           },
+          {
+            path: 'timeline',
+            lazy: async () => ({
+              Component: (await import('@/routes/wiki-pages')).WikiTimelinePage,
+            }),
+          },
         ],
       },
       // The front door: your worlds when signed in, the public front page when not.

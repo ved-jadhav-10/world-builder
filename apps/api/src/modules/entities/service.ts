@@ -23,6 +23,7 @@ import {
   type Entity,
   type EntityIndexItem,
   stripSecretBlocks,
+  unwrapSpoilerBlocks,
   type entityCreateSchema,
   type entityListQuerySchema,
   type EntitySummary,
@@ -129,7 +130,7 @@ export async function getEntity(
     ...entity,
     // Where an entry is held back until would point into the author's manuscript.
     revealNodeId: null,
-    body: stripSecretBlocks(entity.body),
+    body: unwrapSpoilerBlocks(stripSecretBlocks(entity.body)),
     fields: fieldValuesFor(type.fieldSchema, entity.fields, audience),
   };
 }
