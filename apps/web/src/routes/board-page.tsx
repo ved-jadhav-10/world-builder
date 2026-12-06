@@ -26,6 +26,7 @@ import {
   Link2,
   LoaderCircle,
   Palette,
+  Pen,
   Plus,
   Redo2,
   StickyNote,
@@ -47,10 +48,16 @@ import {
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import {
+  DRAWING_COLORS,
+  DRAWING_INK,
+  DRAWING_WIDTHS,
+  MAX_BOARD_DRAWINGS,
+  MAX_BOARD_DRAWING_POINTS,
   MAX_BOARD_ITEMS,
   MAX_BOARD_LINKS,
   MAX_IMAGE_BYTES,
   boardBounds,
+  buildDrawing,
   canSee,
   itemsInFrame,
   masonryLayout,
@@ -61,12 +68,16 @@ import {
   type BoardImage,
   type BoardItem,
   type BoardLink,
+  type DrawingWidth,
+  type Point,
 } from '@atlas/shared';
 import { ApiError, errorMessage } from '@/api/client';
 import { saveBoard, useBoard, useDeleteBoard, useRefreshBoardList } from '@/api/board-queries';
 import { imageUrl, useImages, useUpdateImage, useUploadImage } from '@/api/gm-queries';
 import '@/components/board/board.css';
 import { BoardContext, type BoardContextValue, type BoardNode } from '@/components/board/context';
+import { DrawLayer } from '@/components/board/draw-layer';
+import { WIDTH_LABELS, strokeColor } from '@/components/board/stroke';
 import { boardNodeTypes } from '@/components/board/node-types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EntityPicker } from '@/components/entity-picker';
@@ -92,6 +103,9 @@ function toNode(item: BoardItem, selected = false): BoardNode {
     // Frames lie under everything else, so what is inside them can be reached.
     zIndex: item.type === 'frame' ? -1 : 0,
     selected,
+    // A stroke is hit only along its line, so the big box around a loop never blocks what is
+    // inside it. (The line itself switches pointer events back on.)
+    ...(item.type === 'drawing' ? { style: { pointerEvents: 'none' as const } } : {}),
     data: { item },
   };
 }
@@ -354,6 +368,17 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
   const [uploading, setUploading] = useState(false);
   const [labelling, setLabelling] = useState<{ id: string; label: string } | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [pen, setPen] = useState<{ color: string; width: DrawingWidth }>({
+    color: DRAWING_INK,
+    width: 4,
+  });
+
+  // The key handler lives in an effect that is not rebuilt for every change of mode.
+  const drawingRef = useRef(drawing);
+  useEffect(() => {
+    drawingRef.current = drawing;
+  }, [drawing]);
 
   const doc = useMemo(() => toDoc(nodes, edges), [nodes, edges]);
   const json = useMemo(() => JSON.stringify(doc), [doc]);
@@ -572,6 +597,49 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       addItems([{ ...item, id: newId(), x: item.x + 28, y: item.y + 28 }]);
     },
     [nodes, addItems],
+  );
+
+  /** A finished stroke becomes an item of its own. It is not selected, so drawing carries on. */
+  const addStroke = useCallback(
+    (points: Point[]) => {
+      const built = buildDrawing(points, pen);
+      if ('problem' in built) {
+        if (built.problem === 'too-large') {
+          toast.error('That stroke is too long. Draw it in smaller pieces.');
+        }
+        return;
+      }
+      const drawn = nodes.filter((node) => node.data.item.type === 'drawing');
+      if (nodes.length + 1 > MAX_BOARD_ITEMS) {
+        toast.error(`A board holds up to ${MAX_BOARD_ITEMS} items.`);
+        return;
+      }
+      if (drawn.length + 1 > MAX_BOARD_DRAWINGS) {
+        toast.error(`A board holds up to ${MAX_BOARD_DRAWINGS} drawn strokes.`);
+        return;
+      }
+      const used = drawn.reduce(
+        (total, node) =>
+          total + (node.data.item.type === 'drawing' ? node.data.item.points.length : 0),
+        0,
+      );
+      if (used + built.item.points.length > MAX_BOARD_DRAWING_POINTS) {
+        toast.error('The drawing on this board is too detailed to add more. Remove some strokes.');
+        return;
+      }
+      setNodes((all) => [...all, toNode({ ...built.item, id: newId() })]);
+    },
+    [nodes, pen, setNodes],
+  );
+
+  const toggleDrawing = useCallback(
+    (on: boolean) => {
+      setDrawing(on);
+      // Nothing stays selected while drawing, so no item toolbar sits in the way.
+      if (on)
+        setNodes((all) => all.map((node) => (node.selected ? { ...node, selected: false } : node)));
+    },
+    [setNodes],
   );
 
   const addPicture = useCallback(
@@ -836,8 +904,18 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       }
     };
     const onKey = (event: KeyboardEvent) => {
-      if (isTyping(event.target) || !(event.ctrlKey || event.metaKey)) return;
+      if (isTyping(event.target)) return;
       const key = event.key.toLowerCase();
+      if (!(event.ctrlKey || event.metaKey)) {
+        // P starts and stops drawing; Escape stops it.
+        if (!event.altKey && !event.shiftKey && key === 'p') {
+          event.preventDefault();
+          toggleDrawing(!drawingRef.current);
+        } else if (key === 'escape' && drawingRef.current) {
+          toggleDrawing(false);
+        }
+        return;
+      }
       if (key === 'z') {
         event.preventDefault();
         step(event.shiftKey ? 1 : -1);
@@ -852,7 +930,7 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       window.removeEventListener('paste', onPaste);
       window.removeEventListener('keydown', onKey);
     };
-  }, [editable, uploadPictures, addLink, step]);
+  }, [editable, uploadPictures, addLink, step, toggleDrawing]);
 
   const context: BoardContextValue = useMemo(
     () => ({
@@ -1070,6 +1148,9 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
             proOptions={{ hideAttribution: false }}
           >
             <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} />
+            {editable && drawing ? (
+              <DrawLayer color={pen.color} width={pen.width} onStroke={addStroke} />
+            ) : null}
             <Controls showInteractive={false} position="bottom-left" />
             {nodes.length > 12 ? (
               <MiniMap pannable zoomable position="bottom-right" className="hidden md:block" />
@@ -1193,6 +1274,65 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
                     <Palette />
                   </AddButton>
                   <LinkPopover onAdd={(url) => addLink(url)} />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={drawing}
+                    aria-label={drawing ? 'Stop drawing' : 'Draw'}
+                    title={drawing ? 'Stop drawing (Esc or P)' : 'Draw freehand (P)'}
+                    onClick={() => toggleDrawing(!drawing)}
+                    className={cn(
+                      'h-8 gap-1.5 px-2',
+                      drawing && 'bg-primary text-primary-foreground hover:bg-primary/90',
+                    )}
+                  >
+                    <Pen />
+                    <span className="hidden sm:inline">{drawing ? 'Drawing' : 'Draw'}</span>
+                  </Button>
+                  {drawing ? (
+                    <div
+                      className="flex items-center gap-0.5 border-l pl-1"
+                      role="group"
+                      aria-label="Pen"
+                    >
+                      {DRAWING_COLORS.map(({ value, label }) => (
+                        <button
+                          key={value}
+                          type="button"
+                          title={label}
+                          aria-label={`${label} pen`}
+                          aria-pressed={pen.color === value}
+                          onClick={() => setPen((now) => ({ ...now, color: value }))}
+                          className={cn(
+                            'mx-0.5 size-6 rounded-full border',
+                            pen.color === value &&
+                              'ring-2 ring-primary ring-offset-1 ring-offset-card',
+                          )}
+                          style={{ background: strokeColor(value) }}
+                        />
+                      ))}
+                      <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+                      {DRAWING_WIDTHS.map((width) => (
+                        <button
+                          key={width}
+                          type="button"
+                          title={`${WIDTH_LABELS[width]} line`}
+                          aria-label={`${WIDTH_LABELS[width]} line`}
+                          aria-pressed={pen.width === width}
+                          onClick={() => setPen((now) => ({ ...now, width }))}
+                          className={cn(
+                            'inline-flex size-8 items-center justify-center rounded hover:bg-muted',
+                            pen.width === width && 'bg-accent text-accent-foreground',
+                          )}
+                        >
+                          <span
+                            className="block w-4 rounded-full bg-current"
+                            style={{ height: Math.max(2, width * 0.75) }}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                   {pictureCount >= 2 ? (
                     <>
                       <span className="mx-0.5 h-5 w-px bg-border" aria-hidden />

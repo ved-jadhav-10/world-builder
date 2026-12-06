@@ -683,7 +683,7 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Also:** boards are in the JSON export (a player's export holds only shared boards, filtered), and the sample world has one, "The compass affair".
 - **Verified:** shared tests (10), API tests (6: saving, stale saves, players, readers, other worlds, export), and Chrome (22 checks: each kind of item, upload, palette, an arrow and its label, reload, undo and redo, sharing, the list, a player's view, dark theme, phone width).
 - **Not verified:** two people editing one board at the same moment in two browsers (the API test covers the refusal), touch gestures on a real tablet, and boards near the size limits.
-- **Deferred:** freehand drawing, boards in the Markdown export, version history for boards, comments on a board, dragging an entry from the Codex list onto a board, and Pinterest or Unsplash import.
+- **Deferred:** freehand drawing (done in M69), boards in the Markdown export, version history for boards, comments on a board, dragging an entry from the Codex list onto a board, and Pinterest or Unsplash import.
 
 ## Milestone 53 (Import from Notion, Word and Google Docs): done
 
@@ -820,6 +820,18 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** shared tests for every gate and API tests (switch, password, held-back entries and their links before and after the chapter, GM-only entries and changes, deleted links, as-of names, notes absent, empty world); the full API suite passed on the branch.
 - **Not verified in a browser** yet.
 - **Deferred:** focusing on one entry, family trees on the wiki, and hiding the nav link when there is nothing to show.
+
+## Milestone 69 (Freehand drawing on boards): done
+
+- **Draw tool:** a pen button in the board toolbar (or P; Esc or P stops) turns the board into a drawing sheet. A mouse, pen or finger draws in the chosen colour ("ink", which follows the theme, or five paints) and width (thin, medium, thick); nothing pans, selects or moves meanwhile. On a phone a second finger cancels the stroke, and two fingers pan and pinch-zoom; the mouse wheel zooms. To pan with the mouse or one finger, leave Draw mode (React Flow ignores touch when drag-panning is off).
+- **Strokes are items:** when the pen lifts, the stroke becomes a board item. Its points are simplified (Ramer–Douglas–Peucker, thinned first so a huge scribble stays fast, then loosened until it fits 2,000 points), rounded to a tenth, stored relative to the item and drawn as a smooth SVG path in a box that fits the stroke plus half the pen width. It can be selected, moved, duplicated, deleted, layered, kept from players, and recoloured or re-sized in pen width from its toolbar. It cannot be resized and arrows cannot join it. Only the line itself takes clicks, so a loop drawn around a card never blocks the card.
+- **Limits:** 2,000 points a stroke, 200 strokes and 40,000 drawn points a board (inside the 400-item cap), a stroke no longer than about 6,000 board units, widths 2, 4 or 8. The server refuses anything else with a plain message, and the editor checks the same caps first.
+- **Saving and undo:** strokes ride the board's existing debounced, version-checked save, so a burst of strokes is one request. The board's undo and redo cover strokes; strokes within about a third of a second share one step.
+- **Players:** a GM-only stroke is removed like any other GM-only item: from the board, its item count, the "view as player" preview and the player export. Strokes are in the JSON export; boards are still not in the Markdown export.
+- **How:** no migration; `drawing` is a kind in `boardDocSchema`. Pure rules (`simplifyStroke`, `simplifyToLimit`, `buildDrawing`, `drawingPath`) are in `packages/shared/src/drawing.ts`; the sheet is `apps/web/src/components/board/draw-layer.tsx`.
+- **Verified:** shared tests (17 for drawing) and API tests (accepted, refused with reasons, the caps, hidden from players everywhere, a player cannot save).
+- **Not verified in a browser** yet: touch and pen input, the two-finger gesture, phone width, and clicks reaching the line.
+- **Deferred:** resizing strokes, an eraser, moving several strokes as one drawing, shapes and straight lines, and drawing from the keyboard.
 
 ## Roadmap: what's left
 

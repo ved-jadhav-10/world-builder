@@ -43,6 +43,7 @@ export const OTHER_SHORTCUTS: readonly { keys: string[]; label: string }[] = [
   { keys: ['/'], label: 'Search the world' },
   { keys: ['?'], label: 'Show these shortcuts' },
   { keys: ['Ctrl', 'S'], label: 'Save the entry or scene you are editing' },
+  { keys: ['P'], label: 'Draw on a board (Esc to stop)' },
 ];
 
 /** Where "g" then `key` goes, or null if that key goes nowhere (or is not allowed here). */

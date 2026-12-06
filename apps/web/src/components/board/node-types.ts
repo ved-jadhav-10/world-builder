@@ -1,5 +1,13 @@
 import type { NodeTypes } from '@xyflow/react';
-import { EmbedNode, EntryNode, FrameNode, ImageNode, NoteNode, SwatchNode } from './nodes';
+import {
+  DrawingNode,
+  EmbedNode,
+  EntryNode,
+  FrameNode,
+  ImageNode,
+  NoteNode,
+  SwatchNode,
+} from './nodes';
 
 export const boardNodeTypes: NodeTypes = {
   entry: EntryNode,
@@ -8,4 +16,5 @@ export const boardNodeTypes: NodeTypes = {
   frame: FrameNode,
   swatch: SwatchNode,
   embed: EmbedNode,
+  drawing: DrawingNode,
 };

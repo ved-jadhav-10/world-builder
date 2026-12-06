@@ -14,9 +14,12 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import {
+  DRAWING_COLORS,
+  DRAWING_WIDTHS,
   NOTE_COLORS,
   TEXT_SIZES,
   canSee,
+  drawingPath,
   type BoardItem,
   type NoteColor,
   type TextSize,
@@ -26,6 +29,7 @@ import { EntityIcon } from '@/components/entity-icon';
 import { mediaEmbedFor } from '@/lib/media-embed';
 import { cn } from '@/lib/utils';
 import { useBoardContext, type BoardNode } from './context';
+import { WIDTH_LABELS, strokeColor } from './stroke';
 
 type ItemOf<T extends BoardItem['type']> = Extract<BoardItem, { type: T }>;
 
@@ -79,6 +83,8 @@ function Shell({
   minHeight = 40,
   keepAspectRatio = false,
   hiddenFromPlayers = false,
+  resizable = true,
+  connectable = true,
   tools,
   children,
 }: {
@@ -89,6 +95,10 @@ function Shell({
   minWidth?: number;
   minHeight?: number;
   keepAspectRatio?: boolean;
+  /** Drawn strokes keep their size: scaling one would need its points rewritten. */
+  resizable?: boolean;
+  /** Whether an arrow can start from or end at this item. */
+  connectable?: boolean;
   /** The entry or picture itself is one players may not see. */
   hiddenFromPlayers?: boolean;
   tools?: ReactNode;
@@ -101,7 +111,7 @@ function Shell({
       {editable ? (
         <>
           <NodeResizer
-            isVisible={selected}
+            isVisible={selected && resizable}
             minWidth={minWidth}
             minHeight={minHeight}
             keepAspectRatio={keepAspectRatio}
@@ -142,9 +152,17 @@ function Shell({
           </span>
         ) : null}
       </div>
-      {SIDES.map(([side, position]) => (
-        <Handle key={side} id={side} type="source" position={position} isConnectable={editable} />
-      ))}
+      {connectable
+        ? SIDES.map(([side, position]) => (
+            <Handle
+              key={side}
+              id={side}
+              type="source"
+              position={position}
+              isConnectable={editable}
+            />
+          ))
+        : null}
     </>
   );
 }
@@ -489,6 +507,82 @@ function SwatchNode({ id, data, selected }: NodeProps<BoardNode>) {
   );
 }
 
+function DrawingNode({ id, data, selected }: NodeProps<BoardNode>) {
+  const item = data.item as ItemOf<'drawing'>;
+  const { update } = useBoardContext();
+  const d = drawingPath(item.points);
+  return (
+    <Shell
+      id={id}
+      item={item}
+      selected={selected}
+      resizable={false}
+      connectable={false}
+      tools={
+        <>
+          {DRAWING_COLORS.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              title={label}
+              aria-label={`${label} pen`}
+              aria-pressed={item.color === value}
+              onClick={() => update(id, { color: value })}
+              className={cn(
+                'mx-0.5 size-5 rounded-full border',
+                item.color === value && 'ring-2 ring-primary ring-offset-1 ring-offset-card',
+              )}
+              style={{ background: strokeColor(value) }}
+            />
+          ))}
+          <Divider />
+          {DRAWING_WIDTHS.map((width) => (
+            <ToolButton
+              key={width}
+              label={`${WIDTH_LABELS[width]} line`}
+              active={item.width === width}
+              onClick={() => update(id, { width })}
+            >
+              <span
+                className="block w-4 rounded-full bg-current"
+                style={{ height: Math.max(2, width * 0.75) }}
+              />
+            </ToolButton>
+          ))}
+        </>
+      }
+    >
+      <svg
+        viewBox={`0 0 ${item.w} ${item.h}`}
+        width={item.w}
+        height={item.h}
+        className="pointer-events-none block overflow-visible"
+        role="img"
+        aria-label="Freehand drawing"
+      >
+        <path
+          d={d}
+          fill="none"
+          stroke={strokeColor(item.color)}
+          strokeWidth={item.width}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* A wider invisible line, so a thin stroke is easy to pick up with a finger. */}
+        <path
+          d={d}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={Math.max(item.width, 16)}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          style={{ pointerEvents: 'stroke' }}
+        />
+      </svg>
+    </Shell>
+  );
+}
+
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '');
@@ -557,4 +651,4 @@ function EmbedNode({ id, data, selected }: NodeProps<BoardNode>) {
   );
 }
 
-export { EmbedNode, EntryNode, FrameNode, ImageNode, NoteNode, SwatchNode };
+export { DrawingNode, EmbedNode, EntryNode, FrameNode, ImageNode, NoteNode, SwatchNode };

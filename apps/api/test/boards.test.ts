@@ -230,4 +230,133 @@ describe('boards', () => {
     const forReaders = (await api.get(`${w}/export?audience=reader`)).json<WorldExport>();
     expect(forReaders.boards).toEqual([]);
   });
+
+  describe('freehand drawings', () => {
+    const stroke = (id: string, extra: Record<string, unknown> = {}) =>
+      ({
+        ...box,
+        id,
+        type: 'drawing',
+        w: 80,
+        h: 50,
+        points: [
+          [3, 3],
+          [40, 25],
+          [77, 47],
+        ],
+        color: '#b3392f',
+        width: 4,
+        ...extra,
+      }) as unknown as NonNullable<BoardDocInput['items']>[number];
+
+    it('saves strokes and gives them back as they were', async () => {
+      const { make, save } = await setup();
+      const board = await save(await make('Sketch'), {
+        items: [stroke('a'), stroke('b', { color: 'ink', width: 8, gmOnly: true })],
+      });
+      expect(board.doc.items).toHaveLength(2);
+      expect(board.doc.items[0]).toMatchObject({
+        type: 'drawing',
+        color: '#b3392f',
+        width: 4,
+        points: [
+          [3, 3],
+          [40, 25],
+          [77, 47],
+        ],
+      });
+      expect(board.doc.items[1]).toMatchObject({ color: 'ink', width: 8, gmOnly: true });
+    });
+
+    it('refuses bad strokes with a clear reason', async () => {
+      const { api, w, make } = await setup();
+      const board = await make('Bad strokes');
+      const attempt = async (item: unknown) =>
+        api.patch(`${w}/boards/${board.id}`, { doc: { items: [item] }, baseVersion: 0 });
+      const refused = async (item: unknown, reason: string) => {
+        const res = await attempt(item);
+        expect(res.statusCode, res.body).toBe(400);
+        expect(res.body).toContain(reason);
+      };
+
+      await refused(stroke('a', { width: 5 }), 'pen width');
+      await refused(stroke('a', { color: 'red' }), 'hex colour');
+      await refused(stroke('a', { color: '#abc' }), 'hex colour');
+      await refused(stroke('a', { points: [] }), 'at least one point');
+      await refused(stroke('a', { points: [[1, 'two']] }), 'expected number');
+      await refused(stroke('a', { points: [[1, 2, 3]] }), 'points');
+      await refused(stroke('a', { points: [[900, 2]] }), 'outside its box');
+      await refused(
+        stroke('a', { points: Array.from({ length: 2_001 }, () => [5, 5]) }),
+        'up to 2000 points',
+      );
+      // JSON turns NaN and Infinity into null, which is not a number either.
+      await refused(stroke('a', { points: [[Infinity, 2]] }), 'points');
+      expect((await attempt(stroke('a'))).statusCode).toBe(200);
+    });
+
+    it('caps strokes and points on one board', async () => {
+      const { api, w, make } = await setup();
+      const board = await make('Too much');
+      const send = (items: unknown[]) =>
+        api.patch(`${w}/boards/${board.id}`, { doc: { items }, baseVersion: 0 });
+
+      const tooMany = Array.from({ length: 201 }, (_, i) => stroke(`s${i}`, { points: [[5, 5]] }));
+      const many = await send(tooMany);
+      expect(many.statusCode).toBe(400);
+      expect(many.body).toContain('up to 200 drawn strokes');
+
+      const heavy = Array.from({ length: 21 }, (_, i) =>
+        stroke(`h${i}`, { points: Array.from({ length: 2_000 }, () => [5, 5]) }),
+      );
+      const detailed = await send(heavy);
+      expect(detailed.statusCode).toBe(400);
+      expect(detailed.body).toContain('too detailed');
+
+      expect((await send(tooMany.slice(1))).statusCode).toBe(200);
+    });
+
+    it('never shows players a stroke the GM has kept back', async () => {
+      const { api, w, world, cookie, make, save } = await setup();
+      const player = await joinWorld(app, world.id, 'player');
+      const board = await save(await make('Map of the heist'), {
+        items: [
+          stroke('route'),
+          stroke('trap', { gmOnly: true, color: '#112233' }),
+          { ...box, id: 'note', type: 'note', text: 'Meet at dusk' },
+        ],
+      });
+
+      // Not shared yet: nothing at all.
+      expect((await player.api.get(`${w}/boards/${board.id}`)).statusCode).toBe(404);
+      await api.patch(`${w}/boards/${board.id}`, { shared: true });
+
+      const list = (await player.api.get(`${w}/boards`)).json<BoardSummary[]>();
+      expect(list[0]!.itemCount).toBe(2);
+      const seen = (await player.api.get(`${w}/boards/${board.id}`)).json<Board>();
+      expect(seen.doc.items.map((item) => item.id)).toEqual(['route', 'note']);
+      expect(JSON.stringify(seen)).not.toContain('#112233');
+
+      const preview = apiClient(app, cookie, { 'x-view-as': 'player' });
+      const previewed = (await preview.get(`${w}/boards/${board.id}`)).json<Board>();
+      expect(previewed.doc.items.map((item) => item.id)).toEqual(['route', 'note']);
+
+      const gm = (await api.get(`${w}/boards/${board.id}`)).json<Board>();
+      expect(gm.doc.items.map((item) => item.id)).toEqual(['route', 'trap', 'note']);
+
+      // A player's export leaves it out too; the GM's keeps everything.
+      const forPlayers = (await api.get(`${w}/export?audience=player`)).json<WorldExport>();
+      expect(forPlayers.boards[0]!.doc.items.map((item) => item.id)).toEqual(['route', 'note']);
+      expect(JSON.stringify(forPlayers)).not.toContain('#112233');
+      const full = (await api.get(`${w}/export`)).json<WorldExport>();
+      expect(full.boards[0]!.doc.items.map((item) => item.id)).toEqual(['route', 'trap', 'note']);
+
+      // Players cannot add strokes to a board.
+      const added = await player.api.patch(`${w}/boards/${board.id}`, {
+        doc: { items: [stroke('mine')] },
+        baseVersion: gm.version,
+      });
+      expect(added.statusCode).toBe(403);
+    });
+  });
 });
