@@ -1,5 +1,5 @@
 import { ScrollText, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { isRevealed, type Handout, type HandoutListQuery } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
@@ -55,8 +55,8 @@ export function HandoutsPanel({ tie, className }: { tie: HandoutListQuery; class
     update.mutate({ id: handoutId, [field]: id }, { onError: fail });
   const untie = (handoutId: string) =>
     update.mutate({ id: handoutId, [field]: null }, { onError: fail });
-  const onCreate = (event: FormEvent) => {
-    event.preventDefault();
+  // Not a <form>: the entry page puts this panel inside its own form, and forms cannot nest.
+  const onCreate = () => {
     if (!title.trim()) return;
     create.mutate(
       { title: title.trim(), [field]: id },
@@ -134,18 +134,28 @@ export function HandoutsPanel({ tie, className }: { tie: HandoutListQuery; class
               ))}
             </NativeSelect>
           ) : null}
-          <form onSubmit={onCreate} className="flex gap-2">
+          <div className="flex gap-2">
             <Input
               aria-label="Title of a new handout"
               value={title}
               maxLength={120}
               placeholder="Or make a new one…"
               onChange={(event) => setTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                onCreate();
+              }}
             />
-            <Button type="submit" variant="outline" disabled={!title.trim() || create.isPending}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onCreate}
+              disabled={!title.trim() || create.isPending}
+            >
               Add
             </Button>
-          </form>
+          </div>
         </div>
       ) : null}
 

@@ -63,8 +63,11 @@ export function ActivityPage() {
     if (newest) markActivitySeen(world.id, newest);
   }, [newest, world.id]);
 
+  // A handout shown has no actor on record, so the GM's own Show must not count as new to them.
   const isNew = (item: ActivityItem) =>
-    isNewerThan(item.at, seenBefore) && (!me || item.actor?.id !== me);
+    isNewerThan(item.at, seenBefore) &&
+    (!me || item.actor?.id !== me) &&
+    !(audience === 'gm' && item.kind === 'handout_shown');
   const newCount = items.filter(isNew).length;
 
   const linkFor = (item: ActivityItem): string | null => {

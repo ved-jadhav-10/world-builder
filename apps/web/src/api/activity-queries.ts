@@ -45,6 +45,12 @@ export function useActivityDot(worldId: string, audience: string): boolean {
     // A first visit counts what is already there as seen.
     if (loaded && seen === null) markActivitySeen(worldId, first ?? new Date().toISOString());
   }, [loaded, seen, first, worldId]);
-  const newest = data ? newestActivityBy(data.items, me) : null;
+  // A handout shown carries no actor, so the GM's own Show would light their dot: skip those.
+  const newest = data
+    ? newestActivityBy(
+        data.items.filter((item) => !(audience === 'gm' && item.kind === 'handout_shown')),
+        me,
+      )
+    : null;
   return newest !== null && isNewerThan(newest.at, seen);
 }

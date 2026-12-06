@@ -37,7 +37,7 @@ export function HandoutsWidget() {
                 {[
                   handout.entity?.name,
                   handout.scene ? `Scene: ${handout.scene.title}` : null,
-                  handout.pin ? `${handout.pin.label || 'Pin'} on ${handout.pin.mapName}` : null,
+                  handout.pin ? `${handout.pin.label || 'A pin'} on ${handout.pin.mapName}` : null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}

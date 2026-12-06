@@ -1,5 +1,5 @@
 import { HandCoins } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { POSSESSIONS_FIELD_KEY, type ShopItem, type WareSaleResult } from '@atlas/shared';
@@ -114,10 +114,9 @@ export function SellWareDialog({
   const tooMany = left !== null && qty > left;
   const ready = buyer !== null && buyerCanOwn && !tooMany && qty >= 1;
 
-  function onSubmit(event: FormEvent) {
-    // This sits inside the entry's form; its Enter key must not save the entry.
-    event.preventDefault();
-    event.stopPropagation();
+  // Not a <form>: this dialog sits inside the entry's form in the React tree, and a form inside a
+  // form is invalid HTML (React warns). Enter in the number box sells instead of saving the entry.
+  function onSubmit() {
     if (!buyer || !ready) return;
     mutation.mutate(
       { index, fieldKey, name: item.name, buyerId: buyer.id, qty },
@@ -159,7 +158,7 @@ export function SellWareDialog({
         title={`Sell ${item.name}`}
         description="The stock goes down here and the item goes into the buyer's Possessions, in one step."
       >
-        <form onSubmit={onSubmit} className="space-y-4">
+        <div className="space-y-4">
           <div className="space-y-1.5">
             <Label>Buyer</Label>
             <div>
@@ -192,6 +191,12 @@ export function SellWareDialog({
               className="w-28"
               value={qty}
               onChange={(event) => setQty(Math.trunc(event.target.valueAsNumber) || 1)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                event.stopPropagation();
+                onSubmit();
+              }}
             />
             <p className={`text-xs ${tooMany ? 'text-destructive' : 'text-muted-foreground'}`}>
               {left === null
@@ -201,11 +206,11 @@ export function SellWareDialog({
             </p>
           </div>
           <DialogFooter className="mt-0">
-            <Button type="submit" disabled={!ready || mutation.isPending}>
+            <Button type="button" onClick={onSubmit} disabled={!ready || mutation.isPending}>
               Sell
             </Button>
           </DialogFooter>
-        </form>
+        </div>
       </DialogContent>
     </Dialog>
   );

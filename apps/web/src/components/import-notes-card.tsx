@@ -75,9 +75,9 @@ export function ImportNotesCard() {
         return;
       }
       const sources = [
-        read.from.notion ? `${read.from.notion} from Notion` : '',
-        read.from.word ? `${read.from.word} from Word documents` : '',
-        read.from.kanka ? `${read.from.kanka} from Kanka` : '',
+        read.from.notion ? `${read.from.notion} ${noteWord(read.from.notion)} from Notion` : '',
+        read.from.word ? `${read.from.word} ${noteWord(read.from.word)} from Word documents` : '',
+        read.from.kanka ? `${read.from.kanka} ${noteWord(read.from.kanka)} from Kanka` : '',
         read.from.markdown ? `${read.from.markdown} from Markdown notes` : '',
       ]
         .filter(Boolean)
@@ -233,8 +233,8 @@ export function ImportNotesCard() {
                   .map(([name, count]) => `${count} ${name}`)
                   .join(', ')})`
               : ''}{' '}
-            and made {report.linked} {report.linked === 1 ? 'link' : 'links'}
-            {report.sources ? ` (${report.sources})` : ''}.
+            and made {report.linked} {report.linked === 1 ? 'link' : 'links'}.
+            {report.sources ? ` Read ${report.sources}.` : ''}
             {report.ignored.length ? ` Not read: ${report.ignored.slice(0, 4).join('; ')}.` : ''}
             {report.skipped.length
               ? ` Left alone, because the name is already taken: ${report.skipped.slice(0, 8).join(', ')}${report.skipped.length > 8 ? ` and ${report.skipped.length - 8} more` : ''}.`
@@ -251,4 +251,9 @@ export function ImportNotesCard() {
       ) : null}
     </section>
   );
+}
+
+/** "note" or "notes", for the import report. */
+function noteWord(count: number): string {
+  return count === 1 ? 'note' : 'notes';
 }
