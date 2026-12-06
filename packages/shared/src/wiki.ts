@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { dayToDate, formatDate, formatYear } from './calendar';
 import { journeyProgress } from './journey';
-import { buildSceneIndex, type SceneIndex, type StoryPoint } from './progressions';
+import {
+  buildSceneIndex,
+  isActiveAt,
+  type LinkState,
+  type SceneIndex,
+  type StoryPoint,
+} from './progressions';
 import type { FeatureKind, FeatureSize, LineStyle, MapPoint } from './schemas/atlas';
 import type { CalendarDef } from './schemas/calendar';
 import type { ManuscriptNode } from './types';
@@ -495,6 +501,143 @@ export function wikiMapLayers(
   return layers
     .filter((layer) => used.has(layer.id))
     .map(({ id, name, visibleByDefault }) => ({ id, name, visibleByDefault }));
+}
+
+/* The connections page: the relationship graph between the entries a reader may see. */
+
+export interface WikiGraphNode {
+  id: string;
+  typeKey: string;
+  name: string;
+  /** How many of the links shown touch this entry. */
+  degree: number;
+}
+
+export interface WikiGraphEdge {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  typeId: string;
+  /** Read from the source: "parent of". The target sees `inverseLabel`: "child of". */
+  label: string;
+  inverseLabel: string;
+  /** True when the link holds only for a time (drawn dashed). The dates themselves are not sent. */
+  timed: boolean;
+}
+
+export interface WikiGraph {
+  world: { name: string; slug: string };
+  progress: WikiProgress;
+  /** How the entry types used by the nodes are drawn, by key. */
+  types: Omit<WikiType, 'count'>[];
+  nodes: WikiGraphNode[];
+  edges: WikiGraphEdge[];
+  /** True when more is connected than fits, so only the best-connected entries are shown. */
+  truncated: boolean;
+}
+
+/** An entry the reader may see, as it stands at their point. `links` is what changes did to links. */
+export interface WikiGraphEntry {
+  id: string;
+  name: string;
+  typeKey: string;
+  links: ReadonlyMap<string, LinkState>;
+}
+
+/** A link between two entries, as stored. Its notes are deliberately not part of this. */
+export interface WikiGraphCandidate {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  typeId: string;
+  validFromDay: number | null;
+  validToDay: number | null;
+}
+
+export interface WikiGraphLinkType {
+  label: string;
+  inverseLabel: string;
+}
+
+/** The most entries the connections page draws; past it, the best-connected are kept. */
+export const WIKI_GRAPH_LIMIT = 150;
+
+/**
+ * The nodes and links a reader may be shown. The caller has already limited `entries` to what the
+ * reader may see (public and reached, named as they stood at their point). The rules are the
+ * ones the links on an entry's page follow:
+ *  - A link is kept only if both its ends are in `entries`; one to a hidden or held-back entry
+ *    is dropped whole, so nothing shows that the other entry exists.
+ *  - A link ended by a change at the reader's point is dropped; a change of type is applied.
+ *    Where both ends were changed, the source's word wins.
+ *  - A link with a period follows `isActiveAt`: with no day to go by (the end of the story, or
+ *    scenes read so far with no date) everything shows, otherwise only links that hold that day.
+ *  - A link whose type is unknown is dropped.
+ * Only entries with at least one link are nodes. Past `limit` the best-connected are kept (ties by
+ * name, then id) and `truncated` is set. Notes and dates are never part of an answer.
+ */
+export function wikiGraph(
+  candidates: readonly WikiGraphCandidate[],
+  entries: ReadonlyMap<string, WikiGraphEntry>,
+  linkTypes: ReadonlyMap<string, WikiGraphLinkType>,
+  point: ReaderPoint | null,
+  limit = WIKI_GRAPH_LIMIT,
+): { nodes: WikiGraphNode[]; edges: WikiGraphEdge[]; truncated: boolean } {
+  const story = point ? toStoryPoint(point) : null;
+  let edges: WikiGraphEdge[] = [];
+  for (const link of candidates) {
+    if (link.sourceId === link.targetId) continue;
+    const source = entries.get(link.sourceId);
+    const target = entries.get(link.targetId);
+    if (!source || !target) continue;
+    const change = { ...target.links.get(link.id), ...source.links.get(link.id) };
+    if (change.ended) continue;
+    if (!isActiveAt(link.validFromDay, link.validToDay, story)) continue;
+    const typeId = change.typeId ?? link.typeId;
+    const linkType = linkTypes.get(typeId);
+    if (!linkType) continue;
+    edges.push({
+      id: link.id,
+      sourceId: link.sourceId,
+      targetId: link.targetId,
+      typeId,
+      label: linkType.label,
+      inverseLabel: linkType.inverseLabel,
+      timed: link.validFromDay !== null || link.validToDay !== null,
+    });
+  }
+
+  const degrees = (list: readonly WikiGraphEdge[]) => {
+    const degree = new Map<string, number>();
+    for (const edge of list) {
+      degree.set(edge.sourceId, (degree.get(edge.sourceId) ?? 0) + 1);
+      degree.set(edge.targetId, (degree.get(edge.targetId) ?? 0) + 1);
+    }
+    return degree;
+  };
+  let degree = degrees(edges);
+  let truncated = false;
+  if (degree.size > limit) {
+    truncated = true;
+    const name = (id: string) => entries.get(id)!.name;
+    const kept = new Set(
+      [...degree.entries()]
+        .sort(
+          (a, b) => b[1] - a[1] || name(a[0]).localeCompare(name(b[0])) || (a[0] < b[0] ? -1 : 1),
+        )
+        .slice(0, limit)
+        .map(([id]) => id),
+    );
+    edges = edges.filter((edge) => kept.has(edge.sourceId) && kept.has(edge.targetId));
+    degree = degrees(edges);
+  }
+  const nodes: WikiGraphNode[] = [...degree.entries()]
+    .map(([id, count]) => {
+      const entry = entries.get(id)!;
+      return { id, typeKey: entry.typeKey, name: entry.name, degree: count };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  return { nodes, edges, truncated };
 }
 
 /** Sent with a 401 when the wiki is behind a password the visitor has not given yet. */

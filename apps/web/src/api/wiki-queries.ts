@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   WikiEntry,
+  WikiGraph,
   WikiHome,
   WikiMaps,
   WikiMapView,
@@ -64,6 +65,15 @@ export function useWikiTimeline(slug: string, chapter: WikiProgress) {
   return useQuery({
     queryKey: ['wiki', slug, 'timeline', chapter],
     queryFn: () => wikiGet<WikiTimeline>(`${slug}/timeline?chapter=${encodeURIComponent(chapter)}`),
+    retry,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useWikiGraph(slug: string, chapter: WikiProgress) {
+  return useQuery({
+    queryKey: ['wiki', slug, 'graph', chapter],
+    queryFn: () => wikiGet<WikiGraph>(`${slug}/graph?chapter=${encodeURIComponent(chapter)}`),
     retry,
     placeholderData: (previous) => previous,
   });

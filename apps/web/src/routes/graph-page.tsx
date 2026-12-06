@@ -1,11 +1,5 @@
 import { Focus, GitFork, Maximize2, Network, Tag as TagIcon, ZoomIn, ZoomOut } from 'lucide-react';
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { layoutGraph, type GraphEdge, type GraphNode } from '@atlas/shared';
 import { useGraph } from '@/api/graph-queries';
@@ -15,94 +9,15 @@ import { EntityPicker } from '@/components/entity-picker';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
+import { usePanZoom } from '@/lib/use-pan-zoom';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
 const VB_W = 1000;
 const VB_H = 700;
-const MIN_ZOOM = 0.3;
-const MAX_ZOOM = 6;
 const FALLBACK_COLOR = '#64748b';
 
-interface View {
-  x: number;
-  y: number;
-  k: number;
-}
-const HOME: View = { x: 0, y: 0, k: 1 };
-
 const radiusOf = (node: GraphNode) => 7 + Math.min(11, Math.sqrt(node.degree) * 2.2);
-
-/** Pan by dragging, zoom with the wheel (or the buttons). Returns what the SVG needs. */
-function usePanZoom(svg: SVGSVGElement | null) {
-  const [view, setView] = useState<View>(HOME);
-  const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
-
-  const zoomAt = (factor: number, clientX?: number, clientY?: number) => {
-    setView((v) => {
-      const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.k * factor));
-      let px = VB_W / 2;
-      let py = VB_H / 2;
-      const ctm = svg?.getScreenCTM();
-      if (svg && ctm && clientX !== undefined && clientY !== undefined) {
-        const point = svg.createSVGPoint();
-        point.x = clientX;
-        point.y = clientY;
-        const local = point.matrixTransform(ctm.inverse());
-        px = local.x;
-        py = local.y;
-      }
-      // Keep the point under the cursor where it is.
-      return { k, x: px - (px - v.x) * (k / v.k), y: py - (py - v.y) * (k / v.k) };
-    });
-  };
-
-  // Wheel zoom needs a non-passive listener, or the page scrolls as well.
-  useEffect(() => {
-    if (!svg) return;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      zoomAt(event.deltaY < 0 ? 1.15 : 1 / 1.15, event.clientX, event.clientY);
-    };
-    svg.addEventListener('wheel', onWheel, { passive: false });
-    return () => svg.removeEventListener('wheel', onWheel);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- zoomAt only uses the svg and setState
-  }, [svg]);
-
-  const handlers = {
-    onPointerDown: (event: ReactPointerEvent<SVGSVGElement>) => {
-      // The pointer is captured only once it moves: capturing now would send the click that
-      // follows to the background instead of to the entry that was pressed.
-      drag.current = { x: event.clientX, y: event.clientY, view, moved: false };
-    },
-    onPointerMove: (event: ReactPointerEvent<SVGSVGElement>) => {
-      const d = drag.current;
-      const ctm = svg?.getScreenCTM();
-      if (!d || !ctm) return;
-      const dx = (event.clientX - d.x) / ctm.a;
-      const dy = (event.clientY - d.y) / ctm.d;
-      if (!d.moved && Math.abs(dx) + Math.abs(dy) > 3) {
-        d.moved = true;
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }
-      if (!d.moved) return;
-      setView({ ...d.view, x: d.view.x + dx, y: d.view.y + dy });
-    },
-    onPointerUp: () => {
-      // A short delay, so the click that follows a drag can tell it was a drag.
-      setTimeout(() => (drag.current = null), 0);
-    },
-  };
-  return {
-    view,
-    setView,
-    handlers,
-    wasDrag: () => drag.current?.moved ?? false,
-    zoomIn: () => zoomAt(1.3),
-    zoomOut: () => zoomAt(1 / 1.3),
-    reset: () => setView(HOME),
-  };
-}
 
 export function GraphPage() {
   const { world, base, typeById, audience } = useWorld();
@@ -118,7 +33,7 @@ export function GraphPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [svgEl, setSvgEl] = useState<SVGSVGElement | null>(null);
-  const pan = usePanZoom(svgEl);
+  const pan = usePanZoom(svgEl, VB_W, VB_H);
 
   const setFocus = (id: string | null) => {
     const next = new URLSearchParams(params);

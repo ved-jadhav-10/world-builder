@@ -810,6 +810,17 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Not verified in a browser** yet.
 - **Deferred:** places without a pin of their own reaching one through "located in", real routes along paths and the route finder's roads, and the "Age" field on characters.
 
+## Milestone 68 (The relationship graph on the reader wiki): done
+
+- **What readers get:** "The connections" on the wiki index (`/wiki/:slug/connections`) opens a read-only web of the links between the entries they can read about, drawn like the app's graph. Clicking or pressing Enter on a name opens that entry's article at the reader's chapter; hovering highlights neighbours. Chips hide a kind of link, "Label every link" shows every label, and there is an entry-type legend and a plain list of all connections for small screens and screen readers. A dashed line is a link that holds only for a time. On a phone the picture takes the screen's shape, labels keep a readable size, and pinch or the zoom buttons zoom.
+- **What the reader may see:** the same rules as the links on an entry's own wiki page (`wikiGraph` in `packages/shared/src/wiki.ts`). Nodes are entries the reader may see now (Public, reached), named as they stood at their chapter; entries with no link are left out, and past 150 the best-connected are kept. A link has no visibility of its own, so it shows exactly when both ends do; a public progression that ends or retypes it at the reader's point applies, and a link with a period shows only if it holds on the latest in-world day read (all show when there is no such day).
+- **Never sent:** link notes (not even read from the database), the period's dates (only a "timed" flag), GM-only changes, scene and chapter ids, and anything about entries the reader cannot see. A test checks the body for them.
+- **What can still give things away:** the wiki gates on entries, so a link between two visible entries shows even if the link is itself a late reveal (two characters public from chapter 1 who are secretly siblings until chapter 20). An entry's own page already behaves this way. To avoid it, end or retype the link with a public progression at the right chapter, give it a period and date the scenes, or hold back one of the two entries until then. A type's label ("sibling of") is visible too.
+- **API:** `GET /api/wiki/:slug/graph?chapter=` with the wiki's lock, switch, crawler headers, no-store cache and `wikiRead` limit (`modules/wiki/graph.ts`). The app graph's pan and zoom moved to `lib/use-pan-zoom.ts` and gained two-finger pinch, which the in-app graph now has too.
+- **Verified:** shared tests for every gate and API tests (switch, password, held-back entries and their links before and after the chapter, GM-only entries and changes, deleted links, as-of names, notes absent, empty world); the full API suite passed on the branch.
+- **Not verified in a browser** yet.
+- **Deferred:** focusing on one entry, family trees on the wiki, and hiding the nav link when there is nothing to show.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

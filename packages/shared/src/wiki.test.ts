@@ -10,12 +10,16 @@ import {
   READER_START,
   readerPoint,
   wikiChapters,
+  wikiGraph,
   wikiMapItems,
   wikiMapLayers,
   wikiProgressSchema,
   wikiTimelineYears,
   type ReaderPoint,
   type WikiDatedEntry,
+  type WikiGraphCandidate,
+  type WikiGraphEntry,
+  type WikiGraphLinkType,
   type WikiMapCandidate,
   type WikiMapItem,
 } from './wiki';
@@ -325,5 +329,147 @@ describe('wikiMapLayers', () => {
     ];
     const items = [{ layerId: 'roads' }] as WikiMapItem[];
     expect(wikiMapLayers(layers, items).map((l) => l.id)).toEqual(['roads']);
+  });
+});
+
+describe('wikiGraph', () => {
+  const entry = (id: string, links: WikiGraphEntry['links'] = new Map()): WikiGraphEntry => ({
+    id,
+    name: id.toUpperCase(),
+    typeKey: 'character',
+    links,
+  });
+  const entries = new Map(['a', 'b', 'c'].map((id) => [id, entry(id)]));
+  const types = new Map<string, WikiGraphLinkType>([
+    ['ally', { label: 'ally of', inverseLabel: 'ally of' }],
+    ['foe', { label: 'rival of', inverseLabel: 'rival of' }],
+  ]);
+  const link = (
+    id: string,
+    sourceId: string,
+    targetId: string,
+    extra: Partial<WikiGraphCandidate> = {},
+  ): WikiGraphCandidate => ({
+    id,
+    sourceId,
+    targetId,
+    typeId: 'ally',
+    validFromDay: null,
+    validToDay: null,
+    ...extra,
+  });
+  const at = (day: number | null): ReaderPoint => ({ chapterIndex: 1, sceneIndex: 1, day });
+  const ids = (edges: { id: string }[]) => edges.map((e) => e.id);
+
+  it('keeps only links whose two ends the reader can see', () => {
+    const { nodes, edges } = wikiGraph(
+      [link('ab', 'a', 'b'), link('ax', 'a', 'hidden'), link('xb', 'hidden', 'b')],
+      entries,
+      types,
+      null,
+    );
+    expect(ids(edges)).toEqual(['ab']);
+    expect(nodes.map((n) => n.id)).toEqual(['a', 'b']);
+  });
+
+  it('makes nodes only of entries that have a link, with their degree and as-of name', () => {
+    const named = new Map(entries).set('a', { ...entry('a'), name: 'Vey the Younger' });
+    const { nodes } = wikiGraph([link('ab', 'a', 'b'), link('bc', 'b', 'c')], named, types, null);
+    expect(nodes.map((n) => [n.id, n.name, n.degree])).toEqual([
+      ['b', 'B', 2],
+      ['c', 'C', 1],
+      ['a', 'Vey the Younger', 1],
+    ]);
+    expect(wikiGraph([], entries, types, null).nodes).toEqual([]);
+  });
+
+  it('drops loops and links of an unknown type, and reads labels from the type', () => {
+    const { edges } = wikiGraph(
+      [link('loop', 'a', 'a'), link('odd', 'a', 'b', { typeId: 'gone' }), link('ok', 'a', 'b')],
+      entries,
+      types,
+      null,
+    );
+    expect(edges).toEqual([
+      {
+        id: 'ok',
+        sourceId: 'a',
+        targetId: 'b',
+        typeId: 'ally',
+        label: 'ally of',
+        inverseLabel: 'ally of',
+        timed: false,
+      },
+    ]);
+  });
+
+  it('applies changes: an ended link goes, a retyped link is renamed, the source wins', () => {
+    const withChanges = new Map(entries)
+      .set('a', entry('a', new Map([['end', { ended: true }]])))
+      .set('b', entry('b', new Map([['swap', { typeId: 'foe' }]])))
+      .set('c', entry('c', new Map([['swap', { typeId: 'ally' }]])));
+    const { edges } = wikiGraph(
+      [link('end', 'a', 'b'), link('swap', 'b', 'c'), link('plain', 'a', 'c')],
+      withChanges,
+      types,
+      at(null),
+    );
+    expect(edges.map((e) => [e.id, e.label])).toEqual([
+      ['swap', 'rival of'],
+      ['plain', 'ally of'],
+    ]);
+    // A later change can bring an ended link back.
+    const back = new Map(entries).set('a', entry('a', new Map([['end', { ended: false }]])));
+    expect(ids(wikiGraph([link('end', 'a', 'b')], back, types, null).edges)).toEqual(['end']);
+  });
+
+  it('follows the timeline rule for links with a period', () => {
+    const timed = [
+      link('before', 'a', 'b', { validFromDay: 50 }),
+      link('during', 'a', 'b', { validFromDay: 5, validToDay: 15 }),
+      link('after', 'a', 'b', { validToDay: 8 }),
+    ];
+    // The end of the story, or scenes with no date yet: no day to go by, so all show.
+    expect(ids(wikiGraph(timed, entries, types, null).edges)).toEqual([
+      'before',
+      'during',
+      'after',
+    ]);
+    expect(ids(wikiGraph(timed, entries, types, at(null)).edges)).toEqual([
+      'before',
+      'during',
+      'after',
+    ]);
+    expect(ids(wikiGraph(timed, entries, types, at(12)).edges)).toEqual(['during']);
+    expect(wikiGraph(timed, entries, types, at(12)).edges[0]!.timed).toBe(true);
+  });
+
+  it('keeps the best-connected entries past the limit', () => {
+    const many = new Map(['hub', 'p', 'q', 'r', 's'].map((id) => [id, entry(id)]));
+    const { nodes, edges, truncated } = wikiGraph(
+      [link('1', 'hub', 'p'), link('2', 'hub', 'q'), link('3', 'hub', 'r'), link('4', 'r', 's')],
+      many,
+      types,
+      null,
+      3,
+    );
+    expect(truncated).toBe(true);
+    // Hub has 3 links and r has 2; p, q and s tie on 1, and p comes first by name.
+    expect(nodes.map((n) => n.id).sort()).toEqual(['hub', 'p', 'r']);
+    expect(ids(edges)).toEqual(['1', '3']);
+    expect(wikiGraph([link('1', 'hub', 'p')], many, types, null, 3).truncated).toBe(false);
+  });
+
+  it('never carries notes or dates', () => {
+    const { edges } = wikiGraph(
+      [{ ...link('ab', 'a', 'b', { validFromDay: 3 }), notes: 'secret' } as WikiGraphCandidate],
+      entries,
+      types,
+      null,
+    );
+    const text = JSON.stringify(edges);
+    expect(text).not.toContain('secret');
+    expect(text).not.toContain('validFromDay');
+    expect(edges[0]!.timed).toBe(true);
   });
 });

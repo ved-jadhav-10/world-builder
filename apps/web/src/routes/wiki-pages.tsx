@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarRange, Lock, Map as MapIcon, Search } from 'lucide-react';
+import { ArrowLeft, CalendarRange, Lock, Map as MapIcon, Network, Search } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Link,
@@ -12,6 +12,7 @@ import { READER_END, READER_START, type WikiProgress } from '@atlas/shared';
 import { ApiError, errorMessage } from '@/api/client';
 import {
   useWikiEntry,
+  useWikiGraph,
   useWikiHome,
   useWikiMap,
   useWikiMaps,
@@ -27,6 +28,7 @@ import { RichTextView } from '@/components/rich-text-view';
 import { Button } from '@/components/ui/button';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
 import { PageSpinner } from '@/components/ui/misc';
+import { WikiGraphView } from '@/components/wiki-graph-view';
 import { WikiMapViewer } from '@/components/wiki-map-view';
 import { hasRichText } from '@/lib/rich-text';
 
@@ -243,6 +245,12 @@ export function WikiHomePage() {
           className="inline-flex items-center gap-2 text-sm font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
         >
           <MapIcon className="size-4" /> The maps
+        </Link>
+        <Link
+          to={href('/connections')}
+          className="inline-flex items-center gap-2 text-sm font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+        >
+          <Network className="size-4" /> The connections
         </Link>
       </p>
 
@@ -547,6 +555,65 @@ function useAsOf() {
     : chapter
       ? `As of ${chapter.label}`
       : 'As at the start of the story';
+}
+
+export function WikiConnectionsPage() {
+  const { slug, href, progress } = useWiki();
+  const graph = useWikiGraph(slug, progress);
+  const navigate = useNavigate();
+  const asOf = useAsOf();
+
+  const back = (
+    <Link
+      to={href()}
+      className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <ArrowLeft className="size-4" /> All entries
+    </Link>
+  );
+  if (graph.isError) {
+    return (
+      <div>
+        {back}
+        <h1 className="mt-6 font-serif text-4xl font-medium">
+          The connections could not be opened
+        </h1>
+        <p className="mt-2 text-muted-foreground">Try again in a moment.</p>
+      </div>
+    );
+  }
+  if (!graph.data) return <PageSpinner />;
+  const entryHref = (id: string) => href(`/e/${id}`);
+
+  return (
+    <section aria-labelledby="wiki-connections">
+      {back}
+      <header className="mt-6">
+        <p className="text-sm text-muted-foreground">{asOf}</p>
+        <h1 id="wiki-connections" className="mt-1 font-serif text-5xl font-medium leading-none">
+          The connections
+        </h1>
+        <p className="mt-3 max-w-xl text-muted-foreground">
+          Who and what is linked to whom, among the entries you can read about so far.
+        </p>
+      </header>
+      <div className="mt-6">
+        {graph.data.nodes.length === 0 ? (
+          <p className="max-w-xl text-muted-foreground">
+            {progress === READER_END
+              ? 'No connections have been published here yet.'
+              : 'No connections to show for this point in the story yet. They appear here as you read on; tell the wiki how far you have read, above.'}
+          </p>
+        ) : (
+          <WikiGraphView
+            data={graph.data}
+            href={entryHref}
+            onOpen={(id) => navigate(entryHref(id))}
+          />
+        )}
+      </div>
+    </section>
+  );
 }
 
 export function WikiMapsPage() {

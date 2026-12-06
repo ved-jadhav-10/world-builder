@@ -9,6 +9,7 @@ import type {
   MapFeature,
   Progression,
   WikiEntry,
+  WikiGraph,
   WikiHome,
   WikiMaps,
   WikiMapView,
@@ -881,5 +882,204 @@ describe('wares linked to entries on the wiki', () => {
       expect(early.body).not.toContain(hidden);
     }
     expect((await visit(`${slug}/entries/${shop.id}?chapter=end`)).body).not.toContain(secret.id);
+  });
+});
+
+describe('the connections graph on the wiki', () => {
+  const graphAt = async (slug: string, chapter: string, cookie = '') => {
+    const res = await visit(`${slug}/graph?chapter=${chapter}`, cookie);
+    expect(res.statusCode, res.body).toBe(200);
+    return { res, data: res.json<WikiGraph>() };
+  };
+  const names = (data: WikiGraph) => data.nodes.map((node) => node.name).sort();
+
+  /** `build()` links Mira and the Drowned King to Vesh; this adds one of each kind of trap. */
+  async function withLinks() {
+    const world = await build();
+    const { gm, mira, king, smuggler, vesh, scenes } = world;
+    const types = (await gm.api.get(`${gm.w}/relationship-types`)).json<
+      { id: string; key: string; label: string }[]
+    >();
+    const typeId = (key: string) => types.find((type) => type.key === key)!.id;
+    const link = async (sourceId: string, targetId: string, notes = '', key = 'ally_of') => {
+      const res = await gm.api.post(`${gm.w}/relationships`, {
+        sourceId,
+        targetId,
+        typeId: typeId(key),
+        notes,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json<{ id: string }>();
+    };
+    return {
+      ...world,
+      types,
+      typeId,
+      link,
+      scene: (i: number) => scenes[i]!,
+      smuggler,
+      mira,
+      king,
+      vesh,
+    };
+  }
+
+  it('shows linked public entries as the reader knows them, and holds back what is not yet reached', async () => {
+    const { slug, chapters } = await withLinks();
+    const first = (await graphAt(slug, chapters[0]!.id)).data;
+    expect(names(first)).toEqual(['Mira Vey', 'Vesh']);
+    expect(first.edges).toHaveLength(1);
+    expect(first.edges[0]).toMatchObject({ label: expect.any(String), timed: false });
+
+    // Chapter 2: Mira has taken the Guild's name. The King is still held back.
+    const second = (await graphAt(slug, chapters[1]!.id)).data;
+    expect(names(second)).toEqual(['Pilot-Captain Vey', 'Vesh']);
+
+    // Chapter 3 and the end: the King, and his link to Vesh, appear.
+    for (const chapter of [chapters[2]!.id, 'end']) {
+      const later = (await graphAt(slug, chapter)).data;
+      expect(names(later)).toEqual(['Pilot-Captain Vey', 'The Drowned King', 'Vesh']);
+      expect(later.edges).toHaveLength(2);
+      expect(later.types.map((type) => type.key).sort()).toEqual(['character', 'location']);
+    }
+    // Nothing read yet: Mira and Vesh are still public from the start.
+    expect(names((await graphAt(slug, 'start')).data)).toEqual(['Mira Vey', 'Vesh']);
+  });
+
+  it('leaves out links to GM-only entries, deleted links and entries with no links', async () => {
+    const { gm, slug, mira, king, vesh, smuggler, link } = await withLinks();
+    await link(smuggler.id, mira.id, 'Owes her a debt.');
+    await link(vesh.id, smuggler.id);
+    const gone = await link(mira.id, king.id);
+    const del = await gm.api.delete(`${gm.w}/relationships/${gone.id}`);
+    expect(del.statusCode, del.body).toBe(204);
+    // A public entry nobody links to is not a node.
+    await gm.api.post(`${gm.w}/entities`, {
+      typeId: gm.typeId('character'),
+      name: 'Lonely Bosun',
+      visibility: 'public',
+    });
+
+    const { res, data } = await graphAt(slug, 'end');
+    expect(names(data)).toEqual(['Pilot-Captain Vey', 'The Drowned King', 'Vesh']);
+    expect(data.edges).toHaveLength(2);
+    expect(res.body).not.toContain('Old Tam');
+    expect(res.body).not.toContain(smuggler.id);
+    expect(res.body).not.toContain('Lonely Bosun');
+  });
+
+  it('never sends link notes, dates or anything from the manuscript', async () => {
+    const { gm, slug, mira, vesh, link, scene, chapters } = await withLinks();
+    const made = await link(mira.id, vesh.id, 'Smuggles salt for the Guild.', 'enemy_of');
+    await gm.api.patch(`${gm.w}/relationships/${made.id}`, { validFromDay: 12, validToDay: 99 });
+    const change = await gm.api.post(`${gm.w}/entities/${mira.id}/progressions`, {
+      title: 'Notes changed',
+      sceneId: scene(0).id,
+      visibility: 'public',
+      changes: { relationships: [{ relationshipId: made.id, notes: 'Now she knows the truth.' }] },
+    });
+    expect(change.statusCode, change.body).toBe(201);
+
+    for (const chapter of ['start', chapters[0]!.id, 'end']) {
+      const { res } = await graphAt(slug, chapter);
+      for (const secret of [
+        'Smuggles salt',
+        'Now she knows',
+        'notes',
+        'validFromDay',
+        'validToDay',
+        'sceneId',
+        scene(0).id,
+      ]) {
+        expect(res.body).not.toContain(secret);
+      }
+    }
+    const { data } = await graphAt(slug, 'end');
+    expect(data.edges.find((edge) => edge.id === made.id)).toMatchObject({ timed: true });
+  });
+
+  it('follows changes to links: an ended link goes from that chapter on, a new kind is renamed', async () => {
+    const { gm, slug, mira, vesh, link, scene, chapters, typeId, types } = await withLinks();
+    const made = await link(mira.id, vesh.id, '', 'ally_of');
+    const progress = async (changes: object, sceneIndex: number) => {
+      const res = await gm.api.post(`${gm.w}/entities/${mira.id}/progressions`, {
+        title: 'The link changes',
+        sceneId: scene(sceneIndex).id,
+        visibility: 'public',
+        changes,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+    };
+    await progress({ relationships: [{ relationshipId: made.id, typeId: typeId('enemy_of') }] }, 1);
+    await progress({ relationships: [{ relationshipId: made.id, ended: true }] }, 2);
+
+    const labelOf = (data: WikiGraph) => data.edges.find((edge) => edge.id === made.id)?.label;
+    const ally = types.find((type) => type.key === 'ally_of')!.label;
+    const rival = types.find((type) => type.key === 'enemy_of')!.label;
+    expect(labelOf((await graphAt(slug, chapters[0]!.id)).data)).toBe(ally);
+    expect(labelOf((await graphAt(slug, chapters[1]!.id)).data)).toBe(rival);
+    expect(labelOf((await graphAt(slug, chapters[2]!.id)).data)).toBeUndefined();
+    // A GM-only change to a link is not the reader's business.
+    const secret = await link(mira.id, vesh.id, '', 'member_of');
+    const hide = await gm.api.post(`${gm.w}/entities/${mira.id}/progressions`, {
+      title: 'Hidden end',
+      sceneId: scene(0).id,
+      visibility: 'gm',
+      changes: { relationships: [{ relationshipId: secret.id, ended: true }] },
+    });
+    expect(hide.statusCode, hide.body).toBe(201);
+    expect(
+      (await graphAt(slug, chapters[0]!.id)).data.edges.some((edge) => edge.id === secret.id),
+    ).toBe(true);
+  });
+
+  it('shows a link with a period only while it holds on the latest day read', async () => {
+    const { gm, slug, mira, vesh, link, scenes, chapters } = await withLinks();
+    for (const [index, day] of [1000, 2000, 3000].entries()) {
+      await gm.api.patch(`${gm.w}/manuscript/nodes/${scenes[index]!.id}`, { inWorldDay: day });
+    }
+    const made = await link(mira.id, vesh.id, '', 'ally_of');
+    await gm.api.patch(`${gm.w}/relationships/${made.id}`, {
+      validFromDay: 1500,
+      validToDay: 2500,
+    });
+    const has = async (chapter: string) =>
+      (await graphAt(slug, chapter)).data.edges.some((edge) => edge.id === made.id);
+    expect(await has(chapters[0]!.id)).toBe(false);
+    expect(await has(chapters[1]!.id)).toBe(true);
+    expect(await has(chapters[2]!.id)).toBe(false);
+    // With the whole story read there is no day to go by, as on an entry's own page.
+    expect(await has('end')).toBe(true);
+  });
+
+  it('sits behind the same switch, password, headers and chapter check as the other pages', async () => {
+    const { gm, slug } = await withLinks();
+    const open = await visit(`${slug}/graph`);
+    expect(open.headers['cache-control']).toBe('private, no-store');
+    expect(open.headers['x-robots-tag']).toBe('noai, noimageai');
+    expect((await visit(`${slug}/graph?chapter=nonsense`)).statusCode).toBe(400);
+
+    await gm.api.patch(`${gm.w}/wiki-settings`, { password: 'saltroad' });
+    const locked = await visit(`${slug}/graph`);
+    expect(locked.statusCode).toBe(401);
+    expect(locked.json()).toEqual({ locked: true, world: { name: gm.world.name } });
+    const unlock = await app.inject({
+      method: 'POST',
+      url: `/api/wiki/${slug}/unlock`,
+      payload: { password: 'saltroad' },
+    });
+    const cookie = unlock.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+    expect((await visit(`${slug}/graph`, cookie)).statusCode).toBe(200);
+
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: false });
+    expect((await visit(`${slug}/graph`, cookie)).statusCode).toBe(404);
+  });
+
+  it('is closed by default, and says nothing for a world with no links', async () => {
+    const closed = await signUpWithWorld(app, `Closed ${Math.random().toString(36).slice(2, 8)}`);
+    expect((await visit(`${closed.world.slug}/graph`)).statusCode).toBe(404);
+    await closed.api.patch(`${closed.w}/wiki-settings`, { enabled: true });
+    const { data } = await graphAt(closed.world.slug, 'end');
+    expect(data).toMatchObject({ nodes: [], edges: [], types: [], truncated: false });
   });
 });

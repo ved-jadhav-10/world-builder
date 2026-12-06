@@ -29,6 +29,7 @@ import {
   wikiTimeline,
   wikiWorld,
 } from './service';
+import { wikiConnections } from './graph';
 import { wikiMapView, wikiMaps } from './maps';
 
 type WorldRow = typeof worlds.$inferSelect;
@@ -132,6 +133,16 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
       const world = await openWiki(request, reply, request.params.slug);
       if (!world) return reply;
       return wikiTimeline(db, world, request.query.chapter);
+    },
+  );
+
+  app.get(
+    '/:slug/graph',
+    { config: limits.wikiRead, schema: { params: slugParams, querystring: progressQuery } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      return wikiConnections(db, world, request.query.chapter);
     },
   );
 
