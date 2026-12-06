@@ -253,6 +253,13 @@
       "when": 1796576132058,
       "tag": "0035_world_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796662532058,
+      "tag": "0036_email_invites",
+      "breakpoints": true
     }
   ]
 }

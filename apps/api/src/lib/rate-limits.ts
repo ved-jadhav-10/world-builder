@@ -14,6 +14,8 @@ export const limits = {
   inviteUse: limit(30, '5 minutes'),
   /** Making invite links, which can also send emails to people outside the app. */
   inviteCreate: limit(20, '1 hour'),
+  /** Emailing one invitation: each is a real email to someone outside the app. */
+  inviteEmail: limit(20, '1 hour'),
   worldCreate: limit(20, '1 hour'),
   /** Uploading a map or a picture; each one is decoded and re-encoded on the server. */
   upload: limit(30, '10 minutes'),
@@ -21,6 +23,8 @@ export const limits = {
   search: limit(120, '1 minute'),
   /** Rolling dice or a table writes to the log, so a script cannot fill it. */
   roll: limit(240, '1 minute'),
+  /** A test post or an entry posted to Discord goes out to another service. */
+  webhookSend: limit(30, '1 minute'),
   /** A graph or family tree reads many links at once. */
   graph: limit(60, '1 minute'),
   /** An export reads the whole world. */
@@ -29,8 +33,6 @@ export const limits = {
   wikiRead: limit(300, '1 minute'),
   /** A wiki map's tiles: panning and zooming asks for dozens at once. */
   wikiTile: limit(1500, '1 minute'),
-  /** A test post or an entry posted to Discord goes out to another service. */
-  webhookSend: limit(30, '1 minute'),
   /** Trying a wiki's password: slows down guessing. */
   wikiUnlock: limit(10, '10 minutes'),
 };

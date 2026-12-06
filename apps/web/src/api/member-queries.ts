@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  AccountDeletionPreview,
   CreatedInvite,
+  EmailInviteCreateInput,
+  Invitation,
   Invite,
   InviteCreateInput,
   InvitePreview,
@@ -74,6 +77,33 @@ export function useTransferOwnership(worldId: string) {
   });
 }
 
+export function useMakeOwner(worldId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) =>
+      api<void>('POST', `/worlds/${worldId}/members/${encodeURIComponent(userId)}/make-owner`),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: memberKeys.members(worldId) });
+      void qc.invalidateQueries({ queryKey: memberKeys.events(worldId) });
+    },
+  });
+}
+
+/** An owner becomes a co-GM. They can no longer read the people lists, so those are forgotten. */
+export function useStepDown(worldId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>('POST', `/worlds/${worldId}/step-down`),
+    onSettled: () => {
+      qc.removeQueries({ queryKey: memberKeys.members(worldId) });
+      qc.removeQueries({ queryKey: memberKeys.events(worldId) });
+      qc.removeQueries({ queryKey: memberKeys.invites(worldId) });
+      void qc.invalidateQueries({ queryKey: keys.worlds });
+      void qc.invalidateQueries({ queryKey: ['world'] });
+    },
+  });
+}
+
 export const useInvites = (worldId: string) =>
   useQuery({
     queryKey: memberKeys.invites(worldId),
@@ -85,6 +115,16 @@ export function useCreateInvite(worldId: string) {
   return useMutation({
     mutationFn: (input: InviteCreateInput) =>
       api<CreatedInvite>('POST', `/worlds/${worldId}/invites`, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: memberKeys.invites(worldId) }),
+  });
+}
+
+/** Invites one email address; the answer is the same whether or not they have an account. */
+export function useCreateEmailInvite(worldId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: EmailInviteCreateInput) =>
+      api<Invite>('POST', `/worlds/${worldId}/invites/email`, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: memberKeys.invites(worldId) }),
   });
 }
@@ -111,6 +151,38 @@ export function useLeaveWorld(worldId: string) {
     },
   });
 }
+
+// ---- Invitations sent to my email address ----------------------------------------------------------
+
+export const invitationKeys = {
+  mine: ['invitations'] as const,
+  deletion: ['account-deletion-preview'] as const,
+};
+
+export const useInvitations = () =>
+  useQuery({
+    queryKey: invitationKeys.mine,
+    queryFn: () => api<Invitation[]>('GET', '/invitations'),
+  });
+
+export function useAnswerInvitation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, answer }: { id: string; answer: 'accept' | 'decline' }) =>
+      api<JoinResult | void>('POST', `/invitations/${id}/${answer}`),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: invitationKeys.mine });
+      void qc.invalidateQueries({ queryKey: keys.worlds });
+    },
+  });
+}
+
+/** Which of my worlds would be deleted with my account, and which would pass to another owner. */
+export const useAccountDeletionPreview = () =>
+  useQuery({
+    queryKey: invitationKeys.deletion,
+    queryFn: () => api<AccountDeletionPreview>('GET', '/account/deletion-preview'),
+  });
 
 // ---- Using a link ------------------------------------------------------------------------------
 

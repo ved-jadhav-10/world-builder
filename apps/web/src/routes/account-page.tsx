@@ -3,7 +3,7 @@ import { ChevronLeft } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { useWorlds } from '@/api/queries';
+import { useAccountDeletionPreview } from '@/api/member-queries';
 import { Brand } from '@/components/brand';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
@@ -125,7 +125,13 @@ function PasswordSection() {
   );
 }
 
-function DeleteAccountDialog({ ownedWorlds }: { ownedWorlds: string[] }) {
+function DeleteAccountDialog({
+  ownedWorlds,
+  keptWorlds,
+}: {
+  ownedWorlds: string[];
+  keptWorlds: string[];
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -175,9 +181,22 @@ function DeleteAccountDialog({ ownedWorlds }: { ownedWorlds: string[] }) {
             </div>
           ) : (
             <p className="text-sm">
-              You do not own any worlds. You will just be signed out of them.
+              No world will be deleted. You will just be signed out of them.
             </p>
           )}
+          {keptWorlds.length ? (
+            <div className="rounded-md border p-3 text-sm">
+              <p className="font-medium">
+                These worlds have another owner, so they stay. The longest-standing other owner
+                takes them over:
+              </p>
+              <ul className="mt-1 list-disc pl-5">
+                {keptWorlds.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="delete-password">Type your password to confirm</Label>
             <Input
@@ -205,21 +224,24 @@ function DeleteAccountDialog({ ownedWorlds }: { ownedWorlds: string[] }) {
 }
 
 function DangerSection() {
-  const { data: worlds } = useWorlds();
-  const owned = (worlds ?? []).filter((world) => world.role === 'owner').map((world) => world.name);
+  const { data: preview } = useAccountDeletionPreview();
   return (
     <section className="space-y-3">
       <h2 className="font-serif text-lg font-semibold">Delete account</h2>
       <div className="max-w-xl space-y-3 rounded-xl border border-destructive/40 bg-card p-5 text-sm">
         <p>
-          Deleting your account removes you, and every world you own, with its entries, maps,
-          pictures and manuscript. People you invited lose access to those worlds. Worlds you only
-          joined are left as they are.
+          Deleting your account removes you, and every world only you own, with its entries, maps,
+          pictures and manuscript. People you invited lose access to those worlds. A world with
+          another owner stays, and that owner takes it over. Worlds you only joined are left as they
+          are.
         </p>
         <p className="text-muted-foreground">
           Download a copy first: open a world, go to World settings and choose an export.
         </p>
-        <DeleteAccountDialog ownedWorlds={owned} />
+        <DeleteAccountDialog
+          ownedWorlds={preview?.deleted ?? []}
+          keptWorlds={preview?.kept ?? []}
+        />
       </div>
     </section>
   );

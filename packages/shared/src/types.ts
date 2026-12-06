@@ -425,7 +425,7 @@ export interface Member {
   joinedAt: string;
 }
 
-export type InviteStatus = 'active' | 'expired' | 'used_up';
+export type InviteStatus = 'active' | 'expired' | 'used_up' | 'declined';
 
 /** An invite link as the owner sees it. The secret is only ever shown when the link is made. */
 export interface Invite {
@@ -439,6 +439,8 @@ export interface Invite {
   expiresAt: string | null;
   status: InviteStatus;
   createdAt: string;
+  /** Set for an invitation sent to an email address (one use, no link to hand out). */
+  email: string | null;
 }
 
 export interface CreatedInvite extends Invite {
@@ -453,6 +455,24 @@ export interface InvitePreview {
   worldName: string;
   role: InviteRole;
   invitedBy: string;
+}
+
+/** What deleting the account would do to the worlds it holds. */
+export interface AccountDeletionPreview {
+  /** Worlds with no other owner: deleted for good, for everyone in them. */
+  deleted: string[];
+  /** Worlds with another owner: kept, and that owner takes the world over. */
+  kept: string[];
+}
+
+/** An invitation to a world, sent to the signed-in person's confirmed email address. */
+export interface Invitation {
+  id: string;
+  worldName: string;
+  invitedBy: string;
+  role: InviteRole;
+  expiresAt: string | null;
+  createdAt: string;
 }
 
 export interface JoinResult {

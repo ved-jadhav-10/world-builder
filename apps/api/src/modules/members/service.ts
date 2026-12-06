@@ -1,11 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, lt, notExists, or, sql } from 'drizzle-orm';
 import {
+  EMAIL_INVITE_EXPIRY_DAYS,
   INVITE_STATUS_MESSAGES,
   ROLE_LABELS,
   inviteStatus,
+  mayAnswerInvitation,
+  mayGiveUpOwnership,
   type CreatedInvite,
+  type Invitation,
   type Invite,
+  type emailInviteCreateSchema,
   type inviteCreateSchema,
   type InvitePreview,
   type InviteRole,
@@ -38,6 +43,7 @@ function toInvite(row: InviteRow, now = new Date()): Invite {
     expiresAt: row.expiresAt?.toISOString() ?? null,
     status: inviteStatus(row, now),
     createdAt: row.createdAt.toISOString(),
+    email: row.email,
   };
 }
 
@@ -126,6 +132,40 @@ export async function listMemberEvents(db: DbOrTx, worldId: string): Promise<Mem
   }));
 }
 
+/**
+ * Takes a row lock on the world for the rest of the transaction. Everything that can change who
+ * the owners are goes through it, so two owners stepping down at once cannot leave none.
+ */
+async function lockWorld(tx: DbOrTx, worldId: string): Promise<void> {
+  await tx.execute(
+    sql`select ${worlds.id} from ${worlds} where ${worlds.id} = ${worldId} for update`,
+  );
+}
+
+/** The world's owners, longest-standing first. */
+async function ownersOf(db: DbOrTx, worldId: string) {
+  return db
+    .select({ userId: worldMembers.userId })
+    .from(worldMembers)
+    .where(and(eq(worldMembers.worldId, worldId), eq(worldMembers.role, 'owner')))
+    .orderBy(asc(worldMembers.createdAt), asc(worldMembers.userId));
+}
+
+/**
+ * `worlds.owner_id` is the account that holds the world (deleting that account deletes the
+ * world unless another owner takes over). It is kept on someone who is still an owner.
+ */
+async function keepAccountOwner(tx: DbOrTx, worldId: string): Promise<void> {
+  const [world] = await tx
+    .select({ ownerId: worlds.ownerId })
+    .from(worlds)
+    .where(eq(worlds.id, worldId));
+  const owners = await ownersOf(tx, worldId);
+  const first = owners[0];
+  if (!world || !first || owners.some((o) => o.userId === world.ownerId)) return;
+  await tx.update(worlds).set({ ownerId: first.userId }).where(eq(worlds.id, worldId));
+}
+
 export async function updateMemberRole(
   db: DbOrTx,
   worldId: string,
@@ -134,7 +174,9 @@ export async function updateMemberRole(
   actorId: string,
 ): Promise<void> {
   const member = await findMember(db, worldId, userId);
-  if (member.role === 'owner') throw badRequest("The owner's role can't be changed");
+  if (member.role === 'owner') {
+    throw badRequest("An owner's role can't be changed by someone else. They can step down.");
+  }
   await db
     .update(worldMembers)
     .set({ role })
@@ -150,9 +192,58 @@ export async function updateMemberRole(
   }
 }
 
+/** Makes a member an owner too. Owners share everything; nobody loses their place. */
+export async function makeOwner(
+  db: DbOrTx,
+  worldId: string,
+  userId: string,
+  actorId: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockWorld(tx, worldId);
+    const member = await findMember(tx, worldId, userId);
+    if (member.role === 'owner') return;
+    await tx
+      .update(worldMembers)
+      .set({ role: 'owner' })
+      .where(and(eq(worldMembers.worldId, worldId), eq(worldMembers.userId, userId)));
+    await recordEvent(tx, worldId, {
+      kind: 'made_owner',
+      userId,
+      role: 'owner',
+      detail: 'Became an owner',
+      actorId,
+    });
+  });
+}
+
+/** An owner becomes a co-GM, as long as another owner remains. */
+export async function stepDown(db: DbOrTx, worldId: string, userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockWorld(tx, worldId);
+    const member = await findMember(tx, worldId, userId);
+    if (member.role !== 'owner') throw badRequest('You are not an owner of this world');
+    if (!mayGiveUpOwnership((await ownersOf(tx, worldId)).length)) {
+      throw badRequest('You are the only owner. Make someone else an owner first.');
+    }
+    await tx
+      .update(worldMembers)
+      .set({ role: 'editor' })
+      .where(and(eq(worldMembers.worldId, worldId), eq(worldMembers.userId, userId)));
+    await keepAccountOwner(tx, worldId);
+    await recordEvent(tx, worldId, {
+      kind: 'stepped_down',
+      userId,
+      role: 'editor',
+      detail: `Owner to ${ROLE_LABELS.editor}`,
+    });
+  });
+}
+
 /**
- * Hands the world to another member. They become the owner and the old owner a co-GM, in one
- * transaction so the world is never without an owner.
+ * Hands the world to another member. They become an owner and the world's account owner, and
+ * the one handing over becomes a co-GM, in one transaction so the world is never without an
+ * owner. Any other owners stay as they are.
  */
 export async function transferOwnership(
   db: DbOrTx,
@@ -162,6 +253,7 @@ export async function transferOwnership(
 ): Promise<void> {
   if (toUserId === fromUserId) throw badRequest('You already own this world');
   await db.transaction(async (tx) => {
+    await lockWorld(tx, worldId);
     await findMember(tx, worldId, toUserId);
     await tx.update(worlds).set({ ownerId: toUserId }).where(eq(worlds.id, worldId));
     await tx
@@ -182,25 +274,64 @@ export async function transferOwnership(
   });
 }
 
-/** Removes someone from a world. The owner can remove others; anyone can remove themselves. */
+/**
+ * Just before an account is deleted: if the account holds this world and another owner exists,
+ * the world is kept and the longest-standing other owner becomes the account owner. Returns
+ * whether it was kept; a world with no other owner is left to be deleted with the account.
+ */
+export async function passWorldOn(
+  db: DbOrTx,
+  worldId: string,
+  goingUserId: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await lockWorld(tx, worldId);
+    const heir = (await ownersOf(tx, worldId)).find((o) => o.userId !== goingUserId);
+    if (!heir) return false;
+    await tx.update(worlds).set({ ownerId: heir.userId }).where(eq(worlds.id, worldId));
+    await recordEvent(tx, worldId, {
+      kind: 'ownership_transferred',
+      userId: heir.userId,
+      role: 'owner',
+      detail: `Became the account owner when ${await nameOf(tx, goingUserId)} deleted their account`,
+    });
+    return true;
+  });
+}
+
+/**
+ * Removes someone from a world. An owner can remove others who are not owners; anyone can remove
+ * themselves, except the last owner. An owner who wants out leaves, or steps down first.
+ */
 export async function removeMember(
   db: DbOrTx,
   worldId: string,
   userId: string,
   actorId: string,
 ): Promise<void> {
-  const member = await findMember(db, worldId, userId);
-  if (member.role === 'owner') {
-    throw badRequest("The owner can't be removed. Delete the world instead.");
-  }
-  await db
-    .delete(worldMembers)
-    .where(and(eq(worldMembers.worldId, worldId), eq(worldMembers.userId, userId)));
-  await recordEvent(db, worldId, {
-    kind: actorId === userId ? 'left' : 'removed',
-    userId,
-    role: member.role,
-    actorId: actorId === userId ? null : actorId,
+  await db.transaction(async (tx) => {
+    await lockWorld(tx, worldId);
+    const member = await findMember(tx, worldId, userId);
+    if (member.role === 'owner') {
+      if (actorId !== userId) {
+        throw badRequest("An owner can't be removed by someone else. They can step down or leave.");
+      }
+      if (!mayGiveUpOwnership((await ownersOf(tx, worldId)).length)) {
+        throw badRequest(
+          "The only owner can't leave. Make someone else an owner, or delete the world.",
+        );
+      }
+    }
+    await tx
+      .delete(worldMembers)
+      .where(and(eq(worldMembers.worldId, worldId), eq(worldMembers.userId, userId)));
+    if (member.role === 'owner') await keepAccountOwner(tx, worldId);
+    await recordEvent(tx, worldId, {
+      kind: actorId === userId ? 'left' : 'removed',
+      userId,
+      role: member.role,
+      actorId: actorId === userId ? null : actorId,
+    });
   });
 }
 
@@ -250,6 +381,152 @@ export async function deleteInvite(db: DbOrTx, worldId: string, inviteId: string
   if (!deleted.length) throw notFound('Invite');
 }
 
+// ---- Invitations to an email address ---------------------------------------------------------------
+
+/**
+ * Invites one email address with a single-use link. This never looks the address up among
+ * accounts, so the answer, the stored row and the time taken are the same whether or not someone
+ * has signed up with it. Only the invitee's own list of invitations does that lookup, and only
+ * for their confirmed address.
+ */
+export async function createEmailInvite(
+  db: DbOrTx,
+  worldId: string,
+  userId: string,
+  input: z.output<typeof emailInviteCreateSchema>,
+): Promise<{ invite: Invite; token: string }> {
+  // People already in this world are not invited again. The owner can see this list anyway.
+  const [alreadyIn] = await db
+    .select({ userId: worldMembers.userId })
+    .from(worldMembers)
+    .innerJoin(user, eq(user.id, worldMembers.userId))
+    .where(and(eq(worldMembers.worldId, worldId), sql`lower(${user.email}) = ${input.email}`));
+  if (alreadyIn) throw badRequest('That person is already in this world');
+
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + EMAIL_INVITE_EXPIRY_DAYS * 86_400_000);
+  return db.transaction(async (tx) => {
+    // A new invitation replaces an earlier one that nobody has used, so the list stays short.
+    await tx
+      .delete(worldInvites)
+      .where(
+        and(
+          eq(worldInvites.worldId, worldId),
+          eq(worldInvites.email, input.email),
+          eq(worldInvites.uses, 0),
+        ),
+      );
+    const [row] = await tx
+      .insert(worldInvites)
+      .values({
+        worldId,
+        role: input.role,
+        label: '',
+        tokenHash: hashToken(token),
+        maxUses: 1,
+        expiresAt,
+        createdBy: userId,
+        email: input.email,
+      })
+      .returning();
+    if (!row) throw new Error('Invite insert returned no row');
+    return { invite: toInvite(row), token };
+  });
+}
+
+type EmailInviteRow = { invite: InviteRow; world: typeof worlds.$inferSelect };
+
+/**
+ * Finds an emailed invitation that the person may answer: sent to their confirmed address, for a
+ * world that still exists. Anything else is the same "not found", so nobody can probe ids.
+ */
+async function findInvitationFor(
+  db: DbOrTx,
+  invitationId: string,
+  userId: string,
+): Promise<EmailInviteRow> {
+  const [row] = await db
+    .select({ invite: worldInvites, world: worlds })
+    .from(worldInvites)
+    .innerJoin(worlds, eq(worlds.id, worldInvites.worldId))
+    .where(and(eq(worldInvites.id, invitationId), isNull(worlds.deletedAt)));
+  const [account] = await db
+    .select({ email: user.email, emailVerified: user.emailVerified })
+    .from(user)
+    .where(eq(user.id, userId));
+  if (!row || !account || !mayAnswerInvitation(row.invite.email, account))
+    throw notFound('Invitation');
+  return row;
+}
+
+/** The invitations waiting for this person: sent to their confirmed address and still open. */
+export async function listInvitations(db: DbOrTx, userId: string): Promise<Invitation[]> {
+  const [account] = await db
+    .select({ email: user.email, emailVerified: user.emailVerified })
+    .from(user)
+    .where(eq(user.id, userId));
+  if (!account?.emailVerified) return [];
+  const rows = await db
+    .select({ invite: worldInvites, worldName: worlds.name, inviter: user.name })
+    .from(worldInvites)
+    .innerJoin(worlds, eq(worlds.id, worldInvites.worldId))
+    .leftJoin(user, eq(user.id, worldInvites.createdBy))
+    .where(
+      and(
+        sql`lower(${worldInvites.email}) = ${account.email.trim().toLowerCase()}`,
+        isNull(worldInvites.declinedAt),
+        isNull(worlds.deletedAt),
+        lt(worldInvites.uses, sql`coalesce(${worldInvites.maxUses}, 2147483647)`),
+        or(isNull(worldInvites.expiresAt), gt(worldInvites.expiresAt, new Date())),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(worldMembers)
+            .where(
+              and(eq(worldMembers.worldId, worldInvites.worldId), eq(worldMembers.userId, userId)),
+            ),
+        ),
+      ),
+    )
+    .orderBy(desc(worldInvites.createdAt));
+  return rows.map((row) => ({
+    id: row.invite.id,
+    worldName: row.worldName,
+    invitedBy: row.inviter ?? 'The owner',
+    role: row.invite.role as InviteRole,
+    expiresAt: row.invite.expiresAt?.toISOString() ?? null,
+    createdAt: row.invite.createdAt.toISOString(),
+  }));
+}
+
+/** Turns an invitation down. The inviter sees it as declined, and its link stops working. */
+export async function declineInvitation(
+  db: DbOrTx,
+  invitationId: string,
+  userId: string,
+): Promise<void> {
+  const { invite } = await findInvitationFor(db, invitationId, userId);
+  if (invite.uses > 0) throw gone(INVITE_STATUS_MESSAGES.used_up);
+  await db
+    .update(worldInvites)
+    .set({ declinedAt: invite.declinedAt ?? new Date() })
+    .where(eq(worldInvites.id, invite.id));
+}
+
+/** Accepts an invitation from the list: the same join, trail entry and use-claiming as the link. */
+export async function acceptInvitation(
+  db: DbOrTx,
+  invitationId: string,
+  userId: string,
+): Promise<JoinResult> {
+  return db.transaction(async (tx) => {
+    const { invite, world } = await findInvitationFor(tx, invitationId, userId);
+    const status = inviteStatus(invite);
+    if (status !== 'active') throw gone(INVITE_STATUS_MESSAGES[status]);
+    return joinWithInvite(tx, invite, world, userId);
+  });
+}
+
 // ---- Using a link -----------------------------------------------------------------------------
 
 /** What the link is for, so someone can decide before signing in. Reveals nothing else. */
@@ -284,45 +561,55 @@ export async function acceptInvite(db: DbOrTx, token: string, userId: string): P
       .innerJoin(worlds, eq(worlds.id, worldInvites.worldId))
       .where(and(eq(worldInvites.tokenHash, hashToken(token)), isNull(worlds.deletedAt)));
     if (!row) throw invalidInvite();
-    const { invite, world } = row;
-
-    const inserted = await tx
-      .insert(worldMembers)
-      .values({ worldId: world.id, userId, role: invite.role })
-      .onConflictDoNothing()
-      .returning({ userId: worldMembers.userId });
-
-    if (!inserted.length) {
-      const [existing] = await tx
-        .select({ role: worldMembers.role })
-        .from(worldMembers)
-        .where(and(eq(worldMembers.worldId, world.id), eq(worldMembers.userId, userId)));
-      return { world: toWorld(world, existing?.role ?? invite.role), joined: false };
-    }
-
-    const now = new Date();
-    const claimed = await tx
-      .update(worldInvites)
-      .set({ uses: sql`${worldInvites.uses} + 1` })
-      .where(
-        and(
-          eq(worldInvites.id, invite.id),
-          or(isNull(worldInvites.maxUses), lt(worldInvites.uses, worldInvites.maxUses)),
-          or(isNull(worldInvites.expiresAt), gt(worldInvites.expiresAt, now)),
-        ),
-      )
-      .returning({ id: worldInvites.id });
-    if (!claimed.length) {
-      // Throwing rolls back the membership inserted above.
-      const status = inviteStatus(invite, now);
-      throw gone(INVITE_STATUS_MESSAGES[status === 'active' ? 'used_up' : status]);
-    }
-    await recordEvent(tx, world.id, {
-      kind: 'joined',
-      userId,
-      role: invite.role,
-      detail: invite.label,
-    });
-    return { world: toWorld(world, invite.role), joined: true };
+    if (row.invite.declinedAt) throw gone(INVITE_STATUS_MESSAGES.declined);
+    return joinWithInvite(tx, row.invite, row.world, userId);
   });
+}
+
+/** The join itself, shared by links and by invitations answered in the app. */
+async function joinWithInvite(
+  tx: DbOrTx,
+  invite: InviteRow,
+  world: typeof worlds.$inferSelect,
+  userId: string,
+): Promise<JoinResult> {
+  const inserted = await tx
+    .insert(worldMembers)
+    .values({ worldId: world.id, userId, role: invite.role })
+    .onConflictDoNothing()
+    .returning({ userId: worldMembers.userId });
+
+  if (!inserted.length) {
+    const [existing] = await tx
+      .select({ role: worldMembers.role })
+      .from(worldMembers)
+      .where(and(eq(worldMembers.worldId, world.id), eq(worldMembers.userId, userId)));
+    return { world: toWorld(world, existing?.role ?? invite.role), joined: false };
+  }
+
+  const now = new Date();
+  const claimed = await tx
+    .update(worldInvites)
+    .set({ uses: sql`${worldInvites.uses} + 1` })
+    .where(
+      and(
+        eq(worldInvites.id, invite.id),
+        isNull(worldInvites.declinedAt),
+        or(isNull(worldInvites.maxUses), lt(worldInvites.uses, worldInvites.maxUses)),
+        or(isNull(worldInvites.expiresAt), gt(worldInvites.expiresAt, now)),
+      ),
+    )
+    .returning({ id: worldInvites.id });
+  if (!claimed.length) {
+    // Throwing rolls back the membership inserted above.
+    const status = inviteStatus(invite, now);
+    throw gone(INVITE_STATUS_MESSAGES[status === 'active' ? 'used_up' : status]);
+  }
+  await recordEvent(tx, world.id, {
+    kind: 'joined',
+    userId,
+    role: invite.role,
+    detail: invite.label,
+  });
+  return { world: toWorld(world, invite.role), joined: true };
 }

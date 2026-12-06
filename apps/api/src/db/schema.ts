@@ -115,9 +115,14 @@ export const worldInvites = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
+    /** Set for an invitation to one email address (stored in lower case); null for a plain link. */
+    email: text('email'),
+    /** When the person an emailed invitation was for turned it down. */
+    declinedAt: timestamp('declined_at', { withTimezone: true }),
   },
   (t) => [
     index('world_invites_world_idx').on(t.worldId),
+    index('world_invites_email_idx').on(t.email),
     // Whatever the code does, a link can never make an owner or be used past its limit.
     check('world_invites_not_owner_chk', sql`${t.role} <> 'owner'`),
     check('world_invites_uses_chk', sql`${t.maxUses} IS NULL OR ${t.uses} <= ${t.maxUses}`),

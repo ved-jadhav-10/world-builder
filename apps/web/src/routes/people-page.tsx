@@ -1,4 +1,14 @@
-import { ChevronLeft, Copy, Crown, Link2, Plus, Trash2, UserMinus } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  ChevronLeft,
+  Copy,
+  Crown,
+  Link2,
+  Mail,
+  Plus,
+  Trash2,
+  UserMinus,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -15,12 +25,15 @@ import {
 import { errorMessage } from '@/api/client';
 import {
   inviteUrl,
+  useCreateEmailInvite,
   useCreateInvite,
   useDeleteInvite,
   useInvites,
+  useMakeOwner,
   useMemberEvents,
   useMembers,
   useRemoveMember,
+  useStepDown,
   useTransferOwnership,
   useUpdateMember,
 } from '@/api/member-queries';
@@ -47,11 +60,21 @@ const USE_OPTIONS = [
   { value: 'any', label: 'Anyone with the link' },
 ];
 
-function MemberRow({ member, isYou }: { member: Member; isYou: boolean }) {
+function MemberRow({
+  member,
+  isYou,
+  ownerCount,
+}: {
+  member: Member;
+  isYou: boolean;
+  ownerCount: number;
+}) {
   const { world } = useWorld();
   const update = useUpdateMember(world.id);
   const remove = useRemoveMember(world.id);
   const transfer = useTransferOwnership(world.id);
+  const makeOwner = useMakeOwner(world.id);
+  const stepDown = useStepDown(world.id);
   const isOwner = member.role === 'owner';
 
   return (
@@ -66,7 +89,29 @@ function MemberRow({ member, isYou }: { member: Member; isYou: boolean }) {
         <p className="truncate text-xs text-muted-foreground">{member.email}</p>
       </div>
       {isOwner ? (
-        <Badge>Owner</Badge>
+        <>
+          <Badge>Owner</Badge>
+          {isYou && ownerCount > 1 ? (
+            <ConfirmDialog
+              title="Step down as an owner?"
+              description={`You become a Co-GM of ${world.name}: you still see and edit everything, but you can no longer manage people or delete the world. Another owner can make you an owner again.`}
+              confirmLabel="Step down"
+              onConfirm={async () => {
+                try {
+                  await stepDown.mutateAsync();
+                  toast.success(`You are now a Co-GM of ${world.name}`);
+                } catch (error) {
+                  toast.error(errorMessage(error));
+                }
+              }}
+              trigger={
+                <Button variant="outline" size="sm">
+                  Step down
+                </Button>
+              }
+            />
+          ) : null}
+        </>
       ) : (
         <>
           <NativeSelect
@@ -95,22 +140,46 @@ function MemberRow({ member, isYou }: { member: Member; isYou: boolean }) {
             ) : null}
           </NativeSelect>
           <ConfirmDialog
-            title={`Make ${member.name} the owner?`}
-            description={`${member.name} will own ${world.name} and manage its people. You stay on as a Co-GM and can't take ownership back unless they hand it to you.`}
-            confirmLabel="Make owner"
+            title={`Make ${member.name} an owner?`}
+            description={`${member.name} will share ownership of ${world.name} with you: they can manage its people, hand it over and delete it. You stay an owner.`}
+            confirmLabel="Make an owner"
             destructive={false}
             onConfirm={async () => {
               try {
-                await transfer.mutateAsync(member.userId);
-                toast.success(`${member.name} now owns ${world.name}`);
+                await makeOwner.mutateAsync(member.userId);
+                toast.success(`${member.name} is now an owner of ${world.name}`);
               } catch (error) {
                 toast.error(errorMessage(error));
               }
             }}
             trigger={
-              <Button variant="ghost" size="icon-sm" title={`Make ${member.name} the owner`}>
+              <Button variant="ghost" size="icon-sm" title={`Make ${member.name} an owner`}>
                 <Crown />
-                <span className="sr-only">Make {member.name} the owner</span>
+                <span className="sr-only">Make {member.name} an owner</span>
+              </Button>
+            }
+          />
+          <ConfirmDialog
+            title={`Hand ${world.name} over to ${member.name}?`}
+            description={`${member.name} becomes an owner and the account that holds ${world.name} (deleting that account deletes the world, unless another owner remains). You become a Co-GM, and can't take it back unless an owner makes you one again.`}
+            confirmLabel="Hand over"
+            destructive={false}
+            onConfirm={async () => {
+              try {
+                await transfer.mutateAsync(member.userId);
+                toast.success(`${member.name} now holds ${world.name}`);
+              } catch (error) {
+                toast.error(errorMessage(error));
+              }
+            }}
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title={`Hand the world over to ${member.name}`}
+              >
+                <ArrowRightLeft />
+                <span className="sr-only">Hand the world over to {member.name}</span>
               </Button>
             }
           />
@@ -317,9 +386,92 @@ function NewInviteDialog() {
   );
 }
 
+function EmailInviteDialog() {
+  const { world } = useWorld();
+  const create = useCreateEmailInvite(world.id);
+  const [open, setOpen] = useState(false);
+  const [role, setRole] = useState<InviteRole>('player');
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const email = String(new FormData(event.currentTarget).get('email') ?? '').trim();
+    if (!EMAIL_PATTERN.test(email))
+      return toast.error(`"${email}" does not look like an email address`);
+    try {
+      await create.mutateAsync({ email, role });
+      toast.success(`Invitation sent to ${email.toLowerCase()}`);
+      setOpen(false);
+      setRole('player');
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <Mail /> Invite by email
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        title="Invite someone by email"
+        description={`We email them a one-time link to join ${world.name}. If they have an account with that address, the invitation also waits for them on their worlds page.`}
+      >
+        <form onSubmit={onSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="email-invite-address">Email address</Label>
+            <Input
+              id="email-invite-address"
+              name="email"
+              type="email"
+              required
+              autoComplete="off"
+              placeholder="ana@example.com"
+              autoFocus
+            />
+            <p className="text-xs text-muted-foreground">
+              We never say whether an account exists for an address.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="email-invite-role">Role</Label>
+            <NativeSelect
+              id="email-invite-role"
+              value={role}
+              onChange={(event) => setRole(event.target.value as InviteRole)}
+            >
+              {INVITE_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {INVITE_ROLE_INFO[r].label}
+                </option>
+              ))}
+            </NativeSelect>
+            <p className="text-xs text-muted-foreground">{INVITE_ROLE_INFO[role].description}</p>
+          </div>
+          <DialogFooter>
+            <Button type="submit" disabled={create.isPending}>
+              <Mail /> Send invitation
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function describeInvite(invite: Invite): string {
   const uses =
     invite.maxUses === null ? `${invite.uses} joined` : `${invite.uses} of ${invite.maxUses} used`;
+  if (invite.email) {
+    if (invite.status === 'declined') return 'Declined';
+    if (invite.status === 'used_up') return 'Accepted';
+    if (invite.status === 'expired') return 'Expired';
+    return invite.expiresAt
+      ? `Waiting · expires ${new Date(invite.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+      : 'Waiting';
+  }
+  if (invite.status === 'declined') return `${uses} · declined`;
   if (invite.status === 'expired') return `${uses} · expired`;
   if (invite.status === 'used_up') return `${uses} · used up`;
   const expiry = invite.expiresAt
@@ -334,30 +486,50 @@ function InviteRow({ invite }: { invite: Invite }) {
   const dead = invite.status !== 'active';
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-3">
-      <Link2 className="size-4 shrink-0 text-muted-foreground" />
+      {invite.email ? (
+        <Mail className="size-4 shrink-0 text-muted-foreground" />
+      ) : (
+        <Link2 className="size-4 shrink-0 text-muted-foreground" />
+      )}
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">
-          {ROLE_LABELS[invite.role]} link{invite.label ? `: ${invite.label}` : ''}
+          {invite.email
+            ? `${invite.email} as ${ROLE_LABELS[invite.role]}`
+            : `${ROLE_LABELS[invite.role]} link${invite.label ? `: ${invite.label}` : ''}`}
         </p>
         <p className="truncate text-xs text-muted-foreground">{describeInvite(invite)}</p>
       </div>
-      {dead ? <Badge className="text-muted-foreground">Not working</Badge> : null}
+      {dead ? (
+        <Badge className="text-muted-foreground">
+          {invite.status === 'declined' ? 'Declined' : 'Not working'}
+        </Badge>
+      ) : null}
       <ConfirmDialog
-        title="Cancel this link?"
-        description="It stops working at once. People who already joined with it stay in the world."
-        confirmLabel="Cancel link"
+        title={invite.email ? 'Cancel this invitation?' : 'Cancel this link?'}
+        description={
+          invite.email
+            ? 'The emailed link stops working and the invitation disappears from their list. If they already joined, they stay in the world.'
+            : 'It stops working at once. People who already joined with it stay in the world.'
+        }
+        confirmLabel={invite.email ? 'Cancel invitation' : 'Cancel link'}
         onConfirm={async () => {
           try {
             await remove.mutateAsync(invite.id);
-            toast.success('Link cancelled');
+            toast.success(invite.email ? 'Invitation cancelled' : 'Link cancelled');
           } catch (error) {
             toast.error(errorMessage(error));
           }
         }}
         trigger={
-          <Button variant="ghost" size="icon-sm" title="Cancel link">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title={invite.email ? 'Cancel invitation' : 'Cancel link'}
+          >
             <Trash2 />
-            <span className="sr-only">Cancel this link</span>
+            <span className="sr-only">
+              {invite.email ? 'Cancel this invitation' : 'Cancel this link'}
+            </span>
           </Button>
         }
       />
@@ -378,7 +550,14 @@ function describeEvent(event: MemberEvent): string {
     case 'left':
       return `${event.userName} left`;
     case 'ownership_transferred':
-      return `${event.actorName ?? 'The owner'} made ${event.userName} the owner`;
+      // Without an actor, the world was passed on because the account holding it was deleted.
+      return event.actorName
+        ? `${event.actorName} handed the world over to ${event.userName}`
+        : `${event.userName}: ${event.detail.toLowerCase()}`;
+    case 'made_owner':
+      return `${event.actorName ?? 'An owner'} made ${event.userName} an owner`;
+    case 'stepped_down':
+      return `${event.userName} stepped down to ${ROLE_LABELS.editor}`;
   }
 }
 
@@ -416,8 +595,8 @@ export function PeoplePage() {
   // The people queries live in a child, so a co-GM (or an owner who just handed over) never asks.
   if (world.role !== 'owner') {
     return (
-      <EmptyState title="Only the owner manages people">
-        <p>Ask the owner of {world.name} if you need to change who is in it.</p>
+      <EmptyState title="Only owners manage people">
+        <p>Ask an owner of {world.name} if you need to change who is in it.</p>
       </EmptyState>
     );
   }
@@ -460,6 +639,7 @@ function OwnerPeople() {
                 key={member.userId}
                 member={member}
                 isYou={member.userId === session?.user.id}
+                ownerCount={members.data.filter((m) => m.role === 'owner').length}
               />
             ))}
           </ul>
@@ -467,9 +647,12 @@ function OwnerPeople() {
       </section>
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-serif text-lg font-semibold">Invite links</h2>
-          <NewInviteDialog />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-serif text-lg font-semibold">Invitations</h2>
+          <div className="flex gap-2">
+            <EmailInviteDialog />
+            <NewInviteDialog />
+          </div>
         </div>
         {invites.isPending ? (
           <PageSpinner />
@@ -482,14 +665,17 @@ function OwnerPeople() {
             ))}
           </ul>
         ) : (
-          <EmptyState icon={<Link2 />} title="No invite links yet">
-            <p>Make a link and send it to your group. They sign up or sign in, and they are in.</p>
+          <EmptyState icon={<Link2 />} title="No invitations yet">
+            <p>
+              Invite someone by email, or make a link and send it to your group. They sign up or
+              sign in, and they are in.
+            </p>
           </EmptyState>
         )}
         <p className="text-xs text-muted-foreground">
-          A link works for whoever holds it, so share it only with the people you mean. You can
-          cancel it at any time. Everyone you invite sees nothing until you share it with their
-          role: new entries, maps and pictures start out GM-only.
+          A link works for whoever holds it, so share it only with the people you mean. An email
+          invitation works once. You can cancel either at any time. Everyone you invite sees nothing
+          until you share it with their role: new entries, maps and pictures start out GM-only.
         </p>
       </section>
 

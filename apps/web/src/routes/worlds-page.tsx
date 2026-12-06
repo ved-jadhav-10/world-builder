@@ -1,9 +1,10 @@
-import { Globe, Plus } from 'lucide-react';
+import { Check, Globe, Mail, Plus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ROLE_LABELS } from '@atlas/shared';
+import { ROLE_LABELS, type Invitation, type JoinResult } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
+import { useAnswerInvitation, useInvitations } from '@/api/member-queries';
 import { useCreateWorld, useWorlds } from '@/api/queries';
 import { AmbienceControl } from '@/components/ambience-control';
 import { Brand } from '@/components/brand';
@@ -114,6 +115,64 @@ function NewWorldDialog({ trigger }: { trigger: React.ReactNode }) {
   );
 }
 
+/** Invitations sent to my confirmed email address. Shown only when there are some. */
+function InvitationsSection() {
+  const invitations = useInvitations();
+  const answer = useAnswerInvitation();
+  const navigate = useNavigate();
+  if (!invitations.data?.length) return null;
+
+  async function respond(invitation: Invitation, action: 'accept' | 'decline') {
+    try {
+      const result = await answer.mutateAsync({ id: invitation.id, answer: action });
+      if (action === 'accept') {
+        toast.success(`You joined ${invitation.worldName}`);
+        void navigate(`/w/${(result as JoinResult).world.slug}`);
+      } else {
+        toast.success('Invitation declined');
+      }
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
+  return (
+    <section className="mt-8 space-y-3" aria-labelledby="invitations-heading">
+      <h2 id="invitations-heading" className="font-serif text-xl font-medium">
+        Invitations
+      </h2>
+      <ul className="divide-y rounded-xl border bg-card">
+        {invitations.data.map((invitation) => (
+          <li key={invitation.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <Mail className="size-4 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{invitation.worldName}</p>
+              <p className="truncate text-xs text-muted-foreground">
+                {invitation.invitedBy} invited you as {ROLE_LABELS[invitation.role]}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              disabled={answer.isPending}
+              onClick={() => void respond(invitation, 'accept')}
+            >
+              <Check /> Accept
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={answer.isPending}
+              onClick={() => void respond(invitation, 'decline')}
+            >
+              <X /> Decline
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function WorldsPage() {
   const { data: worlds, isPending } = useWorlds();
 
@@ -146,6 +205,8 @@ export function WorldsPage() {
             />
           ) : null}
         </div>
+
+        <InvitationsSection />
 
         <div className="mt-8">
           {isPending ? (

@@ -22,6 +22,13 @@ export const inviteCreateSchema = z.object({
 });
 export type InviteCreateInput = z.input<typeof inviteCreateSchema>;
 
+/** Inviting one person by email: a single-use invitation, shown in the app once they sign in. */
+export const emailInviteCreateSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
+  role: inviteRoleSchema,
+});
+export type EmailInviteCreateInput = z.input<typeof emailInviteCreateSchema>;
+
 export const memberUpdateSchema = z.object({ role: inviteRoleSchema });
 export type MemberUpdateInput = z.input<typeof memberUpdateSchema>;
 
@@ -34,6 +41,8 @@ export const MEMBER_EVENT_KINDS = [
   'removed',
   'left',
   'ownership_transferred',
+  'made_owner',
+  'stepped_down',
 ] as const;
 export type MemberEventKind = (typeof MEMBER_EVENT_KINDS)[number];
 

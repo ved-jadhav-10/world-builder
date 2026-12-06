@@ -11,13 +11,13 @@ import {
 import { env } from './env';
 import { errorHandler, HttpError } from './errors';
 import { activityRoutes } from './modules/activity/routes';
-import { webhookRoutes } from './modules/webhooks/routes';
 import { atlasRoutes } from './modules/atlas/routes';
 import { calendarRoutes } from './modules/calendar/routes';
 import { continuityRoutes } from './modules/continuity/routes';
 import { revisionRoutes } from './modules/revisions/routes';
 import { handoutRoutes } from './modules/handouts/routes';
 import { wikiRoutes, wikiSettingsRoutes } from './modules/wiki/routes';
+import { webhookRoutes } from './modules/webhooks/routes';
 import { wordCheckRoutes } from './modules/word-check/routes';
 import { commentRoutes } from './modules/comments/routes';
 import { journalRoutes } from './modules/journals/routes';
@@ -33,7 +33,8 @@ import { galleryRoutes } from './modules/gallery/routes';
 import { graphRoutes } from './modules/graph/routes';
 import { gmScreenRoutes } from './modules/gm-screen/routes';
 import { importRoutes } from './modules/import/routes';
-import { inviteRoutes, memberRoutes } from './modules/members/routes';
+import { invitationRoutes, inviteRoutes, memberRoutes } from './modules/members/routes';
+import { accountRoutes } from './modules/account/routes';
 import { manuscriptRoutes } from './modules/manuscript/routes';
 import { plotRoutes } from './modules/plot/routes';
 import { progressionRoutes } from './modules/progressions/routes';
@@ -132,6 +133,8 @@ export async function buildApp(
   app.get('/api/health', async () => ({ ok: true }));
   await app.register(authRoutes);
   await app.register(inviteRoutes, { prefix: '/api/invites' });
+  await app.register(invitationRoutes, { prefix: '/api/invitations' });
+  await app.register(accountRoutes, { prefix: '/api/account' });
   // The reader wiki is the one part of the API that needs no account.
   await app.register(wikiRoutes, { prefix: '/api/wiki' });
   await app.register(worldCollectionRoutes, { prefix: '/api/worlds' });
