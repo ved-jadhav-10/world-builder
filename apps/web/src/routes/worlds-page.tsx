@@ -145,7 +145,7 @@ function InvitationsSection() {
         {invitations.data.map((invitation) => (
           <li key={invitation.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
             <Mail className="size-4 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-40 flex-1">
               <p className="truncate text-sm font-medium">{invitation.worldName}</p>
               <p className="truncate text-xs text-muted-foreground">
                 {invitation.invitedBy} invited you as {ROLE_LABELS[invitation.role]}

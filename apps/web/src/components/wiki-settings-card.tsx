@@ -1,6 +1,7 @@
 import { BookOpen, Copy, ExternalLink } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
+import { hasRole } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import { useUpdateWikiSettings, useWikiSettings } from '@/api/wiki-queries';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,8 @@ import { useWorld } from '@/lib/world-context';
 /** World settings › Reader wiki: turn the public, spoiler-safe wiki on and say how it behaves. */
 export function WikiSettingsCard() {
   const { world } = useWorld();
-  const settings = useWikiSettings(world.id);
+  const isGm = hasRole(world.role, 'editor');
+  const settings = useWikiSettings(world.id, isGm);
   const update = useUpdateWikiSettings(world.id);
   const [password, setPassword] = useState('');
   const address = `${location.origin}/wiki/${world.slug}`;
@@ -30,6 +32,9 @@ export function WikiSettingsCard() {
     const form = new FormData(event.currentTarget);
     await change({ intro: String(form.get('intro') ?? '') }, 'Welcome text saved');
   }
+
+  // Players and readers have no say here, so show nothing (and ask for nothing) rather than a stuck spinner.
+  if (!isGm) return null;
 
   const data = settings.data;
   return (

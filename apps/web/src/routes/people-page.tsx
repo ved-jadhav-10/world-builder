@@ -82,7 +82,7 @@ function MemberRow({
       <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-accent-foreground">
         {member.name.slice(0, 1).toUpperCase()}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-40 flex-1">
         <p className="truncate text-sm font-medium">
           {member.name} {isYou ? <span className="text-muted-foreground">(you)</span> : null}
         </p>
@@ -491,7 +491,7 @@ function InviteRow({ invite }: { invite: Invite }) {
       ) : (
         <Link2 className="size-4 shrink-0 text-muted-foreground" />
       )}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-40 flex-1">
         <p className="truncate text-sm font-medium">
           {invite.email
             ? `${invite.email} as ${ROLE_LABELS[invite.role]}`
@@ -501,7 +501,11 @@ function InviteRow({ invite }: { invite: Invite }) {
       </div>
       {dead ? (
         <Badge className="text-muted-foreground">
-          {invite.status === 'declined' ? 'Declined' : 'Not working'}
+          {invite.status === 'declined'
+            ? 'Declined'
+            : invite.email && invite.status === 'used_up'
+              ? 'Accepted'
+              : 'Not working'}
         </Badge>
       ) : null}
       <ConfirmDialog

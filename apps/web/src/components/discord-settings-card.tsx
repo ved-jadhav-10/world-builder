@@ -2,6 +2,7 @@ import { MessageSquare, Pencil, Send, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import {
+  hasRole,
   MAX_WEBHOOKS_PER_WORLD,
   WEBHOOK_EVENTS,
   WEBHOOK_EVENT_LABELS,
@@ -29,6 +30,8 @@ export function DiscordSettingsCard() {
   const webhooks = useWebhooks(world.id, canEdit);
   const create = useCreateWebhook(world.id);
   const [events, setEvents] = useState<WebhookEvent[]>([...WEBHOOK_EVENTS]);
+  // Only a GM has anything to set up here; a GM previewing another audience gets the note below.
+  if (!hasRole(world.role, 'editor')) return null;
 
   async function onAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -206,7 +209,7 @@ function WebhookRow({ hook }: { hook: WorldWebhook }) {
   return (
     <li className="space-y-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-40 flex-1">
           <p className="truncate font-medium">{hook.label}</p>
           <code className="block truncate text-xs text-muted-foreground">{hook.maskedUrl}</code>
         </div>
