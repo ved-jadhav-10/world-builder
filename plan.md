@@ -801,6 +801,15 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Not verified in a browser** yet (the editor block and the timeline page).
 - **Deferred:** a teaser showing readers that something is still hidden, a type filter on the wiki timeline, and history from before the story begins.
 
+## Milestone 67 (Continuity: travel times and lifespans): done
+
+- **Travels too fast** (`too_fast_travel`, a notice): one narrator's consecutive dated scenes, set in two different places, where the days between them are fewer than the straight-line trip at the fastest pace on a map. Only places with an entry-linked pin or area (an area is measured from its centroid, and only while its dates hold) on the same map, with a scale and at least one pace, are judged; across such maps the smallest travel time wins, and pixels are square as in the measure tool. Same-day pairs stay with "In two places at once", and a day in two places breaks the chain; exactly enough time is fine. The text names the dates, both places, the gap, the distance, the time needed and the map, and says a real route is longer. The key holds the narrator, both days and a hash of the places, the map and the travel time to a tenth of a day, so nudging a pin keeps a dismissal and a real change brings the finding back.
+- **Older than their kind lives** (`outlives_lifespan`, a warning, people only): age in whole years from the start date to the end date, or to the latest dated scene that narrates or mentions them, in the world's year length, strictly above the species' lifespan. Species come from the "of species" link, and the lifespan from the species type's field labelled "Lifespan" (the built-in Species type already has one, as text): a number or short text ("~70 years", "about 300", "1,200", "2 to 3 centuries" uses the top), "immortal" never trips, and anything unreadable gives no finding. Someone of several species is held to the longest, and only if every one states a lifespan. The key includes start, end and lifespan, so a later scene revives a dismissed finding.
+- **API and web:** `GET /continuity` reads maps with a scale, place features linked to entries, and species entries in three more queries, run alongside the others. The page lists and filters both rules like the rest, explains each kind on hover, and links travel findings to their map. Still GM only.
+- **Verified:** shared tests (56, including the boundaries: exactly enough time, no scale, pins on different maps, missing dates, no or unreadable lifespan, an end date) and API tests (23, the loading path end to end and the 403s).
+- **Not verified in a browser** yet.
+- **Deferred:** places without a pin of their own reaching one through "located in", real routes along paths and the route finder's roads, and the "Age" field on characters.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

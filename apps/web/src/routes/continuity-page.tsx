@@ -39,10 +39,11 @@ function FindingCard({
     {
       entityName: (id) => entities.get(id)?.name ?? 'Someone',
       formatDay: (day) => formatDate(calendar, day),
+      sceneTitle: (id) => scenes.get(id)?.title || 'Untitled',
     },
     new Map(Object.entries(report.linkLabels)),
   );
-  // Locations in a "two places" finding come after the narrator; they are shown too.
+  // Places, species and the like come after the main entry; they are shown too.
   const shownEntities = finding.entityIds
     .map((id) => entities.get(id))
     .filter((e) => e !== undefined);
@@ -60,7 +61,10 @@ function FindingCard({
           <h3 className="font-medium leading-snug">{title}</h3>
           <p className="mt-0.5 text-sm text-muted-foreground">{detail}</p>
         </div>
-        <Badge className="gap-1 text-muted-foreground">
+        <Badge
+          className="gap-1 text-muted-foreground"
+          title={CONTINUITY_RULE_INFO[finding.rule].explanation}
+        >
           {finding.severity === 'warning' ? (
             <CircleAlert className="size-3" />
           ) : (
@@ -104,6 +108,16 @@ function FindingCard({
             </li>
           );
         })}
+        {finding.travel ? (
+          <li>
+            <Link
+              to={`${base}/atlas/${finding.travel.mapId}`}
+              className="inline-flex items-center gap-1 rounded-full border border-dashed px-2 py-0.5 text-xs hover:bg-muted"
+            >
+              Map: {finding.travel.mapName}
+            </Link>
+          </li>
+        ) : null}
         {finding.sceneIds.map((id) => (
           <li key={id}>
             <Link
@@ -198,9 +212,10 @@ export function ContinuityPage() {
 
       <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
         This looks for things in your story that cannot all be true, using the dates on entries and
-        scenes, who each scene mentions, and links that hold for a time. It points out candidates; a
-        flashback or a ghost can be on purpose, so mark those “it’s intended” and they stay quiet
-        until something about them changes.
+        scenes, who each scene mentions, links that hold for a time, how far apart places are on
+        your maps, and how long each species lives. It points out candidates; a flashback or a ghost
+        can be on purpose, so mark those “it’s intended” and they stay quiet until something about
+        them changes.
       </p>
 
       {report.findings.length === 0 ? (

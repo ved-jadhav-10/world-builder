@@ -1,13 +1,17 @@
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
+  AtlasMap,
   ContinuityReport,
   Entity,
+  EntityType,
   ManuscriptNode,
   RelationshipType,
   RichTextDoc,
 } from '@atlas/shared';
 import { buildApp } from '../src/app';
-import { apiClient, joinWorld, signUpWithWorld, type TestApp } from './helpers';
+import { tilingIdle } from '../src/modules/atlas/tiling';
+import { apiClient, joinWorld, multipartForm, signUpWithWorld, type TestApp } from './helpers';
 
 let app: TestApp;
 beforeAll(async () => {
@@ -48,12 +52,43 @@ async function setup() {
     if (text) await api.put(`${w}/manuscript/scenes/${made.id}/body`, { body: doc(text) });
     return made;
   };
+  /** A map 1000 by 500 px; with a scale, 400 mi across, a horse doing 40 mi a day. */
+  const map = async (name: string, withScale = true) => {
+    const data = await sharp({
+      create: { width: 1000, height: 500, channels: 3, background: '#3a7a5a' },
+    })
+      .png()
+      .toBuffer();
+    const form = multipartForm({ name }, { name: 'map.png', type: 'image/png', data });
+    const made = await app.inject({
+      method: 'POST',
+      url: `/api${w}/maps`,
+      headers: { cookie: ctx.cookie, ...form.headers },
+      payload: form.payload,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    await tilingIdle();
+    const id = made.json<AtlasMap>().id;
+    if (withScale) {
+      const scale = { width: 400, unit: 'mi', modes: [{ name: 'Horse', perDay: 40 }] };
+      expect((await api.patch(`${w}/maps/${id}`, { scale })).statusCode).toBe(200);
+    }
+    return id;
+  };
+  const place = async (mapId: string, e: Entity, x: number, kind = 'pin', points?: number[][]) => {
+    const res = await api.post(`${w}/maps/${mapId}/features`, {
+      kind,
+      points: points ?? [[x, 0.5]],
+      entityId: e.id,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+  };
   const report = async (client = api) => {
     const res = await client.get(`${w}/continuity`);
     expect(res.statusCode, res.body).toBe(200);
     return res.json<ContinuityReport>();
   };
-  return { ...ctx, coGm, player, entity, link, scene, report };
+  return { ...ctx, coGm, player, entity, link, scene, report, map, place };
 }
 
 describe('continuity checker', () => {
@@ -125,6 +160,212 @@ describe('continuity checker', () => {
     expect(rules).toEqual(['link_outside_life', 'parent_after_child', 'two_owners']);
     const r = await report();
     expect(Object.values(r.linkLabels)).toContain('spouse of');
+  });
+
+  describe('travel too fast', () => {
+    async function journey(withScale = true) {
+      const t = await setup();
+      const kestrel = await t.entity('character', 'Kestrel');
+      const brightwater = await t.entity('location', 'Brightwater');
+      const ironhold = await t.entity('location', 'Ironhold');
+      const mapId = await t.map('Map of the North', withScale);
+      await t.place(mapId, brightwater, 0.1);
+      await t.place(mapId, ironhold, 0.5);
+      const a = await t.scene('Arrival', 12, '', { povId: kestrel.id, locationId: brightwater.id });
+      const b = await t.scene('Siege', 13, '', { povId: kestrel.id, locationId: ironhold.id });
+      return { ...t, kestrel, brightwater, ironhold, mapId, a, b };
+    }
+
+    it('finds a trip the days between two scenes cannot cover, using the map’s scale', async () => {
+      const t = await journey();
+      const r = await t.report();
+      expect(r.findings).toHaveLength(1);
+      const f = r.findings[0]!;
+      expect(f).toMatchObject({
+        rule: 'too_fast_travel',
+        severity: 'notice',
+        entityIds: [t.kestrel.id, t.brightwater.id, t.ironhold.id],
+        sceneIds: [t.a.id, t.b.id].sort(),
+        days: [12, 13],
+        travel: { mapId: t.mapId, mapName: 'Map of the North', unit: 'mi', paceName: 'Horse' },
+      });
+      expect(f.travel!.distance).toBeCloseTo(160);
+      expect(f.travel!.travelDays).toBeCloseTo(4);
+      // Names come along for the places, the narrator and the scenes.
+      expect(r.entities.map((e) => e.name).sort()).toEqual(['Brightwater', 'Ironhold', 'Kestrel']);
+      expect(r.scenes.map((s) => s.title).sort()).toEqual(['Arrival', 'Siege']);
+    });
+
+    it('is quiet once the scenes are far enough apart, and without a scale', async () => {
+      const t = await journey();
+      await t.api.patch(`${t.w}/manuscript/nodes/${t.b.id}`, { inWorldDay: 16 });
+      expect((await t.report()).findings).toEqual([]);
+      await t.api.patch(`${t.w}/manuscript/nodes/${t.b.id}`, { inWorldDay: 15 });
+      expect((await t.report()).findings.map((f) => f.rule)).toEqual(['too_fast_travel']);
+      // Taking the scale away leaves nothing to measure with.
+      await t.api.patch(`${t.w}/maps/${t.mapId}`, { scale: null });
+      expect((await t.report()).findings).toEqual([]);
+      expect((await (await journey(false)).report()).findings).toEqual([]);
+    });
+
+    it('measures from the middle of an area, ignores places not drawn, and can be dismissed', async () => {
+      const t = await journey();
+      // A second map where only one place is drawn does not matter.
+      const lonely = await t.map('Lonely');
+      await t.place(lonely, t.ironhold, 0.5);
+      // Replace Ironhold's pin on the main map with a square area around the same spot.
+      const features = (await t.api.get(`${t.w}/maps/${t.mapId}/features`)).json<
+        { id: string; entityId: string | null }[]
+      >();
+      for (const f of features.filter((f) => f.entityId === t.ironhold.id)) {
+        await t.api.delete(`${t.w}/maps/${t.mapId}/features/${f.id}`);
+      }
+      await t.place(t.mapId, t.ironhold, 0, 'region', [
+        [0.4, 0.4],
+        [0.6, 0.4],
+        [0.6, 0.6],
+        [0.4, 0.6],
+      ]);
+      const [f] = (await t.report()).findings;
+      expect(f!.travel!.mapId).toBe(t.mapId);
+      expect(f!.travel!.distance).toBeCloseTo(160);
+      expect((await t.api.post(`${t.w}/continuity/dismissals`, { key: f!.key })).statusCode).toBe(
+        204,
+      );
+      const r = await t.report();
+      expect(r.findings).toEqual([]);
+      expect(r.dismissed.map((d) => d.key)).toEqual([f!.key]);
+      // The same facts give the same key, so a dismissal holds across checks.
+      expect((await t.report()).dismissed[0]!.key).toBe(f!.key);
+    });
+
+    it('leaves the place alone when its map pin is trashed with the entry', async () => {
+      const t = await journey();
+      await t.api.delete(`${t.w}/entities/${t.ironhold.id}`);
+      expect((await t.report()).findings.map((f) => f.rule)).not.toContain('too_fast_travel');
+    });
+
+    it('is the GM’s alone', async () => {
+      const t = await journey();
+      expect((await t.player.api.get(`${t.w}/continuity`)).statusCode).toBe(403);
+    });
+  });
+
+  describe('older than their kind lives', () => {
+    // The default calendar has 360-day years.
+    const years = (n: number) => n * 360;
+
+    it('finds a person older than their species, reading the Lifespan field and the link', async () => {
+      const { report, entity, link, scene } = await setup();
+      const elf = await entity('species', 'Elf', { fields: { lifespan: 'about 300 years' } });
+      const aldric = await entity('character', 'Aldric', { startDay: 0 });
+      await link(aldric, 'of_species', elf);
+      await scene('Chapter 9', years(412), 'Aldric draws his sword.');
+      await scene('Chapter 1', years(20), 'Aldric is young.');
+      const r = await report();
+      expect(r.findings).toHaveLength(1);
+      expect(r.findings[0]).toMatchObject({
+        rule: 'outlives_lifespan',
+        severity: 'warning',
+        entityIds: [aldric.id, elf.id],
+        days: [0, years(412)],
+        lifespan: { ageYears: 412, lifespanYears: 300, atEnd: false },
+      });
+      expect(r.scenes.map((s) => s.title)).toEqual(['Chapter 9']);
+      expect(r.entities.map((e) => e.name).sort()).toEqual(['Aldric', 'Elf']);
+    });
+
+    it('uses the end date of someone who has died, and stays quiet within the lifespan', async () => {
+      const { report, entity, link } = await setup();
+      const elf = await entity('species', 'Elf', { fields: { lifespan: '300' } });
+      const aldric = await entity('character', 'Aldric', { startDay: 0, endDay: years(299) });
+      const brea = await entity('character', 'Brea', { startDay: 0, endDay: years(301) });
+      await link(aldric, 'of_species', elf);
+      await link(brea, 'of_species', elf);
+      const r = await report();
+      expect(r.findings).toHaveLength(1);
+      expect(r.findings[0]).toMatchObject({
+        entityIds: [brea.id, elf.id],
+        sceneIds: [],
+        lifespan: { ageYears: 301, atEnd: true },
+      });
+    });
+
+    it('reads a Lifespan field by its label on a species type of the world’s own making', async () => {
+      const { report, entity, link, scene, api, w } = await setup();
+      const created = await api.post(`${w}/entity-types`, {
+        name: 'Creature',
+        fieldSchema: [{ key: 'years', label: ' LIFESPAN ', type: 'number' }],
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      const drake = (
+        await api.post(`${w}/entities`, {
+          typeId: created.json<EntityType>().id,
+          name: 'Drake',
+          fields: { years: 50 },
+        })
+      ).json<Entity>();
+      const rider = await entity('character', 'Rider', { startDay: 0 });
+      await link(rider, 'of_species', drake);
+      await scene('Late', years(60), 'The Rider lands.');
+      const [f] = (await report()).findings;
+      expect(f).toMatchObject({ rule: 'outlives_lifespan', lifespan: { lifespanYears: 50 } });
+    });
+
+    it('says nothing for species without a readable lifespan, or for other links', async () => {
+      const { report, entity, link, scene } = await setup();
+      const blank = await entity('species', 'Blank');
+      const vague = await entity('species', 'Vague', { fields: { lifespan: 'a long time' } });
+      const forever = await entity('species', 'Spirit', { fields: { lifespan: 'Immortal' } });
+      const faction = await entity('faction', 'Guild');
+      for (const [name, target] of [
+        ['Ann', blank],
+        ['Bo', vague],
+        ['Cy', forever],
+      ] as const) {
+        const person = await entity('character', name, { startDay: 0 });
+        await link(person, 'of_species', target);
+        await scene(`${name} late`, years(5000), `${name} is still here.`);
+      }
+      const dee = await entity('character', 'Dee', { startDay: 0 });
+      await link(dee, 'member_of', faction);
+      await scene('Dee late', years(5000), 'Dee too.');
+      expect((await report()).findings).toEqual([]);
+    });
+
+    it('ignores a species link that has been trashed', async () => {
+      const { report, entity, link, scene, api, w } = await setup();
+      const elf = await entity('species', 'Elf', { fields: { lifespan: '300' } });
+      const aldric = await entity('character', 'Aldric', { startDay: 0 });
+      const l = await link(aldric, 'of_species', elf);
+      await scene('Late', years(400), 'Aldric still.');
+      expect((await report()).findings).toHaveLength(1);
+      await api.delete(`${w}/relationships/${l.id}`);
+      expect((await report()).findings).toEqual([]);
+    });
+
+    it('can be dismissed, and comes back when the facts change', async () => {
+      const { report, entity, link, scene, api, w } = await setup();
+      const elf = await entity('species', 'Elf', { fields: { lifespan: '300' } });
+      const aldric = await entity('character', 'Aldric', { startDay: 0 });
+      await link(aldric, 'of_species', elf);
+      await scene('Late', years(400), 'Aldric still.');
+      const [first] = (await report()).findings;
+      await api.post(`${w}/continuity/dismissals`, { key: first!.key });
+      expect((await report()).findings).toEqual([]);
+      await scene('Later', years(450), 'Aldric yet again.');
+      const [again] = (await report()).findings;
+      expect(again!.key).not.toBe(first!.key);
+    });
+
+    it('is the GM’s alone, and a species the player cannot see is not leaked', async () => {
+      const { w, player, entity, link, scene } = await setup();
+      const elf = await entity('species', 'Elf', { visibility: 'gm', fields: { lifespan: '300' } });
+      const aldric = await entity('character', 'Aldric', { startDay: 0 });
+      await link(aldric, 'of_species', elf);
+      await scene('Late', years(400), 'Aldric still.');
+      expect((await player.api.get(`${w}/continuity`)).statusCode).toBe(403);
+    });
   });
 
   it('ignores trashed entries and trashed links', async () => {
