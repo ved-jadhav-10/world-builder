@@ -55,6 +55,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { UserMenu } from '@/components/user-menu';
 import { PreviewBanner, ViewAsSwitcher } from '@/components/view-as-switcher';
+import { isHandoutTablePath } from '@/lib/handout-table';
 import { isPopoutPath } from '@/lib/popout';
 import { useWorldShortcuts } from '@/lib/use-shortcuts';
 import { cn } from '@/lib/utils';
@@ -355,6 +356,15 @@ export function WorldLayout() {
         <main className="mx-auto max-w-3xl px-4 py-5">
           <Outlet />
         </main>
+        {ctx.previewing && viewAs ? <PreviewBanner audience={viewAs} /> : null}
+      </WorldContext.Provider>
+    );
+  }
+  // The table view of a handout is the handout and nothing else, for a shared screen.
+  if (isHandoutTablePath(pathname, ctx.base)) {
+    return (
+      <WorldContext.Provider value={ctx}>
+        <Outlet />
         {ctx.previewing && viewAs ? <PreviewBanner audience={viewAs} /> : null}
       </WorldContext.Provider>
     );

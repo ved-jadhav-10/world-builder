@@ -70,9 +70,19 @@ export function useUpdateNode(worldId: string) {
   return useMutation({
     mutationFn: ({ id, ...input }: NodeUpdateInput & { id: string }) =>
       api<ManuscriptNode>('PATCH', `/worlds/${worldId}/manuscript/nodes/${id}`, input),
-    onSuccess: (node) => {
+    onSuccess: (node, input) => {
       qc.setQueryData<Scene>(manuscriptKeys.scene(worldId, node.id), (scene) =>
-        scene ? { ...scene, ...node, kind: 'scene' } : scene,
+        scene
+          ? {
+              ...scene,
+              ...node,
+              kind: 'scene',
+              // The answer is the tree's view of the node, which leaves the soundtrack out.
+              soundtrack:
+                input.soundtrack?.map((link) => ({ label: link.label ?? '', url: link.url })) ??
+                scene.soundtrack,
+            }
+          : scene,
       );
       invalidateManuscript(qc, worldId);
     },

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Appearance, Entity, ManuscriptNode, Scene, WorldExport } from '@atlas/shared';
 import { buildApp } from '../src/app';
-import { signUp, signUpWithWorld, type TestApp } from './helpers';
+import { apiClient, joinWorld, signUp, signUpWithWorld, type TestApp } from './helpers';
 
 let app: TestApp;
 beforeAll(async () => {
@@ -235,5 +235,76 @@ describe('manuscript access and export', () => {
     const data = (await api.get(`${w}/export`)).json<WorldExport>();
     expect(data.manuscript.map((n) => n.title)).toEqual(['Book', 'One', 'Scene']);
     expect(data.manuscript.find((n) => n.id === scene.id)?.body).toEqual(doc('Hello there.'));
+  });
+});
+
+describe('scene soundtracks', () => {
+  async function scene() {
+    const ctx = await setup();
+    const { node } = ctx;
+    const book = await node('book', 'Book');
+    const chapter = await node('chapter', 'One', book.id);
+    return { ...ctx, book, chapter, scene: await node('scene', 'The docks', chapter.id) };
+  }
+  const links = [
+    { label: 'Harbour theme', url: 'https://www.youtube.com/watch?v=abcdefghijk' },
+    { label: '', url: 'https://example.com/waves.mp3' },
+  ];
+
+  it('are saved on a scene, come back with it, and can be cleared', async () => {
+    const { api, w, scene: s, tree } = await scene();
+    expect((await api.get(`${w}/manuscript/scenes/${s.id}`)).json<Scene>().soundtrack).toEqual([]);
+
+    const res = await api.patch(`${w}/manuscript/nodes/${s.id}`, { soundtrack: links });
+    expect(res.statusCode, res.body).toBe(200);
+    const read = (await api.get(`${w}/manuscript/scenes/${s.id}`)).json<Scene>();
+    expect(read.soundtrack).toEqual(links);
+
+    // Saving the text or other details leaves the music alone, and the tree stays light.
+    await api.put(`${w}/manuscript/scenes/${s.id}/body`, { body: doc('Gulls.') });
+    await api.patch(`${w}/manuscript/nodes/${s.id}`, { summary: 'Arrival' });
+    expect((await api.get(`${w}/manuscript/scenes/${s.id}`)).json<Scene>().soundtrack).toEqual(
+      links,
+    );
+    expect(JSON.stringify(await tree())).not.toContain('Harbour theme');
+
+    await api.patch(`${w}/manuscript/nodes/${s.id}`, { soundtrack: [] });
+    expect((await api.get(`${w}/manuscript/scenes/${s.id}`)).json<Scene>().soundtrack).toEqual([]);
+  });
+
+  it('refuse unsafe addresses, too many links, and anything but a scene', async () => {
+    const { api, w, scene: s, chapter } = await scene();
+    const patch = (id: string, soundtrack: unknown) =>
+      api.patch(`${w}/manuscript/nodes/${id}`, { soundtrack });
+    expect((await patch(s.id, [{ label: 'x', url: 'javascript:alert(1)' }])).statusCode).toBe(400);
+    expect((await patch(s.id, [{ label: 'x', url: 'not a link' }])).statusCode).toBe(400);
+    const many = Array.from({ length: 41 }, (_, i) => ({
+      label: '',
+      url: `https://example.com/${i}`,
+    }));
+    expect((await patch(s.id, many)).statusCode).toBe(400);
+    expect((await patch(chapter.id, links)).statusCode).toBe(400);
+    expect((await api.get(`${w}/manuscript/scenes/${s.id}`)).json<Scene>().soundtrack).toEqual([]);
+  });
+
+  it('are the GM’s own: players cannot read or change them, and the export carries them', async () => {
+    const { api, w, scene: s, world, cookie } = await scene();
+    await api.patch(`${w}/manuscript/nodes/${s.id}`, { soundtrack: links });
+    const player = await joinWorld(app, world.id, 'player');
+    expect((await player.api.get(`${w}/manuscript/scenes/${s.id}`)).statusCode).toBe(403);
+    expect(
+      (await player.api.patch(`${w}/manuscript/nodes/${s.id}`, { soundtrack: [] })).statusCode,
+    ).toBe(403);
+    const preview = apiClient(app, cookie, { 'x-view-as': 'player' });
+    expect(
+      (await preview.patch(`${w}/manuscript/nodes/${s.id}`, { soundtrack: [] })).statusCode,
+    ).toBe(403);
+
+    const data = (await api.get(`${w}/export`)).json<WorldExport>();
+    expect(data.manuscript.find((n) => n.id === s.id)?.soundtrack).toEqual(links);
+    // A copy for the players has no manuscript at all.
+    const forPlayers = await api.get(`${w}/export?audience=player`);
+    expect(forPlayers.json<WorldExport>().manuscript).toEqual([]);
+    expect(forPlayers.body).not.toContain('Harbour theme');
   });
 });

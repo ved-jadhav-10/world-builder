@@ -16,7 +16,7 @@ import { exportAtlas } from '../atlas/service';
 import { getSavedCalendar } from '../calendar/service';
 import { listWorldImages } from '../gallery/service';
 import { listAllHandouts } from '../handouts/service';
-import { getSceneBodies, listTree } from '../manuscript/service';
+import { getSceneBodies, getSceneSoundtracks, listTree } from '../manuscript/service';
 import { listAllComments } from '../comments/service';
 import { listDiplomacy } from '../diplomacy/service';
 import { listTemplates } from '../templates/service';
@@ -82,6 +82,7 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
   const [
     manuscript,
     bodies,
+    soundtracks,
     atlas,
     calendar,
     progressionList,
@@ -97,6 +98,7 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
   ] = await Promise.all([
     listTree(db, worldId),
     getSceneBodies(db, worldId),
+    getSceneSoundtracks(db, worldId),
     exportAtlas(db, worldId),
     getSavedCalendar(db, worldId),
     listWorldProgressions(db, worldId),
@@ -173,7 +175,11 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
       validFromDay: r.validFromDay,
       validToDay: r.validToDay,
     })),
-    manuscript: manuscript.map((node) => ({ ...node, body: bodies.get(node.id) ?? null })),
+    manuscript: manuscript.map((node) => ({
+      ...node,
+      body: bodies.get(node.id) ?? null,
+      ...(soundtracks.has(node.id) ? { soundtrack: soundtracks.get(node.id) } : {}),
+    })),
     atlas,
     calendar,
     progressions: progressionList,

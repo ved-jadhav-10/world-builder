@@ -20,6 +20,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { DateField } from '@/components/date-field';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityPicker } from '@/components/entity-picker';
+import { HandoutsPanel } from '@/components/handouts-panel';
 import { Button } from '@/components/ui/button';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { ENTITY_ICONS } from '@/lib/entity-icons';
@@ -185,6 +186,8 @@ export function FeaturePanel({
           </Link>
         </Button>
       ) : null}
+
+      <HandoutsPanel tie={{ mapFeatureId: feature.id }} />
 
       {canEdit ? (
         <>

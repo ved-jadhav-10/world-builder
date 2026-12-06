@@ -28,6 +28,7 @@ import { toast } from 'sonner';
 import {
   buildMentionMatcher,
   countWords,
+  type LabelledLink,
   type NodeUpdateInput,
   type RichTextDoc,
   type Scene,
@@ -45,6 +46,8 @@ import { DateField } from '@/components/date-field';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityPicker } from '@/components/entity-picker';
 import { CommentsDialog } from '@/components/comments-dialog';
+import { HandoutsPanel } from '@/components/handouts-panel';
+import { LinksField } from '@/components/field-lists';
 import { HistoryDialog } from '@/components/history-dialog';
 import { MentionHoverLayer } from '@/components/mention-hover-layer';
 import { WritingChip } from '@/components/writing-chip';
@@ -55,6 +58,7 @@ import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { ancestorTitles, useManuscriptTree } from '@/lib/manuscript-tree';
 import { MentionHighlight, mentionHighlightKey } from '@/lib/mention-highlight';
 import { sceneBlocks } from '@/lib/revision-text';
+import { useDebounced } from '@/lib/use-debounced';
 import { useDates } from '@/lib/use-dates';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
@@ -157,6 +161,54 @@ function EntityField({
   );
 }
 
+const isHttpLink = (url: string) => /^https?:\/\/\S+$/i.test(url);
+
+/**
+ * The scene's soundtrack: the same labelled links an entry has, with the same in-app player. It
+ * saves a moment after typing stops, and only links that are complete addresses are kept.
+ */
+function SceneSoundtrack({
+  links: saved,
+  disabled,
+  onSave,
+}: {
+  links: LabelledLink[];
+  disabled: boolean;
+  onSave: (links: LabelledLink[]) => void;
+}) {
+  const [links, setLinks] = useState<LabelledLink[]>(saved);
+  const clean = (list: LabelledLink[]) =>
+    list
+      .map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
+      .filter((link) => isHttpLink(link.url));
+  const lastSaved = useRef(JSON.stringify(saved));
+  const latest = useRef(links);
+  const settled = useDebounced(links, 800);
+
+  const flush = useEffectEvent(() => {
+    const json = JSON.stringify(clean(latest.current));
+    if (json === lastSaved.current) return;
+    lastSaved.current = json;
+    onSave(clean(latest.current));
+  });
+  useEffect(() => {
+    latest.current = links;
+  });
+  useEffect(() => flush(), [settled]);
+  useEffect(() => () => flush(), []);
+
+  return (
+    <div className="space-y-1.5">
+      <Label>Soundtrack</Label>
+      <LinksField id="scene-soundtrack" value={links} onChange={setLinks} disabled={disabled} />
+      <p className="text-xs text-muted-foreground">
+        Music for this scene. A link to a track or playlist on YouTube, Spotify or SoundCloud plays
+        here when you press play.
+      </p>
+    </div>
+  );
+}
+
 function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () => void }) {
   const { world, canEdit, base } = useWorld();
   const dates = useDates();
@@ -171,6 +223,7 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
   const [codexOpen, setCodexOpen] = useState(false);
   const [codexEntityId, setCodexEntityId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [musicOpen, setMusicOpen] = useState(false);
   const [title, setTitle] = useState(scene.title);
   const historyBlocks = useCallback(
     (content: unknown) => sceneBlocks(content as SceneRevisionContent),
@@ -465,6 +518,38 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
                   }
                 />
               </div>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="rounded-lg border bg-card">
+          <button
+            type="button"
+            onClick={() => setMusicOpen((open) => !open)}
+            aria-expanded={musicOpen}
+            className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm"
+          >
+            <span className="font-medium">Soundtrack and handouts</span>
+            <span className="truncate text-muted-foreground">
+              {scene.soundtrack.length > 0
+                ? `${scene.soundtrack.length} ${scene.soundtrack.length === 1 ? 'link' : 'links'}`
+                : ''}
+            </span>
+            <ChevronDown
+              className={cn(
+                'ml-auto size-4 shrink-0 transition-transform',
+                musicOpen && 'rotate-180',
+              )}
+            />
+          </button>
+          {musicOpen ? (
+            <div className="grid gap-6 border-t p-4 md:grid-cols-2">
+              <SceneSoundtrack
+                links={scene.soundtrack}
+                disabled={!canEdit}
+                onSave={(soundtrack) => saveMeta({ soundtrack })}
+              />
+              <HandoutsPanel tie={{ sceneId: scene.id }} />
             </div>
           ) : null}
         </section>

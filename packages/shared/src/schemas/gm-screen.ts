@@ -11,6 +11,7 @@ export const GM_WIDGET_TYPES = [
   'initiative',
   'loot',
   'party',
+  'handouts',
 ] as const;
 export type GmWidgetType = (typeof GM_WIDGET_TYPES)[number];
 
@@ -24,6 +25,7 @@ export const GM_WIDGET_LABELS: Record<GmWidgetType, string> = {
   initiative: 'Initiative and HP',
   loot: 'Loot and treasure',
   party: 'Party XP and downtime',
+  handouts: 'Handouts',
 };
 
 export const MAX_GM_WIDGETS = 24;
@@ -124,6 +126,8 @@ export const gmWidgetSchema = z.discriminatedUnion('type', [
     type: z.literal('party'),
     members: z.array(partyMemberSchema).max(MAX_PARTY_MEMBERS).default([]),
   }),
+  // The world's handouts, listed live with Show and Hide, so there is nothing of its own to save.
+  z.object({ ...base, type: z.literal('handouts') }),
 ]);
 export type GmWidget = z.infer<typeof gmWidgetSchema>;
 

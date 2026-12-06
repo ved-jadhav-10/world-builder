@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { labelledLinkSchema } from '../fields';
 import { dayNumberSchema } from './calendar';
 import { idSchema } from './common';
 import { richTextDocSchema } from './entity';
@@ -23,6 +24,9 @@ export const ALLOWED_CHILD_KINDS: Record<NodeKind | 'root', readonly NodeKind[]>
   scene: [],
 };
 
+/** How many soundtrack links one scene can hold, as many as an entry's field. */
+export const MAX_SCENE_SOUNDTRACK = 40;
+
 const titleSchema = z.string().trim().min(1, 'Title is required').max(200);
 
 export const nodeCreateSchema = z.object({
@@ -41,6 +45,8 @@ export const nodeUpdateSchema = z.object({
   inWorldDate: z.string().trim().max(100).optional(),
   /** The scene's date as a day number in the world's calendar. */
   inWorldDay: dayNumberSchema.nullable().optional(),
+  /** Scenes only: music for the scene, the same links an entry's soundtrack holds. */
+  soundtrack: z.array(labelledLinkSchema).max(MAX_SCENE_SOUNDTRACK).optional(),
 });
 export type NodeUpdateInput = z.input<typeof nodeUpdateSchema>;
 

@@ -754,6 +754,14 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** shared tests and 33 wiki API tests (private maps, hidden and held-back items, as-of names, dated items and journeys, fog matching the app, layers, lock and switch, linked maps). Not tried in a browser yet.
 - **Deferred:** holding a whole map back until a chapter, and the 3D view, measuring and routes on the wiki.
 
+## Milestone 62 (Handouts tied to entries, scenes and pins; soundtracks on scenes): done
+
+- **Ties:** a handout can be tied to an entry, a manuscript scene and a map pin (`handouts.entity_id`, `scene_id`, `map_feature_id`, each cleared if the thing is deleted; migration 0034). Set them in the handout editor (entry picker, scene select, map then pin). `GET /handouts?entityId=|sceneId=|mapFeatureId=` lists the handouts tied to one thing. Players get a tie only to something they can see (an entry shared with them and not in the Trash, a pin the map would show them, never a scene), so a tie never reveals what it points at; audience exports null them the same way.
+- **Revealed from where the GM is:** a Handouts panel on the entry page, the scene page and a pin's details, with Show or Hide, untie, tie an existing one and a quick new one; players see only the shown ones there. A **Handouts widget** on the GM screen lists them all with Show and Hide. **Show on the table** opens one handout alone, full screen, with no app around it (`/w/:slug/handouts/:id/table`, GM only), for a screen the players can see.
+- **Soundtracks on scenes:** a scene has soundtrack links like entries (same links and in-app player; `manuscript_nodes.soundtrack`), edited in a "Soundtrack and handouts" section of the scene page and in the JSON export; never on the reader wiki.
+- **Verified:** API tests (ties and their checks, players never told of hidden ties or handouts, deletion clearing ties, filtered lists, scene soundtracks, the widget), shared schema tests, and the export tests. Not tried in a browser yet.
+- **Deferred:** ties in the Markdown export, a scene's soundtrack in its version history, instant delivery instead of polling, and per-player handouts.
+
 ## Milestone 58 (Exports that keep secrets, in every format): done
 
 - **Story bible for an audience:** the story-bible PDF takes the same "Export for" choice as the JSON and Markdown exports (`?audience=player|reader|public`) and goes through the same redaction (`exportWorld` with an audience), so a players' copy holds only what players can see and no manuscript outline. Its cover says who it is for and the file name ends in `-player`, `-reader` or `-public`.

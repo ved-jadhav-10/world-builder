@@ -68,6 +68,13 @@ describe('GM screen', () => {
     expect((await get(coGm.api)).widgets.map((w) => w.id)).toEqual(['theirs']);
   });
 
+  it('keeps a Handouts widget as saved, with nothing else stored in it', async () => {
+    const { get, save } = await setup();
+    const res = await save([{ id: 'h', type: 'handouts', title: 'Tonight', extra: 'dropped' }]);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await get()).widgets).toEqual([{ id: 'h', type: 'handouts', title: 'Tonight' }]);
+  });
+
   it('is separate in every world', async () => {
     const a = await setup();
     const b = await signUpWithWorld(app, 'Elsewhere');

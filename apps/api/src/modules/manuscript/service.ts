@@ -6,6 +6,7 @@ import {
   NODE_KIND_LABELS,
   richTextBlocks,
   type Appearance,
+  type LabelledLink,
   type ManuscriptNode,
   type MentionIndexEntry,
   type nodeCreateSchema,
@@ -20,8 +21,14 @@ import { badRequest, notFound } from '../../errors';
 import { rebuildSceneMentions } from './mentions';
 
 type NodeRow = typeof manuscriptNodes.$inferSelect;
-const { body: _body, plainText: _plainText, ...treeColumns } = getTableColumns(manuscriptNodes);
-type TreeRow = Omit<NodeRow, 'body' | 'plainText'>;
+// The tree leaves out what only the scene page needs: its text and its soundtrack.
+const {
+  body: _body,
+  plainText: _plainText,
+  soundtrack: _soundtrack,
+  ...treeColumns
+} = getTableColumns(manuscriptNodes);
+type TreeRow = Omit<NodeRow, 'body' | 'plainText' | 'soundtrack'>;
 
 function toNode(row: TreeRow, wordCount = row.wordCount): ManuscriptNode {
   return {
@@ -41,7 +48,7 @@ function toNode(row: TreeRow, wordCount = row.wordCount): ManuscriptNode {
 }
 
 function toScene(row: NodeRow): Scene {
-  return { ...toNode(row), kind: 'scene', body: row.body };
+  return { ...toNode(row), kind: 'scene', body: row.body, soundtrack: row.soundtrack ?? [] };
 }
 
 async function getNodeRow(db: DbOrTx, worldId: string, nodeId: string): Promise<NodeRow> {
@@ -140,18 +147,28 @@ export async function updateNode(
   input: z.output<typeof nodeUpdateSchema>,
 ): Promise<ManuscriptNode> {
   const existing = await getNodeRow(db, worldId, nodeId);
-  const sceneOnly = [input.povId, input.locationId, input.inWorldDate, input.inWorldDay].some(
-    (v) => v !== undefined,
-  );
+  const sceneOnly = [
+    input.povId,
+    input.locationId,
+    input.inWorldDate,
+    input.inWorldDay,
+    input.soundtrack,
+  ].some((v) => v !== undefined);
   if (sceneOnly && existing.kind !== 'scene') {
-    throw badRequest('Only scenes have a POV, location and in-world date');
+    throw badRequest('Only scenes have a POV, location, in-world date and soundtrack');
   }
   for (const entityId of [input.povId, input.locationId]) {
     if (entityId) await assertLiveEntity(db, worldId, entityId);
   }
   const [row] = await db
     .update(manuscriptNodes)
-    .set(input)
+    // No links is stored as nothing, like a scene that never had any.
+    .set({
+      ...input,
+      ...(input.soundtrack
+        ? { soundtrack: input.soundtrack.length ? input.soundtrack : null }
+        : {}),
+    })
     .where(eq(manuscriptNodes.id, existing.id))
     .returning(treeColumns);
   return toNode(row!);
@@ -324,4 +341,18 @@ export async function getSceneBodies(
     .from(manuscriptNodes)
     .where(and(eq(manuscriptNodes.worldId, worldId), eq(manuscriptNodes.kind, 'scene')));
   return new Map(rows.map((r) => [r.id, r.body]));
+}
+
+/** Soundtrack links keyed by scene ID, for the world export; scenes with none are left out. */
+export async function getSceneSoundtracks(
+  db: DbOrTx,
+  worldId: string,
+): Promise<Map<string, LabelledLink[]>> {
+  const rows = await db
+    .select({ id: manuscriptNodes.id, soundtrack: manuscriptNodes.soundtrack })
+    .from(manuscriptNodes)
+    .where(and(eq(manuscriptNodes.worldId, worldId), eq(manuscriptNodes.kind, 'scene')));
+  return new Map(
+    rows.flatMap((r) => (r.soundtrack?.length ? [[r.id, r.soundtrack] as const] : [])),
+  );
 }

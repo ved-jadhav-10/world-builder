@@ -31,6 +31,7 @@ import { ProgressionsPanel } from '@/components/progressions-panel';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityMaps } from '@/components/entity-maps';
+import { HandoutsPanel } from '@/components/handouts-panel';
 import { FieldRenderer } from '@/components/field-renderer';
 import { SaveTemplateDialog } from '@/components/save-template-dialog';
 import { InheritedTraits } from '@/components/inherited-traits';
@@ -561,6 +562,7 @@ function EntityEditor({
             <TagsEditor entity={entity} />
             <AppearsIn entityId={entity.id} />
             <EntityMaps entityId={entity.id} />
+            <HandoutsPanel tie={{ entityId: entity.id }} />
           </aside>
         </div>
 

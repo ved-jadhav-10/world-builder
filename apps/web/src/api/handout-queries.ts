@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Handout, HandoutCreateInput, HandoutUpdateInput } from '@atlas/shared';
+import type {
+  Handout,
+  HandoutCreateInput,
+  HandoutListQuery,
+  HandoutUpdateInput,
+} from '@atlas/shared';
 import { api, apiUpload } from './client';
 
 export const handoutKey = (worldId: string) => ['handouts', worldId] as const;
@@ -12,14 +17,21 @@ export const handoutImageUrl = (worldId: string, handout: Handout, thumbnail = f
  * The handouts this person can see. With `poll`, the list is asked for again every few seconds
  * while the tab is open, which is how a reveal reaches players without anyone reloading.
  */
-export const useHandouts = (worldId: string, options: { poll?: number; enabled?: boolean } = {}) =>
-  useQuery({
-    queryKey: handoutKey(worldId),
-    queryFn: () => api<Handout[]>('GET', `/worlds/${worldId}/handouts`),
+export const useHandouts = (
+  worldId: string,
+  options: { poll?: number; enabled?: boolean; tiedTo?: HandoutListQuery } = {},
+) => {
+  const tiedTo = options.tiedTo;
+  const query = tiedTo ? new URLSearchParams(tiedTo as Record<string, string>).toString() : '';
+  return useQuery({
+    // Under the world's key, so any change to a handout refreshes every list of them.
+    queryKey: query ? [...handoutKey(worldId), query] : handoutKey(worldId),
+    queryFn: () => api<Handout[]>('GET', `/worlds/${worldId}/handouts${query ? `?${query}` : ''}`),
     enabled: options.enabled ?? true,
     refetchInterval: options.poll ?? false,
     refetchIntervalInBackground: false,
   });
+};
 
 export function useCreateHandout(worldId: string) {
   const qc = useQueryClient();

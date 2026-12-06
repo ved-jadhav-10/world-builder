@@ -31,6 +31,7 @@ import {
   type CalendarDef,
   type FieldDefinition,
   type GmWidget,
+  type LabelledLink,
   type MapPoint,
   type MapScale,
   type Relief,
@@ -322,6 +323,8 @@ export const manuscriptNodes = pgTable(
     inWorldDate: text('in_world_date').notNull().default(''),
     /** The same date as a day number in the world's calendar; the text above is a free note. */
     inWorldDay: bigint('in_world_day', { mode: 'number' }),
+    /** Soundtrack links for a scene, the same shape as an entry's; null when it has none. */
+    soundtrack: jsonb('soundtrack').$type<LabelledLink[]>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -833,11 +836,20 @@ export const handouts = pgTable(
     imageWidth: integer('image_width'),
     imageHeight: integer('image_height'),
     imageVersion: integer('image_version').notNull().default(0),
+    /** What the handout belongs to, so it can be shown from there; each is cleared if that goes. */
+    entityId: uuid('entity_id').references(() => entities.id, { onDelete: 'set null' }),
+    sceneId: uuid('scene_id').references(() => manuscriptNodes.id, { onDelete: 'set null' }),
+    mapFeatureId: uuid('map_feature_id').references(() => mapFeatures.id, { onDelete: 'set null' }),
     createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('handouts_world_idx').on(t.worldId, t.revealedAt)],
+  (t) => [
+    index('handouts_world_idx').on(t.worldId, t.revealedAt),
+    index('handouts_entity_idx').on(t.entityId),
+    index('handouts_scene_idx').on(t.sceneId),
+    index('handouts_map_feature_idx').on(t.mapFeatureId),
+  ],
 );
 
 /** A task on the world's to-do list, optionally about one entry. */

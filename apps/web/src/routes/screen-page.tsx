@@ -8,6 +8,7 @@ import {
   NotebookPen,
   Pin,
   Plus,
+  ScrollText,
   Users,
   StickyNote,
   Swords,
@@ -35,6 +36,7 @@ import { errorMessage } from '@/api/client';
 import { useGmScreen, useSaveGmScreen } from '@/api/gm-screen-queries';
 import { useSessions } from '@/api/gm-queries';
 import { useRollTable, useTables } from '@/api/table-queries';
+import { HandoutsWidget } from '@/components/handouts-widget';
 import { InitiativeWidget } from '@/components/initiative-widget';
 import { LootWidget, PartyWidget } from '@/components/party-widgets';
 import { EntityIcon } from '@/components/entity-icon';
@@ -63,6 +65,7 @@ const WIDGET_ICONS: Record<GmWidgetType, ReactNode> = {
   initiative: <Swords />,
   loot: <Coins />,
   party: <Users />,
+  handouts: <ScrollText />,
 };
 
 const newId = () => crypto.randomUUID().slice(0, 8);
@@ -88,6 +91,8 @@ function blankWidget(type: GmWidgetType): GmWidget {
       return { ...base, type, items: [] };
     case 'party':
       return { ...base, type, members: [] };
+    case 'handouts':
+      return { ...base, type };
   }
 }
 
@@ -578,7 +583,7 @@ function ScreenEditor({ screen }: { screen: GmScreen }) {
         <EmptyState icon={<LayoutDashboard />} title="An empty screen">
           <p>
             Add dice, a table roller, pinned entries, a scratchpad, a clock, an initiative tracker,
-            loot, party XP or the current session.
+            loot, party XP, handouts or the current session.
           </p>
         </EmptyState>
       ) : (
@@ -634,6 +639,7 @@ function ScreenEditor({ screen }: { screen: GmScreen }) {
               {widget.type === 'party' ? (
                 <PartyWidget widget={widget} onChange={(patch) => change(widget.id, patch)} />
               ) : null}
+              {widget.type === 'handouts' ? <HandoutsWidget /> : null}
               {widget.type === 'initiative' ? (
                 <InitiativeWidget widget={widget} onChange={(patch) => change(widget.id, patch)} />
               ) : null}

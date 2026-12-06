@@ -1,4 +1,5 @@
 import type { ContinuityFinding } from './continuity';
+import type { LabelledLink } from './fields';
 import type { BoardDoc, BoardKind } from './schemas/boards';
 import type { GmWidget } from './schemas/gm-screen';
 import type { DiceResult } from './dice';
@@ -145,7 +146,7 @@ export interface WorldExport {
     validToDay: number | null;
   }[];
   /** Book > part > chapter > scene, flat with parent links; scenes include their text. */
-  manuscript: (ManuscriptNode & { body: RichTextDoc | null })[];
+  manuscript: (ManuscriptNode & { body: RichTextDoc | null; soundtrack?: LabelledLink[] })[];
   /** Map details and everything drawn on them. The map images themselves are not included. */
   atlas: { maps: AtlasMap[]; features: MapFeature[]; layers: MapLayer[] };
   /** The world's calendar, or null if it still uses the default one. */
@@ -211,6 +212,8 @@ export interface ManuscriptNode {
 export interface Scene extends ManuscriptNode {
   kind: 'scene';
   body: RichTextDoc | null;
+  /** Music for the scene; the GM's own, never part of the reader wiki. */
+  soundtrack: LabelledLink[];
 }
 
 /** Everything a writer needs to highlight and preview mentions in the editor. */
@@ -691,8 +694,36 @@ export interface Handout {
   imageHeight: number | null;
   /** Goes up when the picture changes, so browsers fetch the new one. */
   imageVersion: number;
+  /**
+   * What the handout is tied to, so it can be shown from there. A tie to something the viewer
+   * cannot see (or that is in the trash) comes back null, so it reveals nothing.
+   */
+  entity: HandoutEntityTie | null;
+  /** A manuscript scene; only the GM's view ever has one. */
+  scene: HandoutSceneTie | null;
+  pin: HandoutPinTie | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface HandoutEntityTie {
+  id: string;
+  name: string;
+  typeId: string;
+}
+
+export interface HandoutSceneTie {
+  id: string;
+  title: string;
+}
+
+/** A pin, label, path or region on a map. */
+export interface HandoutPinTie {
+  id: string;
+  mapId: string;
+  mapName: string;
+  /** The pin's own name; empty when it has none. */
+  label: string;
 }
 
 /** One thing to do in a world: write a scene, fix a map, decide a name. */

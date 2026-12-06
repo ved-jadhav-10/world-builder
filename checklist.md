@@ -65,7 +65,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 
 - [x] **GM screen** with widgets: dice, table roller, pinned entries, scratchpad, clocks and the current session (M9), rearranged by dragging (M50).
 - [x] **Session notes and recaps** linked to the entries involved (M9). Live tables in prep notes came in M60.
-- [x] **Player handouts** (text and a picture) revealed to players, who are told within seconds by polling (M20). Still to do: instant push, and handouts tied to scenes, entries and pins [v1].
+- [x] **Player handouts** (text and a picture) revealed to players, who are told within seconds by polling (M20). Handouts tied to entries, scenes and pins, revealed from those pages, the GM screen or a full-screen table view, came in M62. Still to do: instant push.
 - [x] **Shops and merchants:** a "Wares for sale" list on locations and characters, with prices and optional stock (M40). A shop card for players, selling into a character's Possessions, and wares linked to item entries came in M57. Still to do: converting prices between currencies.
 - [x] **Rollable tables:** weighted rows and dice ranges, chained tables, dice expressions in results, pasted-row import, and a **dice roller and roll log** (M8). A roller inside articles and session notes came in M60.
 - [ ] **Entry-aware generators** that read your own world and save results as entries, input variables, culture-based name generators, encounter templates [v2].
@@ -96,7 +96,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [ ] **Real-time co-editing** (Yjs with Hocuspocus), live editing indicators, an activity feed [v2].
 - [ ] **Offline drafting** (y-indexeddb, cached tiles) [v2]; a Tauri **desktop app** [v3].
 - [x] **Boards: a canvas and mood boards** (M52): entry cards, notes, pictures, frames, colour swatches, playable links and labelled arrows, shown to players without what is hidden from them. Built on React Flow (MIT). Still to do: freehand drawing, expanding cards, version history and comments on boards, Pinterest and Unsplash import [v2].
-- [x] **Audio:** soundtrack links (Spotify, YouTube, Tabletop Audio or any web address) on locations, characters and sessions (M42), and a built-in **ambience player** with six scenes of generated music and weather (M48). Linked tracks on YouTube, Spotify and SoundCloud play inside the app (M50). Still to do: links on manuscript scenes.
+- [x] **Audio:** soundtrack links (Spotify, YouTube, Tabletop Audio or any web address) on locations, characters and sessions (M42), and a built-in **ambience player** with six scenes of generated music and weather (M48). Linked tracks on YouTube, Spotify and SoundCloud play inside the app (M50). Links on manuscript scenes came in M62.
 - [ ] **Public API** that can read and write world data [v3]; a **plugin, theme and template marketplace** [v3].
 - [ ] A **commission tracker** for artists [v3].
 

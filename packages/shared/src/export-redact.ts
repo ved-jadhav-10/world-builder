@@ -96,7 +96,15 @@ export function redactWorldExport(data: WorldExport, audience: Audience): WorldE
     ),
     rollTables: data.rollTables.filter((table) => canSee(audience, table.visibility)),
     plotBoards: [],
-    handouts: data.handouts.filter((handout) => canSee(audience, handout.visibility)),
+    // A handout keeps only the ties to things this copy still holds; the manuscript is not in it.
+    handouts: data.handouts
+      .filter((handout) => canSee(audience, handout.visibility))
+      .map((handout) => ({
+        ...handout,
+        entity: handout.entity && entityIds.has(handout.entity.id) ? handout.entity : null,
+        scene: null,
+        pin: handout.pin && features.some((f) => f.id === handout.pin?.id) ? handout.pin : null,
+      })),
     todos: [],
     // Players get the boards shown to them, as they would see them in the app.
     boards:

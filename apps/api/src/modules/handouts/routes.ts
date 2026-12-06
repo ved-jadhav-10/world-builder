@@ -3,6 +3,7 @@ import multipart from '@fastify/multipart';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
   handoutCreateSchema,
+  handoutListQuerySchema,
   handoutParamsSchema,
   handoutUpdateSchema,
   MAX_HANDOUT_BYTES,
@@ -37,8 +38,9 @@ export const handoutRoutes: FastifyPluginAsyncZod = async (app) => {
   const edit = { onRequest: requireRole('editor') };
 
   // Everyone in the world can ask; each audience is told only about what it may see.
-  app.get('/handouts', async (request) =>
-    listHandouts(db, currentWorldId(request), currentAudience(request)),
+  // Optionally only those tied to one entry, scene or map pin (see handoutListQuerySchema).
+  app.get('/handouts', { schema: { querystring: handoutListQuerySchema } }, async (request) =>
+    listHandouts(db, currentWorldId(request), currentAudience(request), request.query),
   );
 
   app.get('/handouts/:id', { schema: { params: handoutParamsSchema } }, async (request) =>
