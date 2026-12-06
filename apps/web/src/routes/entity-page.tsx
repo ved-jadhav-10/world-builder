@@ -477,6 +477,7 @@ function EntityEditor({
                       secret: audience === 'gm',
                       spoiler: audience === 'gm',
                       embeds: true,
+                      tables: audience === 'gm',
                     }}
                   />
                 )}

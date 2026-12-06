@@ -1,10 +1,15 @@
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { CalendarRange, EyeOff, Map as MapIcon } from 'lucide-react';
-import { useMemo } from 'react';
+import { CalendarRange, Dices, EyeOff, Map as MapIcon } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { chapterLabel, spoilerChapterId, wikiChapters } from '@atlas/shared';
+import { toast } from 'sonner';
+import { chapterLabel, spoilerChapterId, wikiChapters, type RollLogEntry } from '@atlas/shared';
 import { useMap } from '@/api/atlas-queries';
+import { errorMessage } from '@/api/client';
+import { useRollTable, useTables } from '@/api/table-queries';
 import { useTimeline } from '@/api/timeline-queries';
+import { RollResult } from '@/components/roll-panel';
+import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/inputs';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { useDates } from '@/lib/use-dates';
@@ -107,6 +112,80 @@ export function MapEmbedView({ node }: NodeViewProps) {
         </Link>
       )}
     </NodeViewWrapper>
+  );
+}
+
+/**
+ * A rollable table inside an article. Only the GM can roll, so anyone else sees nothing. Rolling
+ * goes through the same endpoint as the tables page (so it lands in the roll log) and the result
+ * is kept in this view only: the article itself is never changed.
+ */
+export function TableRollEmbedView({ node }: NodeViewProps) {
+  const { canEdit, audience } = useWorld();
+  const isGm = canEdit && audience === 'gm';
+  return (
+    // No box at all for anyone else, so the article reads as if the roller were not there.
+    <NodeViewWrapper className={isGm ? 'embed-block' : undefined} contentEditable={false}>
+      {isGm ? <TableRoller tableId={String(node.attrs.tableId ?? '')} /> : null}
+    </NodeViewWrapper>
+  );
+}
+
+function TableRoller({ tableId }: { tableId: string }) {
+  const { world, base } = useWorld();
+  const { data: tables, isPending } = useTables(world.id);
+  const rollTable = useRollTable(world.id);
+  const [last, setLast] = useState<RollLogEntry | null>(null);
+  const [share, setShare] = useState(false);
+  const table = tables?.find((t) => t.id === tableId);
+
+  if (isPending) return <p className="text-sm text-muted-foreground">Loading the table…</p>;
+  if (!table) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Dices className="size-4" /> This table was deleted.
+      </p>
+    );
+  }
+
+  const roll = () =>
+    rollTable.mutate(
+      { tableId: table.id, visibility: share ? 'player' : 'gm' },
+      { onSuccess: setLast, onError: (e) => toast.error(errorMessage(e)) },
+    );
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <Button size="sm" onClick={roll} disabled={rollTable.isPending || table.rowCount < 1}>
+          <Dices /> Roll
+        </Button>
+        <Link
+          to={`${base}/tables/${table.id}`}
+          className="font-medium no-underline"
+          draggable={false}
+        >
+          {table.name}
+        </Link>
+        <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={share}
+            onChange={(event) => setShare(event.target.checked)}
+            className="size-4 accent-primary"
+          />
+          Show to the players
+        </label>
+      </div>
+      {table.rowCount < 1 ? (
+        <p className="text-xs text-muted-foreground">This table has no rows yet.</p>
+      ) : null}
+      {last ? (
+        <div className="rounded-lg border bg-muted/40 p-3 text-sm" aria-live="polite">
+          <RollResult entry={last} />
+        </div>
+      ) : null}
+    </div>
   );
 }
 

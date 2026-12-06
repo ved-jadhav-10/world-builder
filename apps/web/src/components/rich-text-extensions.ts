@@ -3,6 +3,7 @@ import { SECRET_BLOCK_NODE, SPOILER_BLOCK_NODE } from '@atlas/shared';
 import {
   MapEmbedView,
   SpoilerBlockView,
+  TableRollEmbedView,
   TimelineEmbedView,
 } from '@/components/rich-text-embed-views';
 
@@ -58,6 +59,25 @@ export const MapEmbed = Node.create({
     mergeAttributes({ 'data-map-embed': 'true', 'data-map-id': HTMLAttributes.mapId }),
   ],
   addNodeView: () => ReactNodeViewRenderer(MapEmbedView),
+});
+
+/**
+ * A rollable table the GM can roll from inside the article. Only the table's id is stored; the
+ * name and the results are fetched (and rolled) when viewed, so nothing about the table is
+ * written into the article or its exports.
+ */
+export const TableRollEmbed = Node.create({
+  name: 'tableRoll',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes: () => ({ tableId: { default: '' } }),
+  parseHTML: () => [{ tag: 'div[data-table-roll]' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'div',
+    mergeAttributes({ 'data-table-roll': 'true', 'data-table-id': HTMLAttributes.tableId }),
+  ],
+  addNodeView: () => ReactNodeViewRenderer(TableRollEmbedView),
 });
 
 /** A short list of dated entries (all, or one type) shown inside an article. */

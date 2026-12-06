@@ -729,6 +729,13 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** shared tests (selling, merging, link redaction, the export), 15 API tests (sale, stock, stale list, buyer without possessions, roles and previews, hidden links, the migration run twice), and the related entity, revision and visibility tests.
 - **Limits:** the server does not check on save that a linked entry is in the same world (it only hides such links); history and search describe possessions in shop words ("3 in stock"); no currency conversion. Not tried in a browser yet.
 
+## Milestone 60 (A table roller inside articles and session notes): done
+
+- **Rolling from the page:** a GM can put a rollable table into any article, session notes included (the dice button in the editor's toolbar, then pick a table). It shows the table's name, a Roll button, a "Show to the players" box and the latest result, drawn by the same `RollResult` as the tables page. A roll goes through the tables' own endpoint, so it lands in the roll log, shared with players or not; the result is never written into the article, so rolling works on a page that is only being read.
+- **Who sees it:** only the GM. Players see nothing at all (no empty box), the reader wiki drops it as an unknown node, and the Markdown export leaves it out, so a hidden table is never hinted at. A deleted table shows "This table was deleted." to the GM. JSON: `{ type: 'tableRoll', attrs: { tableId } }`.
+- **Verified:** typecheck, lint and a Markdown export test. Not tried in a browser yet.
+- **Deferred:** rolling inside the manuscript's scenes (they use a different editor), and showing a result to players as a handout.
+
 ## Milestone 58 (Exports that keep secrets, in every format): done
 
 - **Story bible for an audience:** the story-bible PDF takes the same "Export for" choice as the JSON and Markdown exports (`?audience=player|reader|public`) and goes through the same redaction (`exportWorld` with an audience), so a players' copy holds only what players can see and no manuscript outline. Its cover says who it is for and the file name ends in `-player`, `-reader` or `-public`.

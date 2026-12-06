@@ -133,6 +133,10 @@ function block(node: Node): string | null {
       return '*[An embedded map]*';
     case 'timelineEmbed':
       return '*[An embedded timeline]*';
+    case 'tableRoll':
+      // A button that rolls a GM table: it means nothing on paper, and must not hint that a
+      // (possibly hidden) table exists.
+      return null;
     case 'doc':
     case 'listItem':
       return blocks(node.content).join('\n\n');

@@ -10,6 +10,7 @@ import { Placeholder } from '@tiptap/extensions';
 import {
   Bold,
   CalendarRange,
+  Dices,
   Heading2,
   EyeOff,
   Heading3,
@@ -27,10 +28,12 @@ import {
 import { useState } from 'react';
 import type { RichTextDoc } from '@atlas/shared';
 import { useMaps } from '@/api/atlas-queries';
+import { useTables } from '@/api/table-queries';
 import {
   MapEmbed,
   SecretBlock,
   SpoilerBlock,
+  TableRollEmbed,
   TimelineEmbed,
 } from '@/components/rich-text-extensions';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -76,6 +79,8 @@ export interface LoreFeatures {
   /** A block the reader wiki shows only after a chapter (GM only: it needs the manuscript). */
   spoiler?: boolean;
   embeds?: boolean;
+  /** A rollable table the GM can roll from the article (GM only: players cannot roll). */
+  tables?: boolean;
 }
 
 function EmbedMenu({ editor }: { editor: Editor }) {
@@ -145,6 +150,56 @@ function EmbedMenu({ editor }: { editor: Editor }) {
             ))}
           </NativeSelect>
         </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** Picks one of the world's rollable tables to put in the article as a roller. */
+function TableRollMenu({ editor }: { editor: Editor }) {
+  const { world } = useWorld();
+  const { data: tables = [] } = useTables(world.id);
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title="Add a table to roll"
+          aria-label="Add a table to roll"
+          onMouseDown={(e) => e.preventDefault()}
+          className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <Dices className="size-4" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 space-y-1.5">
+        <p className="flex items-center gap-1.5 text-sm font-medium">
+          <Dices className="size-4" /> A table to roll
+        </p>
+        <NativeSelect
+          aria-label="Table to roll"
+          value=""
+          onChange={(event) => {
+            if (!event.target.value) return;
+            editor
+              .chain()
+              .focus()
+              .insertContent({ type: 'tableRoll', attrs: { tableId: event.target.value } })
+              .run();
+            setOpen(false);
+          }}
+        >
+          <option value="">{tables.length ? 'Choose a table…' : 'No tables yet'}</option>
+          {tables.map((table) => (
+            <option key={table.id} value={table.id}>
+              {table.name}
+            </option>
+          ))}
+        </NativeSelect>
+        <p className="text-xs text-muted-foreground">
+          Shows a Roll button in the article. Only you see it, and rolls go in the roll log.
+        </p>
       </PopoverContent>
     </Popover>
   );
@@ -238,6 +293,7 @@ export function Toolbar({ editor, features }: { editor: Editor; features?: LoreF
         />
       ) : null}
       {features?.embeds ? <EmbedMenu editor={editor} /> : null}
+      {features?.tables ? <TableRollMenu editor={editor} /> : null}
       <span className="ml-auto" />
       <ToolbarButton
         icon={Undo2}
@@ -282,6 +338,7 @@ export function RichTextEditor({
       SpoilerBlock,
       MapEmbed,
       TimelineEmbed,
+      TableRollEmbed,
     ],
     content: (value ?? undefined) as JSONContent | undefined,
     editable,

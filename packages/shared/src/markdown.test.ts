@@ -19,6 +19,12 @@ describe('richTextToMarkdown', () => {
     expect(md(p())).toBe('');
   });
 
+  it('leaves a rollable table embed out, so a hidden table is not hinted at', () => {
+    const embed = { type: 'tableRoll', attrs: { tableId: 'abc' } };
+    expect(md(p(text('Before.')), embed, p(text('After.')))).toBe('Before.\n\nAfter.');
+    expect(md(embed)).toBe('');
+  });
+
   it('separates paragraphs with a blank line', () => {
     expect(md(p(text('One.')), p(text('Two.')))).toBe('One.\n\nTwo.');
   });
