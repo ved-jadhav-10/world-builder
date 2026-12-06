@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { ManuscriptNode, RichTextDoc } from '@atlas/shared';
+import { stripSecretBlocks, type ManuscriptNode, type RichTextDoc } from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
 import { worlds } from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
@@ -14,16 +14,24 @@ export interface ManuscriptSource {
   chosen: ManuscriptNode[];
 }
 
-/** What a manuscript export needs, in one place: the books to write out and their text. */
+/**
+ * What a manuscript export needs, in one place: the books to write out and their text. With
+ * `leaveOutSecrets` (a copy for beta readers) secret blocks are taken out of every scene, so no
+ * exporter can write them into a file.
+ */
 export async function loadManuscriptSource(
   db: DbOrTx,
   worldId: string,
   bookId?: string,
+  leaveOutSecrets = false,
 ): Promise<ManuscriptSource> {
   const [world] = await db.select().from(worlds).where(eq(worlds.id, worldId));
   if (!world) throw notFound('World');
   const tree = await listTree(db, worldId);
-  const bodies = await getSceneBodies(db, worldId);
+  const allBodies = await getSceneBodies(db, worldId);
+  const bodies = leaveOutSecrets
+    ? new Map([...allBodies].map(([id, body]) => [id, stripSecretBlocks(body)]))
+    : allBodies;
   const children = new Map<string | null, ManuscriptNode[]>();
   for (const node of tree) {
     children.set(node.parentId, [...(children.get(node.parentId) ?? []), node]);

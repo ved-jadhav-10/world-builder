@@ -96,6 +96,7 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
       const { filename, data } = await buildManuscriptEpub(db, currentWorldId(request), {
         bookId: request.query.bookId,
         author: request.query.author ?? currentUser(request).name,
+        leaveOutSecrets: request.query.leaveOutSecrets,
       });
       return reply
         .header('content-type', 'application/epub+zip')
@@ -144,6 +145,7 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
       const { filename, data, contentType } = await buildScriptExport(db, currentWorldId(request), {
         kind: request.query.kind,
         bookId: request.query.bookId,
+        leaveOutSecrets: request.query.leaveOutSecrets,
         author: request.query.author ?? currentUser(request).name,
       });
       return reply
@@ -156,13 +158,22 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  // Every entry, the timeline and the manuscript outline as a printable reference. It holds
-  // GM-only material, so it needs edit rights.
+  // Every entry, the timeline and the manuscript outline as a printable reference. By default it
+  // holds GM-only material, so it needs edit rights; `?audience=` hands out a copy with only what
+  // that audience can see (and no manuscript outline), by the same redaction as the JSON export.
   app.get(
     '/export/story-bible.pdf',
-    { onRequest: requireRole('editor'), config: limits.export },
+    {
+      onRequest: requireRole('editor'),
+      config: limits.export,
+      schema: { querystring: audienceExportQuerySchema },
+    },
     async (request, reply) => {
-      const { filename, data } = await buildStoryBiblePdf(db, currentWorldId(request));
+      const { filename, data } = await buildStoryBiblePdf(
+        db,
+        currentWorldId(request),
+        request.query.audience,
+      );
       return reply
         .header('content-type', 'application/pdf')
         .header(

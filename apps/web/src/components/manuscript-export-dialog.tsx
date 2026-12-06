@@ -30,11 +30,16 @@ export function ManuscriptExportDialog({ trigger }: { trigger: ReactNode }) {
   const [format, setFormat] = useState<'manuscript' | 'clean'>('manuscript');
   const [paper, setPaper] = useState<'letter' | 'a4'>('letter');
   const [author, setAuthor] = useState('');
+  const [leaveOutSecrets, setLeaveOutSecrets] = useState(false);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    const common = { bookId: bookId || undefined, author: author.trim() || undefined };
+    const common = {
+      bookId: bookId || undefined,
+      author: author.trim() || undefined,
+      leaveOutSecrets,
+    };
     try {
       if (kind === 'epub') await downloadManuscriptEpub(world, common);
       else if (kind === 'screenplay' || kind === 'comic') {
@@ -54,7 +59,7 @@ export function ManuscriptExportDialog({ trigger }: { trigger: ReactNode }) {
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent
         title="Export the manuscript"
-        description="Your scenes in reading order, as a Word document, a PDF, an e-book, or laid out as a screenplay or comic script to adapt. It includes every scene, so it is for you to share, not for players."
+        description="Your scenes in reading order, as a Word document, a PDF, an e-book, or laid out as a screenplay or comic script to adapt. It includes every scene, so it is for you to share, not for players. Tick the box below to send a copy without your secrets."
       >
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
@@ -125,6 +130,22 @@ export function ManuscriptExportDialog({ trigger }: { trigger: ReactNode }) {
               placeholder={session?.user.name ?? 'Your name'}
               onChange={(event) => setAuthor(event.target.value)}
             />
+          </div>
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={leaveOutSecrets}
+                onChange={(event) => setLeaveOutSecrets(event.target.checked)}
+              />
+              Leave out secret blocks and notes
+            </label>
+            <p className="text-xs text-muted-foreground">
+              For a copy to send to beta readers. Secret blocks are removed from your scenes, and
+              the screenplay and comic script drop each scene's synopsis and viewpoint note. Leave
+              it off for your own full copy.
+            </p>
           </div>
           <DialogFooter className="mt-0">
             <Button type="submit" disabled={busy}>

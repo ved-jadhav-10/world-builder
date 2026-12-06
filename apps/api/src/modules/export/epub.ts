@@ -96,12 +96,13 @@ function collectChapters(
 export async function buildManuscriptEpub(
   db: DbOrTx,
   worldId: string,
-  options: { bookId?: string; author: string },
+  options: { bookId?: string; author: string; leaveOutSecrets?: boolean },
 ): Promise<{ filename: string; data: Uint8Array }> {
   const { worldName, children, bodies, chosen } = await loadManuscriptSource(
     db,
     worldId,
     options.bookId,
+    options.leaveOutSecrets,
   );
 
   const author = options.author.trim() || 'Author';

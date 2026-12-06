@@ -19,12 +19,13 @@ export type ScriptKind = 'screenplay' | 'comic';
 export async function buildScriptExport(
   db: DbOrTx,
   worldId: string,
-  options: { kind: ScriptKind; bookId?: string; author: string },
+  options: { kind: ScriptKind; bookId?: string; author: string; leaveOutSecrets?: boolean },
 ): Promise<{ filename: string; data: string; contentType: string }> {
   const { worldName, children, bodies, chosen } = await loadManuscriptSource(
     db,
     worldId,
     options.bookId,
+    options.leaveOutSecrets,
   );
 
   // Scenes name a place and a viewpoint by entry; one lookup gives the names.
@@ -66,10 +67,10 @@ export async function buildScriptExport(
           .filter((kid) => kid.kind === 'scene')
           .map((scene) => ({
             title: scene.title,
-            summary: scene.summary,
+            summary: options.leaveOutSecrets ? '' : scene.summary,
             location: scene.locationId ? (names.get(scene.locationId) ?? null) : null,
             date: scene.inWorldDate,
-            pov: scene.povId ? (names.get(scene.povId) ?? null) : null,
+            pov: scene.povId && !options.leaveOutSecrets ? (names.get(scene.povId) ?? null) : null,
             blocks: richTextToBlocks(bodies.get(scene.id) ?? null),
           })),
       })),

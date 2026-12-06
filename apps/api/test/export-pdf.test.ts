@@ -181,3 +181,123 @@ describe('story bible PDF', () => {
     expect((await player.api.get(`${w}/export/story-bible.pdf`)).statusCode).toBe(403);
   });
 });
+
+describe('manuscript PDF for beta readers', () => {
+  it('keeps secret blocks by default and leaves them out with leaveOutSecrets', async () => {
+    const { api, w, node, write } = await setup();
+    const book = await node('book', 'The Salt Road');
+    const chapter = await node('chapter', 'The Docks', book.id);
+    const scene = await node('scene', 'Arrival', chapter.id);
+    await write(
+      scene.id,
+      doc(para(text('Mira reached the docks.')), {
+        type: 'secretBlock',
+        content: [para(text('Mira is the lost heir.'))],
+      }),
+    );
+    expect(pdfText((await api.get(`${w}/export/manuscript.pdf`)).rawPayload)).toContain(
+      'lost heir',
+    );
+    const res = await api.get(`${w}/export/manuscript.pdf?leaveOutSecrets=true`);
+    expect(res.statusCode, res.body).toBe(200);
+    const words = pdfText(res.rawPayload);
+    expect(words).not.toContain('lost heir');
+    expect(words).toContain('Mira reached the docks.');
+  });
+});
+
+describe('story bible PDF for an audience', () => {
+  async function world() {
+    const ctx = await setup();
+    const { api, w } = ctx;
+    const type = ctx.types.find((t) => t.key === 'character')!;
+    const patched = await api.patch(`${w}/entity-types/${type.id}`, {
+      fieldSchema: [
+        ...type.fieldSchema,
+        { key: 'true_name', label: 'True name', type: 'text', gmOnly: true },
+      ],
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    const make = async (name: string, visibility: string, extra: object = {}) => {
+      const res = await api.post(`${w}/entities`, {
+        typeId: type.id,
+        name,
+        visibility,
+        ...extra,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json<Entity>();
+    };
+    const hero = await make('Open Hero', 'public', {
+      summary: 'Known to everyone.',
+      fields: { true_name: 'Zarahel' },
+      body: doc(para(text('Known to all.')), {
+        type: 'secretBlock',
+        content: [para(text('Secretly a spy.'))],
+      }),
+    });
+    const ally = await make('Player Ally', 'player');
+    const reader = await make('Reader Friend', 'reader');
+    const villain = await make('GM Villain', 'gm');
+    const rels = (await api.get(`${w}/relationship-types`)).json<{ id: string; key: string }[]>();
+    const typeId = rels.find((t) => t.key === 'ally_of')!.id;
+    await api.post(`${w}/relationships`, { sourceId: hero.id, targetId: ally.id, typeId });
+    await api.post(`${w}/relationships`, { sourceId: hero.id, targetId: villain.id, typeId });
+    await ctx.story();
+    return { ...ctx, hero, ally, reader, villain };
+  }
+
+  it('keeps the GM-only material in the default copy', async () => {
+    const { api, w } = await world();
+    const words = pdfText((await api.get(`${w}/export/story-bible.pdf`)).rawPayload);
+    for (const kept of ['GM Villain', 'Secretly a spy.', 'Zarahel', 'Reader Friend']) {
+      expect(words, kept).toContain(kept);
+    }
+  });
+
+  it('holds only what players can see, with no secrets, GM fields or manuscript', async () => {
+    const { api, w } = await world();
+    const res = await api.get(`${w}/export/story-bible.pdf?audience=player`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(String(res.headers['content-disposition'])).toContain('story-bible-player.pdf');
+    const words = pdfText(res.rawPayload);
+    for (const kept of ['Story bible for players', 'Open Hero', 'Known to all.', 'Player Ally']) {
+      expect(words, kept).toContain(kept);
+    }
+    for (const gone of [
+      'GM Villain',
+      'Reader Friend',
+      'Secretly a spy',
+      'Zarahel',
+      'True name',
+      'Manuscript outline',
+      'Mira lands.',
+    ]) {
+      expect(words, gone).not.toContain(gone);
+    }
+  });
+
+  it('gives readers and the public their own slices, and refuses a bad audience', async () => {
+    const { api, w } = await world();
+    const reader = pdfText(
+      (await api.get(`${w}/export/story-bible.pdf?audience=reader`)).rawPayload,
+    );
+    expect(reader).toContain('Reader Friend');
+    expect(reader).not.toContain('Player Ally');
+    const everyone = pdfText(
+      (await api.get(`${w}/export/story-bible.pdf?audience=public`)).rawPayload,
+    );
+    expect(everyone).toContain('Open Hero');
+    expect(everyone).not.toContain('Player Ally');
+    expect(everyone).not.toContain('Reader Friend');
+    expect((await api.get(`${w}/export/story-bible.pdf?audience=gm`)).statusCode).toBe(400);
+  });
+
+  it('is still for editors only when an audience is chosen', async () => {
+    const { w, player } = await world();
+    expect((await player.api.get(`${w}/export/story-bible.pdf?audience=player`)).statusCode).toBe(
+      403,
+    );
+  });
+});

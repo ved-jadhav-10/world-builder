@@ -153,7 +153,7 @@ export function WorldSettingsPage() {
           </Button>
           <Button
             variant="outline"
-            onClick={() => onExport((w) => downloadStoryBible(w))}
+            onClick={() => onExport(downloadStoryBible)}
             disabled={exporting}
           >
             <FileText /> Story bible (PDF)
@@ -168,10 +168,11 @@ export function WorldSettingsPage() {
         </div>
         <p className="text-xs text-muted-foreground">
           The Markdown zip is one note per entry with links between them, ready to open in Obsidian,
-          plus your pictures and the JSON. By default both include GM-only content; pick Players,
+          plus your pictures and the JSON. By default these include GM-only content; pick Players,
           Readers or The public to get a copy with only what they can see (no secret blocks, no
-          manuscript, no GM notes). The story bible and manuscript exports are always the full, GM
-          version.
+          manuscript, no GM notes). The story bible follows the same choice. The manuscript exports
+          are always your own scenes; use "Leave out secret blocks and notes" in their dialog for a
+          beta-reader copy.
         </p>
       </section>
 

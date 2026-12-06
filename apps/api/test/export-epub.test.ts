@@ -184,3 +184,30 @@ describe('manuscript export as EPUB', () => {
     expect((await other.api.get(`${w}/export/manuscript.epub`)).statusCode).toBe(404);
   });
 });
+
+describe('EPUB export for beta readers', () => {
+  it('keeps secret blocks by default and leaves them out with leaveOutSecrets', async () => {
+    const { node, write, download, open } = await setup();
+    const book = await node('book', 'The Salt Road');
+    const chapter = await node('chapter', 'The Docks', book.id);
+    const scene = await node('scene', 'Arrival', chapter.id);
+    await write(
+      scene.id,
+      doc(para(text('Mira reached the docks.')), {
+        type: 'secretBlock',
+        content: [para(text('Mira is the lost heir.'))],
+      }),
+    );
+    const everything = (payload: Buffer) => {
+      const { files, part } = open(payload);
+      return Object.keys(files).map(part).join('\n');
+    };
+
+    expect(everything((await download()).rawPayload)).toContain('Mira is the lost heir.');
+    const res = await download('?leaveOutSecrets=true');
+    expect(res.statusCode, res.body).toBe(200);
+    const clean = everything(res.rawPayload);
+    expect(clean).not.toContain('lost heir');
+    expect(clean).toContain('Mira reached the docks.');
+  });
+});

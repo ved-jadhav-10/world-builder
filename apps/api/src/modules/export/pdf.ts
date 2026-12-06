@@ -13,6 +13,7 @@ import {
   type RichTextDoc,
   type TextRun as Run,
   type WorldExport,
+  type Audience,
 } from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
 import { badRequest } from '../../errors';
@@ -199,6 +200,7 @@ export async function buildManuscriptPdf(
     db,
     worldId,
     options.bookId,
+    options.leaveOutSecrets,
   );
   const author = options.author.trim() || 'Author';
   const look = LOOKS[options.format];
@@ -283,6 +285,14 @@ export async function buildManuscriptPdf(
 
 const BIBLE = { body: 10.5, gap: 5 } as const;
 
+/** How the cover names who a story bible is for. */
+const FOR_AUDIENCE: Record<Audience, string> = {
+  gm: 'the GM',
+  player: 'players',
+  reader: 'readers',
+  public: 'the public',
+};
+
 function heading(doc: Doc, text: string, size: number, color = '#111827') {
   doc
     .font('Helvetica-Bold')
@@ -344,13 +354,16 @@ function room(doc: Doc, height: number) {
 
 /**
  * The whole world as a printable reference: every entry by type with its details and notes, the
- * timeline, and an outline of the manuscript. It holds GM-only material, so it is for editors.
+ * timeline, and an outline of the manuscript. For the GM it holds GM-only material, so it is for
+ * editors. For an audience it is the same world export, redacted the same way (see
+ * `redactWorldExport`), so it holds only what that audience can see and has no manuscript outline.
  */
 export async function buildStoryBiblePdf(
   db: DbOrTx,
   worldId: string,
+  audience: Audience = 'gm',
 ): Promise<{ filename: string; data: Buffer }> {
-  const data: WorldExport = await exportWorld(db, worldId);
+  const data: WorldExport = await exportWorld(db, worldId, audience);
   const calendar = data.calendar?.definition ?? DEFAULT_CALENDAR;
   const when = (day: number) => formatDate(calendar, day);
   const names = new Map(data.entities.map((e) => [e.id, e.name]));
@@ -375,7 +388,10 @@ export async function buildStoryBiblePdf(
     .font('Helvetica')
     .fontSize(14)
     .fillColor('#6b7280')
-    .text('Story bible', { align: 'center', paragraphGap: 16 });
+    .text(audience === 'gm' ? 'Story bible' : `Story bible for ${FOR_AUDIENCE[audience]}`, {
+      align: 'center',
+      paragraphGap: 16,
+    });
   doc.fillColor('#111827');
   if (data.world.description) {
     doc
@@ -521,5 +537,8 @@ export async function buildStoryBiblePdf(
   }
   doc.flushPages();
   doc.end();
-  return { filename: `${safeName(data.world.name, 'world')}-story-bible.pdf`, data: await done };
+  return {
+    filename: `${safeName(data.world.name, 'world')}-story-bible${audience === 'gm' ? '' : `-${audience}`}.pdf`,
+    data: await done,
+  };
 }

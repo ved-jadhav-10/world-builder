@@ -88,7 +88,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **Field-level visibility:** a field can be marked GM only in the type editor (M45); block-level visibility came with secret blocks (M37). Still to do: fields shown to players only after a date or chapter (see spoiler gating).
 - [x] **Public reader wiki** of a world's public entries, with an optional **password** for beta readers; AI crawlers asked to stay out (M49). Off in production until `PUBLIC_WIKIS=true`. Still to do: maps, timeline and graph on the wiki, a password per page, server-side rendering for search engines.
 - [x] **Progression-driven spoiler-safe wiki:** readers say which chapter they have reached and see every entry, name and link as it stood then (M49). Still to do: remembering progress for signed-in readers.
-- [x] **Export only what players can see:** the JSON and Markdown exports take an audience (players, readers or the public) and hold only what that audience can see (M43). Still to do: the same for the story-bible PDF and the manuscript exports.
+- [x] **Export only what players can see:** the JSON and Markdown exports take an audience (players, readers or the public) and hold only what that audience can see (M43). The story-bible PDF follows the same choice, and the manuscript exports can leave out secret blocks for beta readers (M58).
 - [ ] **Later publishing:** per-world analytics, white-label, followers and notifications, featured worlds, challenges and prompts [v2]; custom domains, supporter tiers, a reading storefront [v3].
 
 ## G. Collaboration and platform

@@ -306,6 +306,7 @@ export async function buildManuscriptDocx(
     db,
     worldId,
     options.bookId,
+    options.leaveOutSecrets,
   );
 
   const author = options.author.trim() || 'Author';

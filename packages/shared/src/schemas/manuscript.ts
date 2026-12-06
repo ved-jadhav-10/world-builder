@@ -60,11 +60,21 @@ export type SceneBodyInput = z.input<typeof sceneBodySchema>;
 export const MANUSCRIPT_FORMATS = ['manuscript', 'clean'] as const;
 export const MANUSCRIPT_PAPERS = ['letter', 'a4'] as const;
 
+/**
+ * `?leaveOutSecrets=true`: a copy for beta readers, with secret blocks and the author's own notes
+ * (a scene's synopsis and viewpoint note in the script formats) left out. Off by default, which
+ * is the author's full copy.
+ */
+export const leaveOutSecretsSchema = z
+  .preprocess((v) => v === true || v === 'true', z.boolean())
+  .default(false);
+
 /** The manuscript as a script: a screenplay (Fountain) or a comic script. */
 export const scriptExportQuerySchema = z.object({
   kind: z.enum(['screenplay', 'comic']).default('screenplay'),
   bookId: idSchema.optional(),
   author: z.string().trim().max(100).optional(),
+  leaveOutSecrets: leaveOutSecretsSchema,
 });
 
 export const manuscriptExportQuerySchema = z.object({
@@ -75,6 +85,7 @@ export const manuscriptExportQuerySchema = z.object({
   paper: z.enum(MANUSCRIPT_PAPERS).default('letter'),
   /** Printed on the title page and in the header; the signed-in name when left out. */
   author: z.string().trim().max(100).optional(),
+  leaveOutSecrets: leaveOutSecretsSchema,
 });
 export type ManuscriptExportQuery = z.output<typeof manuscriptExportQuerySchema>;
 
@@ -82,4 +93,5 @@ export type ManuscriptExportQuery = z.output<typeof manuscriptExportQuerySchema>
 export const epubExportQuerySchema = manuscriptExportQuerySchema.pick({
   bookId: true,
   author: true,
+  leaveOutSecrets: true,
 });

@@ -75,3 +75,36 @@ describe('manuscript as a script', () => {
     expect((await api.get(`${w}/export/manuscript-script`)).statusCode).toBe(400);
   });
 });
+
+describe('manuscript script for beta readers', () => {
+  it('leaves out secret blocks, the synopsis and the viewpoint note with leaveOutSecrets', async () => {
+    const { api, w, entry, node } = await setup();
+    const mira = await entry('character', 'Mira');
+    const book = await node('book', 'The Salt Road');
+    const chapter = await node('chapter', 'The Docks', book.id);
+    const scene = await node('scene', 'Arrival', chapter.id);
+    await api.patch(`${w}/manuscript/nodes/${scene.id}`, {
+      povId: mira.id,
+      summary: 'Mira learns she is the lost heir.',
+    });
+    await api.put(`${w}/manuscript/scenes/${scene.id}/body`, {
+      body: doc(para('Mira reached the docks.'), {
+        type: 'secretBlock',
+        content: [para('The harbourmaster is her father.')],
+      }),
+    });
+
+    for (const kind of ['screenplay', 'comic']) {
+      const full = await api.get(`${w}/export/manuscript-script?kind=${kind}`);
+      expect(full.body, kind).toContain('harbourmaster is her father');
+      expect(full.body, kind).toContain('lost heir');
+
+      const res = await api.get(`${w}/export/manuscript-script?kind=${kind}&leaveOutSecrets=true`);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.body, kind).not.toContain('harbourmaster');
+      expect(res.body, kind).not.toContain('lost heir');
+      expect(res.body, kind).not.toContain('point of view');
+      expect(res.body, kind).toContain('Mira reached the docks.');
+    }
+  });
+});

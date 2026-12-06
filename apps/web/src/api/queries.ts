@@ -399,11 +399,13 @@ export const downloadManuscriptDocx = (
     format: 'manuscript' | 'clean';
     paper: 'letter' | 'a4';
     author?: string;
+    leaveOutSecrets?: boolean;
   },
 ) => {
   const query = new URLSearchParams({ format: options.format, paper: options.paper });
   if (options.bookId) query.set('bookId', options.bookId);
   if (options.author) query.set('author', options.author);
+  if (options.leaveOutSecrets) query.set('leaveOutSecrets', 'true');
   return download(
     `/worlds/${world.id}/export/manuscript.docx?${query}`,
     `${world.slug}-manuscript-${today()}.docx`,
@@ -418,11 +420,13 @@ export const downloadManuscriptPdf = (
     format: 'manuscript' | 'clean';
     paper: 'letter' | 'a4';
     author?: string;
+    leaveOutSecrets?: boolean;
   },
 ) => {
   const query = new URLSearchParams({ format: options.format, paper: options.paper });
   if (options.bookId) query.set('bookId', options.bookId);
   if (options.author) query.set('author', options.author);
+  if (options.leaveOutSecrets) query.set('leaveOutSecrets', 'true');
   return download(
     `/worlds/${world.id}/export/manuscript.pdf?${query}`,
     `${world.slug}-manuscript-${today()}.pdf`,
@@ -432,32 +436,39 @@ export const downloadManuscriptPdf = (
 /** Downloads the manuscript laid out as a screenplay (Fountain) or a comic script. */
 export const downloadManuscriptScript = (
   world: World,
-  options: { kind: 'screenplay' | 'comic'; bookId?: string; author?: string },
+  options: {
+    kind: 'screenplay' | 'comic';
+    bookId?: string;
+    author?: string;
+    leaveOutSecrets?: boolean;
+  },
 ) => {
   const query = new URLSearchParams({ kind: options.kind });
   if (options.bookId) query.set('bookId', options.bookId);
   if (options.author) query.set('author', options.author);
+  if (options.leaveOutSecrets) query.set('leaveOutSecrets', 'true');
   return download(
     `/worlds/${world.id}/export/manuscript-script?${query}`,
     `${world.slug}-${options.kind === 'screenplay' ? 'screenplay.fountain' : 'comic-script.txt'}`,
   );
 };
 
-/** Downloads the whole world as a printable story bible (PDF). */
-export const downloadStoryBible = (world: World) =>
+/** Downloads the whole world as a printable story bible (PDF), for the GM or for an audience. */
+export const downloadStoryBible = (world: World, audience: ExportAudience = 'gm') =>
   download(
-    `/worlds/${world.id}/export/story-bible.pdf`,
-    `${world.slug}-story-bible-${today()}.pdf`,
+    `/worlds/${world.id}/export/story-bible.pdf${audienceQuery(audience)}`,
+    `${world.slug}-story-bible${audienceSuffix(audience)}-${today()}.pdf`,
   );
 
 /** Downloads the manuscript as an EPUB for e-readers. */
 export const downloadManuscriptEpub = (
   world: World,
-  options: { bookId?: string; author?: string },
+  options: { bookId?: string; author?: string; leaveOutSecrets?: boolean },
 ) => {
   const query = new URLSearchParams();
   if (options.bookId) query.set('bookId', options.bookId);
   if (options.author) query.set('author', options.author);
+  if (options.leaveOutSecrets) query.set('leaveOutSecrets', 'true');
   return download(
     `/worlds/${world.id}/export/manuscript.epub?${query}`,
     `${world.slug}-manuscript-${today()}.epub`,

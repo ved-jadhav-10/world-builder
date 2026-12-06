@@ -721,6 +721,13 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** parser tests against the real export, API tests for the new route, and Chrome checks (JSON and picture, JSON only, wrong files, a picture of the wrong shape, a failure part-way) with pins checked against the Azgaar picture.
 - **Deferred:** a state's smaller islands and enclaves (only its largest outline is kept), provinces, cultures, religions and biomes, river widths, and Azgaar's own `.map` save file.
 
+## Milestone 58 (Exports that keep secrets, in every format): done
+
+- **Story bible for an audience:** the story-bible PDF takes the same "Export for" choice as the JSON and Markdown exports (`?audience=player|reader|public`) and goes through the same redaction (`exportWorld` with an audience), so a players' copy holds only what players can see and no manuscript outline. Its cover says who it is for and the file name ends in `-player`, `-reader` or `-public`.
+- **Manuscript copies for beta readers:** Word, PDF, EPUB and the screenplay and comic script take `leaveOutSecrets=true` ("Leave out secret blocks and notes" in the export dialog). Secret blocks are stripped once in `loadManuscriptSource`, so every format gets it; the script formats also drop each scene's synopsis and viewpoint note. The other formats never wrote notes, synopses or comments.
+- **Verified:** API tests for each format both ways and for the story bible's player, reader and public copies (no GM-only entry, field, secret block or outline in the text).
+- **Limits:** a hidden location's name can still appear in a screenplay scene heading; the option is one switch for the whole file, not per chapter.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

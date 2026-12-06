@@ -194,3 +194,31 @@ describe('manuscript export as Word', () => {
     expect((await other.api.get(`${mine.w}/export/manuscript.docx`)).statusCode).toBe(404);
   });
 });
+
+describe('manuscript export as Word for beta readers', () => {
+  it('keeps secret blocks by default and leaves them out with leaveOutSecrets', async () => {
+    const { node, write, download, read } = await setup();
+    const book = await node('book', 'The Salt Road');
+    const chapter = await node('chapter', 'The Docks', book.id);
+    const scene = await node('scene', 'Arrival', chapter.id);
+    const saved = await write(
+      scene.id,
+      doc(
+        para(text('Mira reached the docks.')),
+        { type: 'secretBlock', content: [para(text('Mira is the lost heir.'))] },
+        para(text('The tide turned.')),
+      ),
+    );
+    expect(saved.statusCode, saved.body).toBe(200);
+
+    const full = read((await download()).rawPayload).body;
+    expect(full).toContain('Mira is the lost heir.');
+
+    const res = await download('?leaveOutSecrets=true');
+    expect(res.statusCode, res.body).toBe(200);
+    const clean = read(res.rawPayload).body;
+    expect(clean).not.toContain('lost heir');
+    expect(clean).toContain('Mira reached the docks.');
+    expect(clean).toContain('The tide turned.');
+  });
+});
