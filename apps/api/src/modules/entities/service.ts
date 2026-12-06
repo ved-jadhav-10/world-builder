@@ -39,6 +39,7 @@ import { visibleTo } from '../../lib/visibility';
 import { getEntityTypeRow } from '../entity-types/service';
 import { removeImageFiles } from '../gallery/files';
 import { rebuildSceneMentions } from '../manuscript/mentions';
+import { withVisibleWareLinks } from './ware-links';
 
 type EntityRow = typeof entities.$inferSelect;
 
@@ -131,7 +132,13 @@ export async function getEntity(
     // Where an entry is held back until would point into the author's manuscript.
     revealNodeId: null,
     body: unwrapSpoilerBlocks(stripSecretBlocks(entity.body)),
-    fields: fieldValuesFor(type.fieldSchema, entity.fields, audience),
+    fields: await withVisibleWareLinks(
+      db,
+      worldId,
+      type.fieldSchema,
+      fieldValuesFor(type.fieldSchema, entity.fields, audience),
+      audience,
+    ),
   };
 }
 

@@ -721,6 +721,14 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** parser tests against the real export, API tests for the new route, and Chrome checks (JSON and picture, JSON only, wrong files, a picture of the wrong shape, a failure part-way) with pins checked against the Azgaar picture.
 - **Deferred:** a state's smaller islands and enclaves (only its largest outline is kept), provinces, cultures, religions and biomes, river widths, and Azgaar's own `.map` save file.
 
+## Milestone 57 (Shops players can see, and selling to a character): done
+
+- **Wares linked to entries:** an item in a "Wares for sale" list can be linked to an entry (the picker lists Item entries first), shown as a link. Anyone who cannot see the linked entry (players, readers, a "view as" preview, audience exports) gets the ware with its name but without the link; so does a link to an entry in the Trash or another world (`redactWareLinks` in `fields.ts`, `ware-links.ts` in the API).
+- **A shop card for players:** players and readers (and a GM previewing as them) see a read-only price list: name, price, "3 in stock" or "Sold out", note, and links to item entries they can see. Editors keep the editing list.
+- **Selling to a character:** Character has a new built-in **Possessions** list (an `inventory` field with key `possessions`; migration 0033 adds it to existing worlds, data only). "Sell to…" on a ware (editors, with no unsaved edits) picks a buyer and a quantity; `POST /entities/:id/wares/:index/sell` with `{ name, buyerId, qty }` locks both entries, refuses more than is in stock or a list that changed since the page loaded (409), lowers the stock and adds the item to the buyer's possessions (joining one with the same linked entry, or the same name, by count), in one transaction with a history version for each. On a Possessions list the buttons read "×3", One fewer and One more.
+- **Verified:** shared tests (selling, merging, link redaction, the export), 15 API tests (sale, stock, stale list, buyer without possessions, roles and previews, hidden links, the migration run twice), and the related entity, revision and visibility tests.
+- **Limits:** the server does not check on save that a linked entry is in the same world (it only hides such links); history and search describe possessions in shop words ("3 in stock"); no currency conversion. Not tried in a browser yet.
+
 ## Milestone 58 (Exports that keep secrets, in every format): done
 
 - **Story bible for an audience:** the story-bible PDF takes the same "Export for" choice as the JSON and Markdown exports (`?audience=player|reader|public`) and goes through the same redaction (`exportWorld` with an audience), so a players' copy holds only what players can see and no manuscript outline. Its cover says who it is for and the file name ends in `-player`, `-reader` or `-public`.

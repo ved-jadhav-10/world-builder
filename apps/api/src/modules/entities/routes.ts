@@ -4,6 +4,8 @@ import {
   entityCreateSchema,
   entityListQuerySchema,
   entityUpdateSchema,
+  wareParamsSchema,
+  wareSellSchema,
   worldItemParamsSchema,
 } from '@atlas/shared';
 import { db } from '../../db/client';
@@ -26,6 +28,7 @@ import {
   updateEntity,
 } from './service';
 import { afterEdit, beforeEdit } from '../revisions/service';
+import { sellWareToEntity } from './shops';
 
 export const entityRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/entities', { schema: { querystring: entityListQuerySchema } }, async (request) =>
@@ -75,6 +78,32 @@ export const entityRoutes: FastifyPluginAsyncZod = async (app) => {
       const updated = await updateEntity(db, worldId, request.params.id, request.body);
       await afterEdit(db, worldId, subject, currentUser(request).id);
       return updated;
+    },
+  );
+
+  // Sells some of a shop's ware to a character's possessions, both changes in one transaction.
+  app.post(
+    '/entities/:id/wares/:index/sell',
+    {
+      onRequest: requireRole('editor'),
+      schema: { params: wareParamsSchema, body: wareSellSchema },
+    },
+    async (request) => {
+      const worldId = currentWorldId(request);
+      // The earliest version of each entry is kept before the change, as for any edit.
+      for (const id of [request.params.id, request.body.buyerId]) {
+        await beforeEdit(db, worldId, { kind: 'entity', id });
+      }
+      return db.transaction((tx) =>
+        sellWareToEntity(
+          tx,
+          worldId,
+          currentUser(request).id,
+          request.params.id,
+          request.params.index,
+          request.body,
+        ),
+      );
     },
   );
 

@@ -32,6 +32,8 @@ import type {
   WorldCreateInput,
   WorldUpdateInput,
   Visibility,
+  WareSaleResult,
+  WareSellInput,
 } from '@atlas/shared';
 import { api } from './client';
 
@@ -205,6 +207,24 @@ export function useUpdateEntity(worldId: string, id: string) {
       api<Entity>('PATCH', `/worlds/${worldId}/entities/${id}`, input),
     onSuccess: (entity) => {
       qc.setQueryData(keys.entity(worldId, id), entity);
+      invalidateWorldContent(qc, worldId);
+    },
+  });
+}
+
+/** Sells some of a shop's ware to a character; both entries change, so both are refreshed. */
+export function useSellWare(worldId: string, sellerId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ index, ...input }: WareSellInput & { index: number }) =>
+      api<WareSaleResult>(
+        'POST',
+        `/worlds/${worldId}/entities/${sellerId}/wares/${index}/sell`,
+        input,
+      ),
+    onSuccess: ({ seller, buyer }) => {
+      qc.setQueryData(keys.entity(worldId, seller.id), seller);
+      qc.setQueryData(keys.entity(worldId, buyer.id), buyer);
       invalidateWorldContent(qc, worldId);
     },
   });

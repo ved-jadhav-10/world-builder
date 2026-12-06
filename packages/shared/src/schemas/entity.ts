@@ -100,3 +100,21 @@ export interface BulkEntityResult {
   updated: number;
   skipped: number;
 }
+
+/** Which ware of which entry is being sold: its place in the list, as the person saw it. */
+export const wareParamsSchema = z.object({
+  worldId: idSchema,
+  id: idSchema,
+  index: z.coerce.number().int().min(0).max(99),
+});
+
+/** Selling some of a shop's ware to a character, who keeps it in their possessions. */
+export const wareSellSchema = z.object({
+  /** The inventory field the ware is in. */
+  fieldKey: z.string().trim().min(1).max(60).default('wares'),
+  /** The ware's name, so a list that changed since the page loaded is not sold from by mistake. */
+  name: z.string().trim().min(1).max(80),
+  buyerId: idSchema,
+  qty: z.number().int().min(1).max(99_999).default(1),
+});
+export type WareSellInput = z.input<typeof wareSellSchema>;

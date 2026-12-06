@@ -150,4 +150,40 @@ describe('redactWorldExport and GM-only fields', () => {
     expect(JSON.stringify(out)).not.toContain('Zed');
     expect(redactWorldExport(data, 'gm')).toBe(data);
   });
+
+  it('keeps a ware linked to a hidden entry, without the link', () => {
+    const data = {
+      ...base,
+      entityTypes: [
+        {
+          id: 't1',
+          fieldSchema: [{ key: 'wares', label: 'Wares for sale', type: 'inventory' }],
+        },
+      ],
+      entities: [
+        {
+          id: 'shop',
+          typeId: 't1',
+          visibility: 'public',
+          body: null,
+          tagIds: [],
+          fields: {
+            wares: [
+              { name: 'Rope', price: '1 gp', stock: null, note: '', entityId: 'rope' },
+              { name: 'Cursed blade', price: '9 gp', stock: 1, note: '', entityId: 'blade' },
+            ],
+          },
+        },
+        { id: 'rope', typeId: 't1', visibility: 'public', body: null, tagIds: [], fields: {} },
+        { id: 'blade', typeId: 't1', visibility: 'gm', body: null, tagIds: [], fields: {} },
+      ],
+    } as unknown as WorldExport;
+    const wares = redactWorldExport(data, 'player').entities[0]!.fields.wares as {
+      name: string;
+      entityId?: string;
+    }[];
+    expect(wares.map((w) => w.name)).toEqual(['Rope', 'Cursed blade']);
+    expect(wares[0]!.entityId).toBe('rope');
+    expect(wares[1]!.entityId).toBeUndefined();
+  });
 });

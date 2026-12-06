@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fieldSchemaFor, fieldValuesFor } from './fields';
+import { fieldSchemaFor, fieldValuesFor, redactWareLinks } from './fields';
 import { canSee, PREVIEW_AUDIENCES, type Audience } from './audience';
 import { boardForPlayers } from './boards';
 import { stripSecretBlocks, unwrapSpoilerBlocks } from './secret-blocks';
@@ -25,15 +25,23 @@ export function redactWorldExport(data: WorldExport, audience: Audience): WorldE
   if (audience === 'gm') return data;
 
   const schemaByType = new Map(data.entityTypes.map((type) => [type.id, type.fieldSchema]));
-  const entities = data.entities
-    .filter((entity) => canSee(audience, entity.visibility))
-    .map((entity) => ({
+  const visible = data.entities.filter((entity) => canSee(audience, entity.visibility));
+  const visibleIds = new Set(visible.map((entity) => entity.id));
+  const entities = visible.map((entity) => {
+    const fieldSchema = schemaByType.get(entity.typeId) ?? [];
+    return {
       ...entity,
       body: unwrapSpoilerBlocks(stripSecretBlocks(entity.body)),
-      fields: fieldValuesFor(schemaByType.get(entity.typeId) ?? [], entity.fields, audience),
+      // A ware linked to an entry this audience cannot see keeps its name but loses the link.
+      fields: redactWareLinks(
+        fieldSchema,
+        fieldValuesFor(fieldSchema, entity.fields, audience),
+        (id) => visibleIds.has(id),
+      ),
       // The spoiler gate names a chapter of the manuscript, which is not in this copy.
       revealNodeId: null,
-    }));
+    };
+  });
   const entityIds = new Set(entities.map((entity) => entity.id));
   const usedTagIds = new Set(entities.flatMap((entity) => entity.tagIds));
 

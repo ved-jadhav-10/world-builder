@@ -48,6 +48,7 @@ export const BUILTIN_ENTITY_TYPES: BuiltinEntityType[] = [
       { key: 'abilities', label: 'Abilities', type: 'abilities' },
       { key: 'interview', label: 'Interview', type: 'qa' },
       { key: 'wares', label: 'Wares for sale', type: 'inventory' },
+      { key: 'possessions', label: 'Possessions', type: 'inventory' },
       { key: 'soundtrack', label: 'Theme music', type: 'links' },
     ],
   },

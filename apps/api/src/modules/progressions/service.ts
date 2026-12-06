@@ -14,6 +14,7 @@ import { manuscriptNodes, progressions, relationships, relationshipTypes } from 
 import { badRequest, notFound } from '../../errors';
 import { visibleTo } from '../../lib/visibility';
 import { getEntityRow } from '../entities/service';
+import { withVisibleWareLinks } from '../entities/ware-links';
 import { getEntityTypeRow } from '../entity-types/service';
 
 type ProgressionRow = typeof progressions.$inferSelect;
@@ -142,16 +143,24 @@ export async function listProgressions(
   if (audience === 'gm') return list;
   // A change to a GM-only field would give the field away, so it is left out for everyone else.
   const { fieldSchema } = await getEntityTypeRow(db, worldId, entity.typeId);
-  return list.map((item) =>
-    item.changes.fields
-      ? {
-          ...item,
-          changes: {
-            ...item.changes,
-            fields: fieldValuesFor(fieldSchema, item.changes.fields, audience),
-          },
-        }
-      : item,
+  return Promise.all(
+    list.map(async (item) =>
+      item.changes.fields
+        ? {
+            ...item,
+            changes: {
+              ...item.changes,
+              fields: await withVisibleWareLinks(
+                db,
+                worldId,
+                fieldSchema,
+                fieldValuesFor(fieldSchema, item.changes.fields, audience),
+                audience,
+              ),
+            },
+          }
+        : item,
+    ),
   );
 }
 

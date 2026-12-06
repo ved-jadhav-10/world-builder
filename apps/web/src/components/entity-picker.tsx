@@ -23,10 +23,13 @@ export interface PickedEntity {
 export function EntityPicker({
   trigger,
   excludeId,
+  preferTypeId,
   onSelect,
 }: {
   trigger: ReactNode;
   excludeId?: string;
+  /** Lists entries of this type first: before typing, only them; in results, ahead of the rest. */
+  preferTypeId?: string;
   onSelect: (entity: PickedEntity) => void;
 }) {
   const { world, typeById } = useWorld();
@@ -34,11 +37,13 @@ export function EntityPicker({
   const [query, setQuery] = useState('');
   const debounced = useDebounced(query.trim(), 150);
   const search = useSearch(world.id, debounced);
-  const recent = useEntityList(world.id, { sort: 'updated', limit: 8 });
+  const recent = useEntityList(world.id, { sort: 'updated', limit: 8, typeId: preferTypeId });
 
   const candidates: PickedEntity[] = (
     debounced ? (search.data ?? []) : (recent.data?.pages[0]?.items ?? [])
-  ).filter((e) => e.id !== excludeId);
+  )
+    .filter((e) => e.id !== excludeId)
+    .sort((a, b) => Number(b.typeId === preferTypeId) - Number(a.typeId === preferTypeId));
 
   return (
     <Popover

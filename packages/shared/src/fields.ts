@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Audience } from './audience';
+import { idSchema } from './schemas/common';
 import type { FieldDefinition } from './schemas/entity-type';
 
 /** How many colours a palette holds. */
@@ -24,14 +25,19 @@ export const abilitySchema = z
   .strict();
 export type Ability = z.infer<typeof abilitySchema>;
 
-/** One thing a shop or merchant sells. A price is free text so it can be "5 gp" or "a favour". */
+/**
+ * One thing a shop or merchant sells, or that a character owns. A price is free text so it can be
+ * "5 gp" or "a favour".
+ */
 export const shopItemSchema = z
   .object({
     name: z.string().trim().min(1, 'Name the item').max(80),
     price: z.string().trim().max(40).default(''),
-    /** How many are left; null means there is no limit. */
+    /** How many are left; null means there is no limit. On a possessions list it is how many are owned. */
     stock: z.number().int().min(0).max(99_999).nullable().default(null),
     description: z.string().trim().max(500).default(''),
+    /** An entry this item is, such as an Item entry. Players are never sent one they cannot see. */
+    entityId: idSchema.optional(),
   })
   .strict();
 export type ShopItem = z.infer<typeof shopItemSchema>;
@@ -209,4 +215,124 @@ export function fieldValuesFor(
   const hidden = new Set(gmOnlyFieldKeys(fieldSchema));
   if (hidden.size === 0) return values;
   return Object.fromEntries(Object.entries(values).filter(([key]) => !hidden.has(key)));
+}
+
+// ---- Shops: wares linked to entries, and selling into a character's possessions ---------------
+
+/** The built-in key of the wares list a shop or merchant has. */
+export const WARES_FIELD_KEY = 'wares';
+/** The built-in key of a character's list of owned things. There `stock` means "how many". */
+export const POSSESSIONS_FIELD_KEY = 'possessions';
+
+const isShopItemList = (value: unknown): value is ShopItem[] => Array.isArray(value);
+
+/** Every entry id linked from the inventory fields of one entry's values. */
+export function wareLinkIds(
+  fieldSchema: readonly FieldDefinition[],
+  values: Record<string, unknown>,
+): string[] {
+  const ids = new Set<string>();
+  for (const field of fieldSchema) {
+    const items = values[field.key];
+    if (field.type !== 'inventory' || !isShopItemList(items)) continue;
+    for (const item of items) {
+      if (item && typeof item.entityId === 'string') ids.add(item.entityId);
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * The values with the entry link taken off every ware whose entry `canSeeEntry` refuses, so a
+ * player is never told that a hidden entry exists. The item keeps its own name and price.
+ */
+export function redactWareLinks(
+  fieldSchema: readonly FieldDefinition[],
+  values: Record<string, unknown>,
+  canSeeEntry: (entityId: string) => boolean,
+): Record<string, unknown> {
+  let changed = false;
+  const next = { ...values };
+  for (const field of fieldSchema) {
+    const items = values[field.key];
+    if (field.type !== 'inventory' || !isShopItemList(items)) continue;
+    if (!items.some((item) => item && typeof item.entityId === 'string')) continue;
+    next[field.key] = items.map((item) => {
+      if (!item || typeof item.entityId !== 'string' || canSeeEntry(item.entityId)) return item;
+      changed = true;
+      const { entityId: _hidden, ...rest } = item;
+      return rest;
+    });
+  }
+  return changed ? next : values;
+}
+
+/** Why a sale or a purchase could not go through, in words for the person who tried. */
+export type ShopResult<T> = ({ ok: true } & T) | { ok: false; reason: string };
+
+/**
+ * Takes `qty` of the ware at `index` out of a shop's list. The name guards against a list that
+ * changed since the page was loaded. A ware with no limit never runs out.
+ */
+export function sellWare(
+  items: readonly ShopItem[],
+  index: number,
+  name: string,
+  qty: number,
+): ShopResult<{ items: ShopItem[]; sold: ShopItem }> {
+  const ware = items[index];
+  if (!ware || ware.name !== name) {
+    return { ok: false, reason: 'The list of wares has changed. Reload and try again.' };
+  }
+  if (ware.stock !== null && ware.stock < qty) {
+    return {
+      ok: false,
+      reason:
+        ware.stock === 0 ? `${ware.name} is sold out` : `Only ${ware.stock} ${ware.name} in stock`,
+    };
+  }
+  const left: ShopItem = ware.stock === null ? ware : { ...ware, stock: ware.stock - qty };
+  return { ok: true, items: items.map((item, i) => (i === index ? left : item)), sold: ware };
+}
+
+const MAX_SHOP_STOCK = 99_999;
+const MAX_SHOP_ITEMS = 100;
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Adds `qty` of a bought ware to a list of possessions. It joins what the character already has
+ * of the same entry (or, for an unlinked ware, of the same name) by raising the count; the price
+ * stays what was paid the first time. A new possession is a copy of the ware with the count set.
+ */
+export function addPossession(
+  possessions: readonly ShopItem[],
+  bought: ShopItem,
+  qty: number,
+): ShopResult<{ items: ShopItem[] }> {
+  const index = possessions.findIndex((owned) =>
+    bought.entityId
+      ? owned.entityId === bought.entityId
+      : !owned.entityId && sameName(owned.name, bought.name),
+  );
+  if (index >= 0) {
+    // A possession with no count counts as one thing.
+    const total = (possessions[index]!.stock ?? 1) + qty;
+    if (total > MAX_SHOP_STOCK)
+      return { ok: false, reason: `That would be more than ${MAX_SHOP_STOCK}` };
+    return {
+      ok: true,
+      items: possessions.map((owned, i) => (i === index ? { ...owned, stock: total } : owned)),
+    };
+  }
+  if (possessions.length >= MAX_SHOP_ITEMS) {
+    return { ok: false, reason: `A list holds up to ${MAX_SHOP_ITEMS} items` };
+  }
+  const item: ShopItem = {
+    name: bought.name,
+    price: bought.price,
+    stock: qty,
+    description: bought.description,
+    ...(bought.entityId ? { entityId: bought.entityId } : {}),
+  };
+  return { ok: true, items: [...possessions, item] };
 }

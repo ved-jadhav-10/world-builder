@@ -1,5 +1,5 @@
 import { ExternalLink } from 'lucide-react';
-import type { FieldDefinition } from '@atlas/shared';
+import type { FieldDefinition, ShopItem } from '@atlas/shared';
 import {
   AbilitiesField,
   InventoryField,
@@ -7,8 +7,10 @@ import {
   PaletteField,
   QaField,
 } from '@/components/field-lists';
+import { ShopCard, type SellContext } from '@/components/shop-card';
 import { Input, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { cn } from '@/lib/utils';
+import { useWorld } from '@/lib/world-context';
 
 interface FieldRendererProps {
   id: string;
@@ -17,6 +19,8 @@ interface FieldRendererProps {
   onChange: (value: unknown) => void;
   disabled?: boolean;
   invalid?: boolean;
+  /** On an entry's own page: lets an editor sell a ware of this list to a character. */
+  sell?: SellContext;
 }
 
 const isHttpUrl = (value: string) => /^https?:\/\/\S+$/i.test(value);
@@ -29,7 +33,9 @@ export function FieldRenderer({
   onChange,
   disabled,
   invalid,
+  sell,
 }: FieldRendererProps) {
+  const { canEdit } = useWorld();
   const common = { id, disabled, 'aria-invalid': invalid || undefined };
 
   switch (field.type) {
@@ -139,7 +145,23 @@ export function FieldRenderer({
     case 'links':
       return <LinksField id={id} value={value} onChange={onChange} disabled={disabled} />;
     case 'inventory':
-      return <InventoryField id={id} value={value} onChange={onChange} disabled={disabled} />;
+      // Someone who can't edit gets a tidy read-only list; editors keep the form, locked or not.
+      return disabled && !canEdit ? (
+        <ShopCard
+          id={id}
+          items={Array.isArray(value) ? (value as ShopItem[]) : []}
+          fieldKey={field.key}
+        />
+      ) : (
+        <InventoryField
+          id={id}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          fieldKey={field.key}
+          sell={sell}
+        />
+      );
     case 'qa':
       return <QaField id={id} value={value} onChange={onChange} disabled={disabled} />;
     case 'date':

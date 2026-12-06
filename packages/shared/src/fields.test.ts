@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { fieldSchemaSchema, type FieldDefinition } from './schemas/entity-type';
 import {
+  addPossession,
   describeFieldValue,
   fieldSchemaFor,
   fieldValuesFor,
   gmOnlyFieldKeys,
   parseFieldValues,
+  redactWareLinks,
+  sellWare,
+  wareLinkIds,
+  type ShopItem,
 } from './fields';
 import { deriveSearchText } from './search';
 
@@ -210,5 +215,103 @@ describe('GM-only fields', () => {
     const entity = { name: 'Mira', aliases: [], summary: '', body: null, fields: values };
     expect(deriveSearchText(entity)).toContain('Zarahel');
     expect(deriveSearchText(entity, ['true_name'])).not.toContain('Zarahel');
+  });
+});
+
+describe('wares linked to entries', () => {
+  const shop: FieldDefinition[] = [
+    { key: 'wares', label: 'Wares', type: 'inventory' },
+    { key: 'note', label: 'Note', type: 'text' },
+  ];
+  const sword = '6f1c1f0e-8f3b-4c0e-9a7b-2f2d5a3c9b11';
+  const shield = '0b8a7c55-3e0d-4d7e-8a53-0f4a6c8e2d77';
+  const values = {
+    note: 'hi',
+    wares: [
+      { name: 'Sword', price: '5 gp', stock: 1, description: '', entityId: sword },
+      { name: 'Shield', price: '', stock: null, description: '', entityId: shield },
+      { name: 'Rope', price: '', stock: null, description: '' },
+    ],
+  };
+
+  it('keeps a link to an entry and refuses one that is not an id', () => {
+    expect(parseFieldValues(shop, { wares: [{ name: 'Sword', entityId: sword }] }).wares).toEqual([
+      { name: 'Sword', price: '', stock: null, description: '', entityId: sword },
+    ]);
+    expect(() => parseFieldValues(shop, { wares: [{ name: 'A', entityId: 'sword' }] })).toThrow();
+  });
+
+  it('lists the linked entries', () => {
+    expect(wareLinkIds(shop, values).sort()).toEqual([shield, sword].sort());
+    expect(wareLinkIds(shop, { note: 'x' })).toEqual([]);
+  });
+
+  it('cuts the link of an entry that cannot be seen, and nothing else', () => {
+    const seen = redactWareLinks(shop, values, (id) => id === shield);
+    expect(seen.wares).toEqual([
+      { name: 'Sword', price: '5 gp', stock: 1, description: '' },
+      values.wares[1],
+      values.wares[2],
+    ]);
+    expect(seen.note).toBe('hi');
+    // The original is not changed, and nothing to cut gives back the same object.
+    expect(values.wares[0]).toHaveProperty('entityId');
+    expect(redactWareLinks(shop, values, () => true)).toBe(values);
+  });
+});
+
+describe('selling wares', () => {
+  const rope: ShopItem = { name: 'Rope', price: '1 gp', stock: 3, description: '' };
+  const lamp: ShopItem = { name: 'Lamp', price: '2 gp', stock: null, description: 'Oil' };
+
+  it('lowers a limited stock and leaves an unlimited one alone', () => {
+    const sold = sellWare([rope, lamp], 0, 'Rope', 2);
+    expect(sold).toMatchObject({ ok: true, sold: rope });
+    expect(sold.ok && sold.items).toEqual([{ ...rope, stock: 1 }, lamp]);
+    const lampSold = sellWare([rope, lamp], 1, 'Lamp', 50);
+    expect(lampSold.ok && lampSold.items).toEqual([rope, lamp]);
+  });
+
+  it('refuses more than is in stock, a sold-out ware and a list that changed', () => {
+    expect(sellWare([rope], 0, 'Rope', 4)).toEqual({ ok: false, reason: 'Only 3 Rope in stock' });
+    expect(sellWare([{ ...rope, stock: 0 }], 0, 'Rope', 1)).toEqual({
+      ok: false,
+      reason: 'Rope is sold out',
+    });
+    expect(sellWare([rope], 0, 'Lamp', 1).ok).toBe(false);
+    expect(sellWare([rope], 3, 'Rope', 1).ok).toBe(false);
+  });
+
+  it('adds a bought ware as a new possession with the count', () => {
+    const added = addPossession([], { ...lamp, entityId: 'e1' }, 2);
+    expect(added.ok && added.items).toEqual([
+      { name: 'Lamp', price: '2 gp', stock: 2, description: 'Oil', entityId: 'e1' },
+    ]);
+    const unlinked = addPossession([], lamp, 1);
+    expect(unlinked.ok && unlinked.items[0]).not.toHaveProperty('entityId');
+  });
+
+  it('merges with a possession of the same entry, or the same name when unlinked', () => {
+    const owned: ShopItem[] = [
+      { name: 'Old name', price: '1 gp', stock: 1, description: '', entityId: 'e1' },
+      { name: 'Lamp', price: 'a favour', stock: 2, description: '' },
+    ];
+    const linked = addPossession(owned, { ...lamp, name: 'Moon lamp', entityId: 'e1' }, 3);
+    expect(linked.ok && linked.items).toEqual([{ ...owned[0], stock: 4 }, owned[1]]);
+    const byName = addPossession(owned, { ...lamp, name: ' lamp ' }, 1);
+    expect(byName.ok && byName.items).toEqual([owned[0], { ...owned[1], stock: 3 }]);
+    // A linked ware does not join an unlinked possession of the same name.
+    const separate = addPossession(owned, { ...lamp, entityId: 'e2' }, 1);
+    expect(separate.ok && separate.items).toHaveLength(3);
+  });
+
+  it('counts a possession with no count as one, and stops at the limits', () => {
+    const owned: ShopItem[] = [{ name: 'Lamp', price: '', stock: null, description: '' }];
+    const more = addPossession(owned, lamp, 2);
+    expect(more.ok && more.items[0]!.stock).toBe(3);
+    const lots: ShopItem[] = [{ ...lamp, stock: 99_999 }];
+    expect(addPossession(lots, lamp, 1).ok).toBe(false);
+    const full = Array.from({ length: 100 }, (_, i) => ({ ...lamp, name: `Thing ${i}` }));
+    expect(addPossession(full, rope, 1).ok).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
-import { ExternalLink, Minus, Play, Plus, Square, Trash2, Zap } from 'lucide-react';
+import { ExternalLink, Link2, Minus, Play, Plus, Square, Trash2, Zap } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import {
   CHARACTER_INTERVIEW_QUESTIONS,
   MAX_PALETTE_COLORS,
@@ -8,9 +9,13 @@ import {
   type ShopItem,
   type QaPair,
 } from '@atlas/shared';
+import { EntityPicker } from '@/components/entity-picker';
+import { SellWareDialog, type SellContext } from '@/components/shop-card';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/inputs';
 import { mediaEmbedFor, type MediaEmbed } from '@/lib/media-embed';
+import { countOf, isPossessions, useLinkedEntries } from '@/lib/shop-utils';
+import { useWorld } from '@/lib/world-context';
 
 interface ListProps<T> {
   id: string;
@@ -301,9 +306,83 @@ export function QaField({ id, value, onChange, disabled }: ListProps<QaPair>) {
 
 const newShopItem = (): ShopItem => ({ name: '', price: '', stock: null, description: '' });
 
-/** What a shop or merchant sells: a price, how many are left (or no limit) and a note. */
-export function InventoryField({ id, value, onChange, disabled }: ListProps<ShopItem>) {
+/** Which entry a ware is, with a way to pick or clear it. */
+function WareLink({
+  item,
+  disabled,
+  onChange,
+}: {
+  item: ShopItem;
+  disabled?: boolean;
+  onChange: (next: Partial<ShopItem>) => void;
+}) {
+  const { base, typeByKey } = useWorld();
+  const linked = useLinkedEntries();
+  const entry = item.entityId ? linked.get(item.entityId) : undefined;
+
+  if (item.entityId) {
+    return (
+      <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        <Link2 className="size-3.5" />
+        {entry ? (
+          <Link to={`${base}/e/${entry.id}`} className="text-primary hover:underline">
+            {entry.name}
+          </Link>
+        ) : (
+          <span>Linked entry not available</span>
+        )}
+        {disabled ? null : (
+          <button
+            type="button"
+            className="underline"
+            onClick={() => onChange({ entityId: undefined })}
+          >
+            Unlink
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (disabled) return null;
+  return (
+    <EntityPicker
+      preferTypeId={typeByKey.get('item')?.id}
+      onSelect={(picked) =>
+        onChange({ entityId: picked.id, ...(item.name.trim() ? {} : { name: picked.name }) })
+      }
+      trigger={
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground underline"
+        >
+          <Link2 className="size-3.5" /> Link to an entry
+        </button>
+      }
+    />
+  );
+}
+
+interface InventoryProps extends ListProps<ShopItem> {
+  /** The field's key. A character's possessions count what is owned instead of what is in stock. */
+  fieldKey?: string;
+  /** Lets a shop's wares be sold on to a character. */
+  sell?: SellContext;
+}
+
+/**
+ * What a shop or merchant sells (a price, how many are left or no limit, a note), or what a
+ * character owns (a value and how many). Either can name an entry that the item is.
+ */
+export function InventoryField({
+  id,
+  value,
+  onChange,
+  disabled,
+  fieldKey = '',
+  sell,
+}: InventoryProps) {
   const items = asList<ShopItem>(value);
+  const owned = isPossessions(fieldKey);
   const patch = (index: number, next: Partial<ShopItem>) =>
     onChange(items.map((item, i) => (i === index ? { ...item, ...next } : item)));
 
@@ -323,8 +402,8 @@ export function InventoryField({ id, value, onChange, disabled }: ListProps<Shop
                 onChange={(event) => patch(index, { name: event.target.value })}
               />
               <Input
-                aria-label={`Price of ${label}`}
-                placeholder="Price, e.g. 5 gp"
+                aria-label={`${owned ? 'Value' : 'Price'} of ${label}`}
+                placeholder={owned ? 'Value, e.g. 5 gp' : 'Price, e.g. 5 gp'}
                 maxLength={40}
                 className="w-36 shrink-0"
                 disabled={disabled}
@@ -351,8 +430,37 @@ export function InventoryField({ id, value, onChange, disabled }: ListProps<Shop
               value={item.description}
               onChange={(event) => patch(index, { description: event.target.value })}
             />
-            <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-              {item.stock === null ? (
+            <WareLink item={item} disabled={disabled} onChange={(next) => patch(index, next)} />
+            <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+              {owned ? (
+                <>
+                  {disabled ? null : (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      disabled={countOf(item) <= 1}
+                      onClick={() => patch(index, { stock: countOf(item) - 1 })}
+                    >
+                      <Minus />
+                      <span className="sr-only">One fewer {label}</span>
+                    </Button>
+                  )}
+                  <span className="tabular-nums">×{countOf(item)}</span>
+                  {disabled ? null : (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      disabled={countOf(item) >= 99_999}
+                      onClick={() => patch(index, { stock: countOf(item) + 1 })}
+                    >
+                      <Plus />
+                      <span className="sr-only">One more {label}</span>
+                    </Button>
+                  )}
+                </>
+              ) : item.stock === null ? (
                 <>
                   <span>No limit</span>
                   {disabled ? null : (
@@ -404,6 +512,11 @@ export function InventoryField({ id, value, onChange, disabled }: ListProps<Shop
                   )}
                 </>
               )}
+              {sell && !owned && !disabled ? (
+                <span className="ml-auto">
+                  <SellWareDialog sell={sell} fieldKey={fieldKey} index={index} item={item} />
+                </span>
+              ) : null}
             </div>
           </div>
         );
@@ -419,7 +532,7 @@ export function InventoryField({ id, value, onChange, disabled }: ListProps<Shop
           variant="outline"
           onClick={() => onChange([...items, newShopItem()])}
         >
-          <Plus /> Add an item
+          <Plus /> {owned ? 'Add a possession' : 'Add an item'}
         </Button>
       )}
     </div>

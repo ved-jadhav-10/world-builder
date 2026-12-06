@@ -527,6 +527,11 @@ function EntityEditor({
                         onChange={field.onChange}
                         disabled={!canEdit}
                         invalid={Boolean(fieldErrors?.[fieldDef.key])}
+                        sell={{
+                          entityId: entity.id,
+                          canSell: !isDirty,
+                          onSold: ({ seller }) => form.reset(toFormValues(seller, type)),
+                        }}
                       />
                     )}
                   />

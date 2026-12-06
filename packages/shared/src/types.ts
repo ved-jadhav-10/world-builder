@@ -82,6 +82,12 @@ export interface Entity extends EntitySummary {
   createdAt: string;
 }
 
+/** Both entries after a ware was sold: the shop with its stock lowered, the buyer with the item. */
+export interface WareSaleResult {
+  seller: Entity;
+  buyer: Entity;
+}
+
 export interface TrashedEntity extends EntitySummary {
   deletedAt: string;
 }
