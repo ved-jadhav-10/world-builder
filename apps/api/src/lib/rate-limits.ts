@@ -29,6 +29,8 @@ export const limits = {
   wikiRead: limit(300, '1 minute'),
   /** A wiki map's tiles: panning and zooming asks for dozens at once. */
   wikiTile: limit(1500, '1 minute'),
+  /** A test post or an entry posted to Discord goes out to another service. */
+  webhookSend: limit(30, '1 minute'),
   /** Trying a wiki's password: slows down guessing. */
   wikiUnlock: limit(10, '10 minutes'),
 };

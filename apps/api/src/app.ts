@@ -11,6 +11,7 @@ import {
 import { env } from './env';
 import { errorHandler, HttpError } from './errors';
 import { activityRoutes } from './modules/activity/routes';
+import { webhookRoutes } from './modules/webhooks/routes';
 import { atlasRoutes } from './modules/atlas/routes';
 import { calendarRoutes } from './modules/calendar/routes';
 import { continuityRoutes } from './modules/continuity/routes';
@@ -85,6 +86,7 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(wikiSettingsRoutes);
   await app.register(importRoutes);
   await app.register(activityRoutes);
+  await app.register(webhookRoutes);
 };
 
 export async function buildApp(

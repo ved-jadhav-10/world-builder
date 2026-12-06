@@ -75,3 +75,5 @@ export * from './markdown-import';
 export * from './heightfield';
 export * from './azgaar-import';
 export * from './activity';
+export * from './discord';
+export * from './schemas/webhooks';

@@ -10,6 +10,7 @@ import {
 } from '@atlas/shared';
 import { db } from '../../db/client';
 import { limits } from '../../lib/rate-limits';
+import { postRollShared } from '../webhooks/service';
 import {
   currentAudience,
   currentUser,
@@ -76,14 +77,18 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
       config: limits.roll,
       schema: { params: tableParamsSchema, body: tableRollSchema },
     },
-    async (request) =>
-      rollTableById(
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const roll = await rollTableById(
         db,
-        currentWorldId(request),
+        worldId,
         currentUser(request).id,
         request.params.id,
         request.body,
-      ),
+      );
+      postRollShared(db, worldId, roll);
+      return roll;
+    },
   );
 
   app.post(
@@ -93,8 +98,12 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
       config: limits.roll,
       schema: { body: diceRollSchema },
     },
-    async (request) =>
-      rollDiceExpression(db, currentWorldId(request), currentUser(request).id, request.body),
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const roll = await rollDiceExpression(db, worldId, currentUser(request).id, request.body);
+      postRollShared(db, worldId, roll);
+      return roll;
+    },
   );
 
   app.get('/rolls', { schema: { querystring: rollLogQuerySchema } }, async (request) =>

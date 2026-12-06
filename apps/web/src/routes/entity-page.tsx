@@ -27,6 +27,7 @@ import { EntityGallery, EntityPortrait } from '@/components/entity-gallery';
 import { CommentsButton } from '@/components/comments-dialog';
 import { HistoryDialog } from '@/components/history-dialog';
 import { JournalPanel } from '@/components/journal-panel';
+import { PostToDiscordButton } from '@/components/post-to-discord-button';
 import { ProgressionsPanel } from '@/components/progressions-panel';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EntityIcon } from '@/components/entity-icon';
@@ -379,6 +380,7 @@ function EntityEditor({
             }
           />
         ) : null}
+        <PostToDiscordButton entity={entity} />
         <span className="ml-auto">
           <AsOfControl value={asOf} onChange={onAsOfChange} />
         </span>

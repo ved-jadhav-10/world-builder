@@ -1029,3 +1029,32 @@ export const boards = pgTable(
     check('boards_kind_chk', sql`${t.kind} IN ('canvas', 'mood')`),
   ],
 );
+
+/**
+ * A Discord channel a world posts to. The address is a credential, so it is kept encrypted
+ * (lib/secret-box.ts) and is never sent back to the client; see modules/webhooks.
+ */
+export const worldWebhooks = pgTable(
+  'world_webhooks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    urlCiphertext: text('url_ciphertext').notNull(),
+    /** Which things are posted: handout_shown, roll_shared, entry_posted. */
+    events: text('events')
+      .array()
+      .notNull()
+      .default(sql`'{handout_shown,roll_shared,entry_posted}'::text[]`),
+    enabled: boolean('enabled').notNull().default(true),
+    /** What Discord answered the last time something was sent, for the settings page. */
+    lastStatus: integer('last_status'),
+    lastError: text('last_error'),
+    lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('world_webhooks_world_idx').on(t.worldId)],
+);

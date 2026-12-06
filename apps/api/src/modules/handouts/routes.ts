@@ -10,6 +10,7 @@ import {
 } from '@atlas/shared';
 import { db } from '../../db/client';
 import { limits } from '../../lib/rate-limits';
+import { postHandoutShown } from '../webhooks/service';
 import { receiveUpload } from '../../lib/upload';
 import {
   currentAudience,
@@ -57,6 +58,8 @@ export const handoutRoutes: FastifyPluginAsyncZod = async (app) => {
         currentUser(request).id,
         request.body,
       );
+      // Made already shown to players: the channel hears of it like any other reveal.
+      if (handout.revealedAt) postHandoutShown(db, currentWorldId(request), handout.id);
       return reply.status(201).send(handout);
     },
   );
@@ -64,7 +67,16 @@ export const handoutRoutes: FastifyPluginAsyncZod = async (app) => {
   app.patch(
     '/handouts/:id',
     { ...edit, schema: { params: handoutParamsSchema, body: handoutUpdateSchema } },
-    async (request) => updateHandout(db, currentWorldId(request), request.params.id, request.body),
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const { revealedAt: before } = await getHandout(db, worldId, request.params.id);
+      const handout = await updateHandout(db, worldId, request.params.id, request.body);
+      // A fresh reveal (hidden before, shown now) is what the channel is told about.
+      if (handout.revealedAt && handout.revealedAt !== before) {
+        postHandoutShown(db, worldId, handout.id);
+      }
+      return handout;
+    },
   );
 
   app.delete(

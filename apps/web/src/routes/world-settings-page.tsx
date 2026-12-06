@@ -13,6 +13,7 @@ import {
   useUpdateWorld,
 } from '@/api/queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { DiscordSettingsCard } from '@/components/discord-settings-card';
 import { ImportNotesCard } from '@/components/import-notes-card';
 import { ManuscriptExportDialog } from '@/components/manuscript-export-dialog';
 import { Button } from '@/components/ui/button';
@@ -117,6 +118,8 @@ export function WorldSettingsPage() {
       </section>
 
       <WikiSettingsCard />
+
+      <DiscordSettingsCard />
 
       <ImportNotesCard />
 
