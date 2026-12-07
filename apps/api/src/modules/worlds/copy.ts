@@ -241,6 +241,7 @@ export async function copyWorld(
         })
         .returning();
       if (!created) throw new Error('World insert returned no row');
+      ids.moveSlug(source.slug, created.slug);
       await tx.insert(worldMembers).values({ worldId: newWorldId, userId, role: 'owner' });
 
       // ---- The shape of the world ----

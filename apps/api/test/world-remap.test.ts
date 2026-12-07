@@ -49,6 +49,18 @@ describe('moving ids into a copy', () => {
     );
   });
 
+  it('moves a pasted link to a page of the old world onto the copy', () => {
+    const { map, a } = ids();
+    map.moveSlug('old-world', 'new-world');
+    expect(remapJson(`http://x.test/w/old-world/e/${A}`, map)).toBe(
+      `http://x.test/w/new-world/e/${a}`,
+    );
+    expect(remapJson('/w/old-world', map)).toBe('/w/new-world');
+    expect(remapJson('/w/old-world-2/e/1 and /w/old-world?x=1', map)).toBe(
+      '/w/old-world-2/e/1 and /w/new-world?x=1',
+    );
+  });
+
   it('points embeds at the copies and removes those whose target was not copied', () => {
     const { map, a, b } = ids();
     const doc = {

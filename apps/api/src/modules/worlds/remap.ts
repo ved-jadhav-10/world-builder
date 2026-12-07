@@ -38,6 +38,21 @@ export class IdMap {
   isOld(id: string): boolean {
     return this.old.has(id.toLowerCase());
   }
+
+  /** Links to this world's pages that were typed or pasted into text move to the copy's address. */
+  private slugs: { from: string; to: string } | undefined;
+
+  moveSlug(from: string, to: string): void {
+    this.slugs = { from, to };
+  }
+
+  /** `/w/old-slug/e/…` becomes `/w/new-slug/e/…` (only whole path parts, so `/w/old-slug-2` is left). */
+  rewriteSlug(text: string): string {
+    if (!this.slugs) return text;
+    const { from, to } = this.slugs;
+    const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return text.replace(new RegExp(`/w/${escaped}(?![A-Za-z0-9_-])`, 'g'), () => `/w/${to}`);
+  }
 }
 
 /**
@@ -52,11 +67,13 @@ export function remapJson(value: unknown, ids: IdMap): unknown {
       if (mapped) return mapped;
       return ids.isOld(value) ? DROP : value;
     }
-    return value.replace(UUID_ANYWHERE, (found) => {
-      const mapped = ids.get(found);
-      if (mapped) return mapped;
-      return ids.isOld(found) ? NO_ID : found;
-    });
+    return ids.rewriteSlug(
+      value.replace(UUID_ANYWHERE, (found) => {
+        const mapped = ids.get(found);
+        if (mapped) return mapped;
+        return ids.isOld(found) ? NO_ID : found;
+      }),
+    );
   }
   if (Array.isArray(value)) {
     return value.map((item) => remapJson(item, ids)).filter((item) => item !== DROP);
