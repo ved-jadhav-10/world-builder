@@ -116,12 +116,11 @@ export function useWikiMap(slug: string, mapId: string, chapter: WikiProgress) {
 
 /**
  * The place a signed-in reader saved for this wiki (on any device). A reader who is not signed in,
- * or a wiki still behind its password, simply has none. `enabled` is false when the address
- * already says where to read from.
+ * or a wiki still behind its password, simply has none. It is asked for even when the address
+ * already says where to read from, so picking a chapter on a shared link still saves.
  */
-export function useSavedWikiProgress(slug: string, enabled: boolean) {
+export function useSavedWikiProgress(slug: string) {
   return useQuery({
-    enabled,
     queryKey: ['wiki', slug, 'progress'],
     queryFn: async (): Promise<WikiSavedProgress> => {
       try {

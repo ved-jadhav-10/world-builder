@@ -73,7 +73,7 @@ function useProgress(slug: string) {
       return null;
     }
   }, [key]);
-  const saved = useSavedWikiProgress(slug, address === null);
+  const saved = useSavedWikiProgress(slug);
   const save = useSaveWikiProgress(slug);
   const progress = startingProgress({ address, saved: saved.data?.chapter, device });
   const signedIn = saved.data?.signedIn === true;
