@@ -70,6 +70,9 @@ function Composer({
   autoFocus?: boolean;
 }) {
   const people = useContext(PeopleContext);
+  const { data: session } = useSession();
+  // You can be named in the words, but the list never offers you to yourself.
+  const pickable = people.filter((person) => person.id !== session?.user.id);
   const [text, setText] = useState(() => tokensToDisplay(initial).text);
   const [picked, setPicked] = useState<MentionPerson[]>(() => tokensToDisplay(initial).people);
   function submit(event: FormEvent) {
@@ -81,7 +84,7 @@ function Composer({
     <form onSubmit={submit} className="space-y-2">
       <MentionTextarea
         value={text}
-        people={people}
+        people={pickable}
         rows={3}
         maxLength={MAX_COMMENT_LENGTH}
         placeholder={placeholder}
@@ -104,7 +107,7 @@ function Composer({
             Cancel
           </Button>
         ) : null}
-        {people.length > 1 ? (
+        {pickable.length > 0 ? (
           <span className="ml-auto text-xs text-muted-foreground">Type @ to mention someone</span>
         ) : null}
       </div>
