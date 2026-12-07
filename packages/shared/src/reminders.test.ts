@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dateToDay, DEFAULT_CALENDAR, GREGORIAN_CALENDAR } from './calendar';
-import { upcomingReminders, type DatedMoment } from './reminders';
+import { remindersPassed, upcomingReminders, type DatedMoment } from './reminders';
 
 const cal = DEFAULT_CALENDAR; // twelve months of thirty days
 const day = (year: number, month: number, d: number) =>
@@ -52,5 +52,35 @@ describe('upcomingReminders', () => {
     const [r] = upcomingReminders(greg, [moment('leap', leapDay)], feb, 2000);
     expect(r).toMatchObject({ anniversary: true, years: 28 });
     expect(upcomingReminders(greg, [moment('leap', leapDay)], feb, 10)).toEqual([]);
+  });
+});
+
+describe('remindersPassed', () => {
+  const from = day(300, 4, 10);
+
+  it('lists what falls after the old day up to and including the new one', () => {
+    const list = remindersPassed(
+      cal,
+      [
+        moment('same-day', from),
+        moment('next', day(300, 4, 11)),
+        moment('landing', day(300, 4, 20)),
+        moment('later', day(300, 4, 21)),
+      ],
+      from,
+      day(300, 4, 20),
+    );
+    expect(list.map((r) => r.id)).toEqual(['next', 'landing']);
+  });
+
+  it('includes yearly returns of past dates, and nothing when the day did not advance', () => {
+    const born = moment('born', day(250, 4, 15));
+    expect(remindersPassed(cal, [born], from, day(300, 4, 16))[0]).toMatchObject({
+      id: 'born',
+      anniversary: true,
+      years: 50,
+    });
+    expect(remindersPassed(cal, [born], from, from)).toEqual([]);
+    expect(remindersPassed(cal, [born], from, from - 5)).toEqual([]);
   });
 });

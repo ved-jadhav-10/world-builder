@@ -6,6 +6,7 @@ import { POSSESSIONS_FIELD_KEY, type ShopItem, type WareSaleResult } from '@atla
 import { errorMessage } from '@/api/client';
 import { useSellWare } from '@/api/queries';
 import { EntityPicker, type PickedEntity } from '@/components/entity-picker';
+import { ConvertedPrice, PriceCurrencyPicker } from '@/components/price-currency';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { Input, Label } from '@/components/ui/inputs';
@@ -42,37 +43,46 @@ export function ShopCard({
   const owned = isPossessions(fieldKey);
   if (items.length === 0) return <span className="text-sm text-muted-foreground">—</span>;
   return (
-    <ul id={id} className="divide-y rounded-lg border bg-card">
-      {items.map((item, index) => {
-        const soldOut = !owned && item.stock === 0;
-        return (
-          <li
-            key={index}
-            className={`flex items-baseline gap-3 px-3 py-2 ${soldOut ? 'opacity-60' : ''}`}
-          >
-            <div className="min-w-0 flex-1">
-              <WareName item={item} className="font-medium" />
-              {item.description ? (
-                <p className="text-[13px] text-muted-foreground">{item.description}</p>
-              ) : null}
-              {!owned && item.stock !== null ? (
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  {soldOut ? 'Sold out' : `${item.stock} in stock`}
-                </p>
-              ) : null}
-            </div>
-            <div className="shrink-0 text-right text-sm tabular-nums">
-              {owned ? <div className="font-medium">×{countOf(item)}</div> : null}
-              {item.price ? (
-                <div className={owned ? 'text-xs text-muted-foreground' : 'font-medium'}>
-                  {item.price}
-                </div>
-              ) : null}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="space-y-2">
+      {items.some((item) => item.price) ? <PriceCurrencyPicker /> : null}
+      <ul id={id} className="divide-y rounded-lg border bg-card">
+        {items.map((item, index) => {
+          const soldOut = !owned && item.stock === 0;
+          return (
+            <li
+              key={index}
+              className={`flex items-baseline gap-3 px-3 py-2 ${soldOut ? 'opacity-60' : ''}`}
+            >
+              <div className="min-w-0 flex-1">
+                <WareName item={item} className="font-medium" />
+                {item.description ? (
+                  <p className="text-[13px] text-muted-foreground">{item.description}</p>
+                ) : null}
+                {!owned && item.stock !== null ? (
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {soldOut ? 'Sold out' : `${item.stock} in stock`}
+                  </p>
+                ) : null}
+              </div>
+              <div className="shrink-0 text-right text-sm tabular-nums">
+                {owned ? <div className="font-medium">×{countOf(item)}</div> : null}
+                {item.price ? (
+                  <div className={owned ? 'text-xs text-muted-foreground' : 'font-medium'}>
+                    {item.price}
+                  </div>
+                ) : null}
+                {item.price ? (
+                  <ConvertedPrice
+                    price={item.price}
+                    className="block text-xs text-muted-foreground"
+                  />
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

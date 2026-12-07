@@ -89,3 +89,18 @@ export function upcomingReminders(
   }
   return found.sort((a, b) => a.inDays - b.inDays || a.name.localeCompare(b.name));
 }
+
+/**
+ * Reminders that fall after `from` and up to `to` (inclusive): what the world's "today" just
+ * moved past when it was advanced. A past date shows only its first return in that stretch. Empty
+ * when the day did not move forward.
+ */
+export function remindersPassed(
+  calendar: CalendarDef,
+  moments: readonly DatedMoment[],
+  from: number,
+  to: number,
+): Reminder[] {
+  if (to <= from) return [];
+  return upcomingReminders(calendar, moments, from + 1, to - from - 1);
+}

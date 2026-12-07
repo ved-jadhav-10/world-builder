@@ -12,6 +12,7 @@ import {
   weekdayOf,
   type CalendarDef,
 } from '@atlas/shared';
+import { InOtherCalendars } from '@/components/in-other-calendars';
 import { Button } from '@/components/ui/button';
 import { Input, NativeSelect } from '@/components/ui/inputs';
 import { useWorld } from '@/lib/world-context';
@@ -172,11 +173,14 @@ export function DateField({
         ) : null}
       </div>
       {value !== null ? (
-        <p className="text-xs text-muted-foreground" data-testid="date-summary">
-          {weekday ? `${weekday}, ` : ''}
-          {formatDate(calendar, value)}
-          {moons.length ? ` · ${moons.join(' · ')}` : ''}
-        </p>
+        <div className="flex items-center gap-1">
+          <p className="text-xs text-muted-foreground" data-testid="date-summary">
+            {weekday ? `${weekday}, ` : ''}
+            {formatDate(calendar, value)}
+            {moons.length ? ` · ${moons.join(' · ')}` : ''}
+          </p>
+          <InOtherCalendars day={value} label={label} />
+        </div>
       ) : null}
     </div>
   );

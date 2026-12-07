@@ -20,6 +20,7 @@ import {
 import { DateField } from '@/components/date-field';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityPicker } from '@/components/entity-picker';
+import { InOtherCalendars } from '@/components/in-other-calendars';
 import { Button } from '@/components/ui/button';
 import { Label, NativeSelect } from '@/components/ui/inputs';
 import { Spinner } from '@/components/ui/misc';
@@ -168,7 +169,17 @@ export function RelationshipsPanel({
                           </button>
                         ) : null}
                       </div>
-                      {span ? <p className="pl-6 text-xs text-muted-foreground">{span}</p> : null}
+                      {span ? (
+                        <div className="flex items-center gap-1 pl-6">
+                          <p className="text-xs text-muted-foreground">{span}</p>
+                          {link.validFromDay !== null ? (
+                            <InOtherCalendars day={link.validFromDay} label="The start" />
+                          ) : null}
+                          {link.validToDay !== null ? (
+                            <InOtherCalendars day={link.validToDay} label="The end" />
+                          ) : null}
+                        </div>
+                      ) : null}
                       {periodFor === link.id ? (
                         <div className="ml-6 space-y-2 rounded-md border bg-card p-2">
                           <p className="text-xs text-muted-foreground">

@@ -1,9 +1,10 @@
 import { BellRing } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { upcomingReminders, type DatedMoment } from '@atlas/shared';
+import { upcomingReminders } from '@atlas/shared';
 import { useCalendar, useTimeline } from '@/api/timeline-queries';
 import { NativeSelect } from '@/components/ui/inputs';
+import { momentsFromTimeline } from '@/lib/coming-up';
 import { useDates } from '@/lib/use-dates';
 import { useWorld } from '@/lib/world-context';
 
@@ -20,18 +21,7 @@ export function UpcomingPanel() {
 
   const reminders = useMemo(() => {
     if (today === null || !timeline) return [];
-    const moments: DatedMoment[] = timeline.entities.flatMap((entity) => {
-      const type = typeById.get(entity.typeId);
-      const who = { id: entity.id, name: entity.name, typeId: entity.typeId };
-      return [
-        ...(entity.startDay !== null
-          ? [{ ...who, day: entity.startDay, label: type?.startLabel ?? 'Starts' }]
-          : []),
-        ...(entity.endDay !== null
-          ? [{ ...who, day: entity.endDay, label: type?.endLabel ?? 'Ends' }]
-          : []),
-      ];
-    });
+    const moments = momentsFromTimeline(timeline.entities, typeById);
     return upcomingReminders(dates.calendar, moments, today, within);
   }, [today, timeline, typeById, dates.calendar, within]);
 

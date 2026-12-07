@@ -20,6 +20,7 @@ import {
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { DateField } from '@/components/date-field';
 import { FieldRenderer } from '@/components/field-renderer';
+import { InOtherCalendars } from '@/components/in-other-calendars';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
@@ -446,13 +447,16 @@ export function ProgressionsPanel({ entity, type }: { entity: Entity; type: Enti
                       className={
                         unplaced
                           ? 'flex items-center gap-1 text-xs text-destructive'
-                          : 'text-xs text-muted-foreground'
+                          : 'flex items-center gap-1 text-xs text-muted-foreground'
                       }
                     >
                       {unplaced ? <TriangleAlert className="size-3" /> : null}
                       {unplaced
                         ? 'Its scene was deleted. Edit it to give it a new place.'
                         : anchorLabel(progression)}
+                      {progression.day !== null ? (
+                        <InOtherCalendars day={progression.day} label="The date" />
+                      ) : null}
                     </p>
                     {lines.length > 0 ? (
                       <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[13px]">

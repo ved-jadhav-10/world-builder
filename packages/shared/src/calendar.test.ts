@@ -7,6 +7,7 @@ import {
   eraOf,
   eraYearToAbsolute,
   formatDate,
+  formatInCalendars,
   formatSpan,
   formatYear,
   GREGORIAN_CALENDAR as G,
@@ -252,5 +253,72 @@ describe('calendar definitions', () => {
   it('ships presets that pass their own validation', () => {
     expect(calendarDefSchema.safeParse(DEFAULT_CALENDAR).success).toBe(true);
     expect(calendarDefSchema.safeParse(G).success).toBe(true);
+  });
+});
+
+describe('the same day in other calendars', () => {
+  /** Short years and a different week, counting years from an era that starts at year 10. */
+  const ELVEN: CalendarDef = calendarDefSchema.parse({
+    months: [
+      { name: 'Spring', days: 50 },
+      { name: 'Autumn', days: 51 },
+    ],
+    weekdays: ['One', 'Two', 'Three'],
+    weekdayOffset: 1,
+    eras: [{ name: 'Elder Count', abbreviation: 'EC', startYear: 10 }],
+  });
+  const all = [
+    { id: 'main', name: 'Gregorian', definition: G },
+    { id: 'elf', name: 'Elven', definition: ELVEN },
+    { id: 'odd', name: 'Odd', definition: ODD },
+  ];
+
+  it('writes day 0 as the first day of year 0 in every calendar', () => {
+    expect(formatInCalendars(all, 0).map((c) => c.text)).toEqual([
+      '1 January, Year 0',
+      '1 Spring, Year 0',
+      '1 One, Year 0',
+    ]);
+  });
+
+  it('keeps every calendar on the one day count, so a round trip lands on the same day', () => {
+    for (const day of [-1_000_000, -366, -1, 0, 1, 59, 60, 365, 12_345, 987_654]) {
+      for (const { definition } of all) {
+        const date = dayToDate(definition, day);
+        expect(dateToDay(definition, date)).toBe(day);
+      }
+    }
+  });
+
+  it('uses each calendar own months, year lengths and eras', () => {
+    // Gregorian 2000-03-01 is day 730,545 counted from 1 Jan of year 0.
+    const day = gregorianDay(2000, 3, 1);
+    const [greg, elf] = formatInCalendars(all, day);
+    expect(greg!.text).toBe('1 March, 2000 CE');
+    // The elven year has 101 days: 730,545 = 7,233 * 101 + 12, so year 7,233, day 13 of Spring.
+    // Its era starts at year 10, so that is year 7,224 of the era.
+    expect(elf!.text).toBe('13 Spring, 7224 EC');
+  });
+
+  it('handles days before year 0 in calendars with different lengths', () => {
+    // Day -1 is the last day of year -1 in each calendar.
+    const [greg, elf, odd] = formatInCalendars(all, -1);
+    expect(greg!.text).toBe('31 December, Year -1');
+    expect(elf!.text).toBe('51 Autumn, Year -1');
+    expect(odd!.text).toBe(
+      `${dayToDate(ODD, -1).day} ${ODD.months[dayToDate(ODD, -1).month]!.name}, Year -1`,
+    );
+    expect(dayToDate(ELVEN, -101)).toMatchObject({ year: -1, month: 0, day: 1 });
+    expect(dayToDate(ELVEN, -102)).toMatchObject({ year: -2, month: 1, day: 51 });
+  });
+
+  it('can add the weekday, each calendar by its own week', () => {
+    const [greg, elf] = formatInCalendars(all, 1, { weekday: true });
+    expect(greg!.text).toBe('Sunday, 2 January, Year 0');
+    expect(elf!.text).toBe('Three, 2 Spring, Year 0');
+  });
+
+  it('returns nothing for no calendars', () => {
+    expect(formatInCalendars([], 5)).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { CalendarDays, Download, FileText, Users } from 'lucide-react';
+import { CalendarDays, Coins, Download, FileText, Users } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -22,7 +22,7 @@ import { Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { useWorld } from '@/lib/world-context';
 
 export function WorldSettingsPage() {
-  const { world, base } = useWorld();
+  const { world, base, canEdit } = useWorld();
   const isOwner = world.role === 'owner';
   const updateWorld = useUpdateWorld(world);
   const deleteWorld = useDeleteWorld(world.id);
@@ -116,6 +116,20 @@ export function WorldSettingsPage() {
           </Link>
         </Button>
       </section>
+
+      {canEdit ? (
+        <section className="space-y-3 rounded-xl border bg-card p-5">
+          <h2 className="font-semibold">Currencies</h2>
+          <p className="text-sm text-muted-foreground">
+            Coins and how they compare, so a price can be shown in another currency.
+          </p>
+          <Button asChild variant="outline">
+            <Link to={`${base}/settings/currencies`}>
+              <Coins /> Edit the currencies
+            </Link>
+          </Button>
+        </section>
+      ) : null}
 
       <WikiSettingsCard />
 

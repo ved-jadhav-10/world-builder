@@ -135,6 +135,7 @@ export const router = createBrowserRouter([
                   Component: (await import('@/routes/calendar-settings-page')).ExtraCalendarPage,
                 }),
               },
+              { path: 'settings/currencies', lazy: () => import('@/routes/currencies-page') },
               { path: 'settings/people', lazy: () => import('@/routes/people-page') },
               {
                 path: 'manuscript',

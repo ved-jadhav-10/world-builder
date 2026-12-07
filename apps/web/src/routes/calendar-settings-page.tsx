@@ -23,12 +23,14 @@ import {
   useSaveCalendar,
   useSaveExtraCalendar,
   useSetToday,
+  useTimeline,
 } from '@/api/timeline-queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { DateField } from '@/components/date-field';
 import { Button } from '@/components/ui/button';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
 import { PageSpinner } from '@/components/ui/misc';
+import { momentsFromTimeline, passedBetween } from '@/lib/coming-up';
 import { useWorld } from '@/lib/world-context';
 
 /** The calendar as the form edits it: numbers stay numbers, and nothing is dropped until saving. */
@@ -682,12 +684,13 @@ function CalendarEditor({
 
 /** The world's today, the other calendars it keeps, and a converter between them. */
 function OtherCalendars() {
-  const { world, base, canEdit } = useWorld();
+  const { world, base, canEdit, typeById } = useWorld();
   const { data: main } = useCalendar(world.id);
   const { data: extras = [] } = useExtraCalendars(world.id);
   const create = useCreateExtraCalendar(world.id);
   const remove = useDeleteExtraCalendar(world.id);
   const setToday = useSetToday(world.id);
+  const { data: timeline } = useTimeline(world.id);
   const [converting, setConverting] = useState<number | null>(null);
   if (!main) return null;
 
@@ -710,9 +713,23 @@ function OtherCalendars() {
           <DateField
             label="Today"
             value={main.today}
-            onChange={(day) =>
-              setToday.mutateAsync(day).catch((error: unknown) => toast.error(errorMessage(error)))
-            }
+            onChange={(day) => {
+              // Moving today forward past a reminder says so, so nothing slips by unseen.
+              const passed = timeline
+                ? passedBetween(
+                    main.definition,
+                    momentsFromTimeline(timeline.entities, typeById),
+                    main.today,
+                    day,
+                  )
+                : null;
+              setToday
+                .mutateAsync(day)
+                .then(() => {
+                  if (passed) toast.info(passed, { id: 'today-passed' });
+                })
+                .catch((error: unknown) => toast.error(errorMessage(error)));
+            }}
           />
         ) : (
           <p className="text-sm">

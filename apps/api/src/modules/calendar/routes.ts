@@ -1,13 +1,20 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { calendarUpdateSchema, extraCalendarParamsSchema, todaySchema } from '@atlas/shared';
+import {
+  calendarUpdateSchema,
+  currencySetSchema,
+  extraCalendarParamsSchema,
+  todaySchema,
+} from '@atlas/shared';
 import { db } from '../../db/client';
-import { currentWorldId, requireRole } from '../../plugins/auth-guard';
+import { currentAudience, currentWorldId, requireRole } from '../../plugins/auth-guard';
 import {
   createExtraCalendar,
   deleteExtraCalendar,
   getCalendar,
+  getCurrencies,
   listExtraCalendars,
   saveCalendar,
+  saveCurrencies,
   setToday,
   updateExtraCalendar,
 } from './service';
@@ -23,6 +30,15 @@ export const calendarRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.put('/calendar/today', { ...write, schema: { body: todaySchema } }, async (request) =>
     setToday(db, currentWorldId(request), request.body.day),
+  );
+
+  // Hidden currencies are left out for anyone but the GM's own view.
+  app.get('/currencies', async (request) =>
+    getCurrencies(db, currentWorldId(request), currentAudience(request)),
+  );
+
+  app.put('/currencies', { ...write, schema: { body: currencySetSchema } }, async (request) =>
+    saveCurrencies(db, currentWorldId(request), request.body),
   );
 
   app.get('/calendars', async (request) => listExtraCalendars(db, currentWorldId(request)));

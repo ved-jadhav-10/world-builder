@@ -40,6 +40,15 @@ export const useTimeline = (worldId: string) =>
     staleTime: 0,
   });
 
+/** The same data for something small on every page (a badge): not refetched on every mount. */
+export const useTimelineQuietly = (worldId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: timelineKeys.timeline(worldId),
+    queryFn: () => api<TimelineData>('GET', `/worlds/${worldId}/timeline`),
+    staleTime: 60_000,
+    enabled,
+  });
+
 export const useProgressions = (worldId: string, entityId: string) =>
   useQuery({
     queryKey: timelineKeys.progressions(worldId, entityId),

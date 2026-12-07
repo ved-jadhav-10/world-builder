@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { dayToDate, formatYear } from '@atlas/shared';
 import { useTags } from '@/api/queries';
 import { useTimeline } from '@/api/timeline-queries';
+import { InOtherCalendars } from '@/components/in-other-calendars';
 import { PlaybackBar } from '@/components/playback-bar';
 import { UpcomingPanel } from '@/components/upcoming-panel';
 import { TimelineChart, type TimelineItem, type TimelineLane } from '@/components/timeline-chart';
@@ -190,7 +191,7 @@ function OnThisDate({
   return (
     <section aria-label="On this date" className="rounded-xl border bg-card p-4">
       <h2 className="text-sm font-semibold">
-        On {dates.date(day)}
+        On {dates.date(day)} <InOtherCalendars day={day} />
         <span className="ml-2 font-normal text-muted-foreground">
           {items.length === 0 ? 'nothing is dated here' : `${items.length} going on`}
         </span>
@@ -387,6 +388,7 @@ export function TimelinePage() {
         {marker !== null ? (
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-accent py-1 pl-3 pr-1.5 text-[13px] text-accent-foreground">
             Marker: {dates.date(marker)}
+            <InOtherCalendars day={marker} label="The marker" />
             <button
               type="button"
               aria-label="Clear marker"

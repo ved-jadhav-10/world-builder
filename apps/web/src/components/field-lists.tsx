@@ -10,6 +10,7 @@ import {
   type QaPair,
 } from '@atlas/shared';
 import { EntityPicker } from '@/components/entity-picker';
+import { ConvertedPrice, PriceCurrencyPicker } from '@/components/price-currency';
 import { SellWareDialog, type SellContext } from '@/components/shop-card';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/inputs';
@@ -388,6 +389,7 @@ export function InventoryField({
 
   return (
     <div id={id} className="space-y-2">
+      {items.some((item) => item.price) ? <PriceCurrencyPicker /> : null}
       {items.map((item, index) => {
         const label = item.name || `item ${index + 1}`;
         return (
@@ -431,6 +433,9 @@ export function InventoryField({
               onChange={(event) => patch(index, { description: event.target.value })}
             />
             <WareLink item={item} disabled={disabled} onChange={(next) => patch(index, next)} />
+            {item.price ? (
+              <ConvertedPrice price={item.price} className="block text-xs text-muted-foreground" />
+            ) : null}
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
               {owned ? (
                 <>

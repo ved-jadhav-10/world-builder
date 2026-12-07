@@ -1,9 +1,14 @@
-import { and, asc, count, eq } from 'drizzle-orm';
+import { isDeepStrictEqual } from 'node:util';
+import { and, asc, count, eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   DEFAULT_CALENDAR,
   MAX_EXTRA_CALENDARS,
+  type Audience,
   type Calendar,
+  type CalendarDef,
+  type Currency,
+  type CurrencySet,
   type calendarUpdateSchema,
   type ExtraCalendar,
 } from '@atlas/shared';
@@ -12,6 +17,22 @@ import { calendars, extraCalendars, worlds } from '../../db/schema';
 import { conflict, notFound } from '../../errors';
 
 const DEFAULT_NAME = 'Default calendar';
+
+/**
+ * The world's currencies live in the main calendar's definition (a jsonb column), under the key
+ * `currencies`, so they needed no table of their own. The calendar schema does not know the key,
+ * so it is kept out of every calendar response (players must never be sent hidden currencies
+ * that way) and kept in place when the calendar is saved.
+ */
+type StoredDefinition = CalendarDef & { currencies?: Currency[] };
+
+function splitDefinition(stored: StoredDefinition): {
+  definition: CalendarDef;
+  currencies: Currency[];
+} {
+  const { currencies = [], ...definition } = stored;
+  return { definition, currencies };
+}
 
 async function getToday(db: DbOrTx, worldId: string): Promise<number | null> {
   const [row] = await db
@@ -34,10 +55,12 @@ export async function getCalendar(db: DbOrTx, worldId: string): Promise<Calendar
       today,
     };
   }
+  const { definition } = splitDefinition(row.definition);
   return {
     name: row.name,
-    definition: row.definition,
-    isDefault: false,
+    definition,
+    // A row made only to hold currencies still counts as the default calendar.
+    isDefault: row.name === DEFAULT_NAME && isDeepStrictEqual(definition, DEFAULT_CALENDAR),
     updatedAt: row.updatedAt.toISOString(),
     today,
   };
@@ -61,14 +84,63 @@ export async function saveCalendar(
   worldId: string,
   input: z.output<typeof calendarUpdateSchema>,
 ): Promise<Calendar> {
+  const json = JSON.stringify(input.definition);
   await db
     .insert(calendars)
     .values({ worldId, name: input.name, definition: input.definition })
     .onConflictDoUpdate({
       target: calendars.worldId,
-      set: { name: input.name, definition: input.definition },
+      set: {
+        name: input.name,
+        // The form does not carry the world's currencies; keep the ones already stored.
+        definition: sql`CASE WHEN jsonb_exists(${calendars.definition}, 'currencies')
+          THEN ${json}::jsonb || jsonb_build_object('currencies', ${calendars.definition}->'currencies')
+          ELSE ${json}::jsonb END`,
+      },
     });
   return getCalendar(db, worldId);
+}
+
+// ---- Currencies ----------------------------------------------------------------------------
+
+/**
+ * The world's currencies. A GM sees all of them; anyone else (players, readers, and a GM
+ * previewing as one) only the ones that are not hidden.
+ */
+export async function getCurrencies(
+  db: DbOrTx,
+  worldId: string,
+  audience: Audience,
+): Promise<CurrencySet> {
+  const [row] = await db
+    .select({ definition: calendars.definition })
+    .from(calendars)
+    .where(eq(calendars.worldId, worldId));
+  const { currencies } = row ? splitDefinition(row.definition) : { currencies: [] };
+  return { currencies: audience === 'gm' ? currencies : currencies.filter((c) => !c.hidden) };
+}
+
+/** Replaces the world's currencies, leaving the calendar as it was. */
+export async function saveCurrencies(
+  db: DbOrTx,
+  worldId: string,
+  input: CurrencySet,
+): Promise<CurrencySet> {
+  const json = JSON.stringify(input.currencies);
+  await db
+    .insert(calendars)
+    .values({
+      worldId,
+      name: DEFAULT_NAME,
+      definition: { ...DEFAULT_CALENDAR, currencies: input.currencies } as StoredDefinition,
+    })
+    .onConflictDoUpdate({
+      target: calendars.worldId,
+      set: {
+        definition: sql`jsonb_set(${calendars.definition}, '{currencies}', ${json}::jsonb, true)`,
+      },
+    });
+  return getCurrencies(db, worldId, 'gm');
 }
 
 /** Sets or clears the world's "today". */

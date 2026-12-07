@@ -46,6 +46,7 @@ import { useLeaveWorld } from '@/api/member-queries';
 import { useActivityDot } from '@/api/activity-queries';
 import { useEntityTypes, useWorldBySlug } from '@/api/queries';
 import { useCalendar } from '@/api/timeline-queries';
+import { COMING_UP_DAYS, useComingUpCount } from '@/lib/coming-up';
 import { useWikiSettings } from '@/api/wiki-queries';
 import { AmbienceControl } from '@/components/ambience-control';
 import { BrandMark } from '@/components/brand';
@@ -110,6 +111,23 @@ interface NavEntry {
   end?: boolean;
   /** A small dot for something new. */
   dot?: boolean;
+  /** A small number, such as how many things are coming up. */
+  count?: number;
+  countLabel?: string;
+}
+
+function NavCount({ item }: { item: NavEntry }) {
+  if (!item.count) return null;
+  return (
+    <span
+      role="img"
+      aria-label={item.countLabel ?? `${item.count} new`}
+      title={item.countLabel}
+      className="ml-auto rounded-full bg-primary px-1.5 text-[11px] font-medium leading-5 tabular-nums text-primary-foreground"
+    >
+      {item.count}
+    </span>
+  );
 }
 
 /** A titled group of links that folds away; the choice is remembered on this device. */
@@ -175,13 +193,20 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
   const wiki = useWikiSettings(world.id, canEdit && gm);
   const atTable = gm || audience === 'player';
   const newActivity = useActivityDot(world.id, audience);
+  const comingUp = useComingUpCount(world.id, ctx.typeById);
 
   // The four views of one world come first; the rest is grouped by what you are doing.
   const views: NavEntry[] = [
     { to: base, label: 'Codex', icon: Library, end: true },
     { to: `${base}/atlas`, label: 'Atlas', icon: MapIcon },
     ...(gm ? [{ to: `${base}/manuscript`, label: 'Manuscript', icon: PenLine }] : []),
-    { to: `${base}/timeline`, label: 'Timeline', icon: CalendarRange },
+    {
+      to: `${base}/timeline`,
+      label: 'Timeline',
+      icon: CalendarRange,
+      count: comingUp,
+      countLabel: `${comingUp} coming up in the next ${COMING_UP_DAYS} days`,
+    },
   ];
   const write: NavEntry[] = [
     ...(gm
@@ -256,6 +281,7 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
         {views.map((item) => (
           <NavLink key={item.to} to={item.to} end={item.end} className={navItem}>
             <item.icon /> {item.label}
+            <NavCount item={item} />
           </NavLink>
         ))}
       </nav>

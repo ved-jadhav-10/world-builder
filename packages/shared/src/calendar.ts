@@ -178,6 +178,23 @@ export function formatSpan(calendar: CalendarDef, from: number | null, to: numbe
   return `${start} to ${end}`;
 }
 
+/**
+ * The same day written in each of several calendars. Every calendar counts the same day numbers
+ * (day 0 is the first day of year 0 in all of them), so a date never needs translating, only
+ * writing out again with each calendar's own months, leap years and eras.
+ */
+export function formatInCalendars(
+  calendars: readonly { id: string; name: string; definition: CalendarDef }[],
+  day: number,
+  options: { weekday?: boolean } = {},
+): { id: string; name: string; text: string }[] {
+  return calendars.map(({ id, name, definition }) => ({
+    id,
+    name,
+    text: formatDate(definition, day, options),
+  }));
+}
+
 // ---- Moons ---------------------------------------------------------------------------------
 
 const PHASES = [
