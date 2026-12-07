@@ -93,6 +93,23 @@ function RevealGate({ control, disabled }: { control: Control<FormValues>; disab
   );
 }
 
+/**
+ * A small note on a field the reader wiki holds back until a chapter. Only the GM is ever told
+ * the chapter (it points into the manuscript), so this only shows for them.
+ */
+function FieldRevealMark({ chapterId }: { chapterId: string }) {
+  const { tree } = useManuscriptTree();
+  const chapters = useMemo(() => wikiChapters(tree.nodes), [tree.nodes]);
+  const chapter = chapters.find((c) => c.id === chapterId);
+  return (
+    <p className="text-xs text-muted-foreground">
+      {chapter
+        ? `Revealed on the wiki after ${chapterLabel(chapter, true)}`
+        : 'Revealed on the wiki after a deleted chapter (hidden until the whole story)'}
+    </p>
+  );
+}
+
 /** Which books an entry is for. None ticked means it is shared across the whole series. */
 function BookScope({ control, disabled }: { control: Control<FormValues>; disabled: boolean }) {
   const { tree } = useManuscriptTree();
@@ -544,6 +561,9 @@ function EntityEditor({
               {type.fieldSchema.map((fieldDef) => (
                 <div key={fieldDef.key} className="space-y-1.5">
                   <Label htmlFor={`field-${fieldDef.key}`}>{fieldDef.label}</Label>
+                  {fieldDef.revealChapterId ? (
+                    <FieldRevealMark chapterId={fieldDef.revealChapterId} />
+                  ) : null}
                   <Controller
                     control={form.control}
                     name={`fields.${fieldDef.key}`}

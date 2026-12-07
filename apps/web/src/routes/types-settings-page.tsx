@@ -1,11 +1,13 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import {
   FIELD_TYPE_LABELS,
   FIELD_TYPES,
+  chapterLabel,
   fieldSchemaSchema,
   slugify,
+  wikiChapters,
   type EntityType,
   type FieldDefinition,
   type FieldType,
@@ -25,6 +27,7 @@ import { ENTITY_ICONS } from '@/lib/entity-icons';
 import { Button } from '@/components/ui/button';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
 import { Badge } from '@/components/ui/misc';
+import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
@@ -48,6 +51,8 @@ interface FieldDraft {
   type: FieldType;
   options: string;
   gmOnly: boolean;
+  /** The chapter the reader wiki waits for before showing this field; empty for none. */
+  revealChapterId: string;
 }
 
 const toDraft = (field: FieldDefinition): FieldDraft => ({
@@ -56,6 +61,7 @@ const toDraft = (field: FieldDefinition): FieldDraft => ({
   type: field.type,
   options: field.options?.join(', ') ?? '',
   gmOnly: field.gmOnly === true,
+  revealChapterId: field.revealChapterId ?? '',
 });
 
 /** Turns drafts into a field schema; new fields get keys derived from their labels. */
@@ -80,6 +86,7 @@ function buildFieldSchema(drafts: FieldDraft[]): FieldDefinition[] {
       type: draft.type,
       ...(needsOptions ? { options } : {}),
       ...(draft.gmOnly ? { gmOnly: true } : {}),
+      ...(draft.revealChapterId ? { revealChapterId: draft.revealChapterId } : {}),
     };
   });
 }
@@ -95,6 +102,8 @@ function TypeEditor({
   const createType = useCreateEntityType(world.id);
   const updateType = useUpdateEntityType(world.id);
   const deleteType = useDeleteEntityType(world.id);
+  const { tree } = useManuscriptTree();
+  const chapters = useMemo(() => wikiChapters(tree.nodes), [tree.nodes]);
   const [name, setName] = useState(type?.name ?? '');
   const [icon, setIcon] = useState(type?.icon ?? 'file-text');
   const [color, setColor] = useState(type?.color ?? '#475569');
@@ -313,6 +322,36 @@ function TypeEditor({
                 />
                 GM only (players and readers never see this field)
               </label>
+              {chapters.length > 0 || field.revealChapterId ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+                  <label htmlFor={`reveal-${index}`}>On the reader wiki</label>
+                  <NativeSelect
+                    id={`reveal-${index}`}
+                    className="w-auto"
+                    value={field.revealChapterId}
+                    disabled={field.gmOnly}
+                    onChange={(e) => patchField(index, { revealChapterId: e.target.value })}
+                  >
+                    <option value="">Shown from the start</option>
+                    {chapters.map((chapter) => (
+                      <option key={chapter.id} value={chapter.id}>
+                        Revealed after {chapterLabel(chapter, true)}
+                      </option>
+                    ))}
+                    {field.revealChapterId &&
+                    !chapters.some((chapter) => chapter.id === field.revealChapterId) ? (
+                      <option value={field.revealChapterId}>
+                        Revealed after a deleted chapter
+                      </option>
+                    ) : null}
+                  </NativeSelect>
+                  <span className="text-xs">
+                    {field.gmOnly
+                      ? 'A GM-only field is never on the wiki.'
+                      : 'Wiki readers see it once they have read that chapter.'}
+                  </span>
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -322,7 +361,14 @@ function TypeEditor({
           onClick={() =>
             setFields((all) => [
               ...all,
-              { key: null, label: '', type: 'text', options: '', gmOnly: false },
+              {
+                key: null,
+                label: '',
+                type: 'text',
+                options: '',
+                gmOnly: false,
+                revealChapterId: '',
+              },
             ])
           }
         >

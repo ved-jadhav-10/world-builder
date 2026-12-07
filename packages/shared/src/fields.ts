@@ -197,12 +197,40 @@ export function gmOnlyFieldKeys(fieldSchema: readonly FieldDefinition[]): string
   return fieldSchema.filter((field) => field.gmOnly).map((field) => field.key);
 }
 
-/** The field definitions an audience is told about: everyone but the GM misses the GM-only ones. */
+/**
+ * The field definitions an audience is told about: everyone but the GM misses the GM-only ones,
+ * and no one but the GM is told which chapter of the manuscript a field waits for.
+ */
 export function fieldSchemaFor(
   fieldSchema: readonly FieldDefinition[],
   audience: Audience,
 ): FieldDefinition[] {
-  return audience === 'gm' ? [...fieldSchema] : fieldSchema.filter((field) => !field.gmOnly);
+  if (audience === 'gm') return [...fieldSchema];
+  return fieldSchema
+    .filter((field) => !field.gmOnly)
+    .map(({ revealChapterId: _chapter, ...field }) => field);
+}
+
+/**
+ * The keys of fields the reader wiki holds back, because `isRevealed` says the reader has not yet
+ * reached the chapter they wait for. A field with no chapter is never held back.
+ */
+export function heldBackFieldKeys(
+  fieldSchema: readonly FieldDefinition[],
+  isRevealed: (chapterId: string) => boolean,
+): string[] {
+  return fieldSchema
+    .filter((field) => field.revealChapterId !== undefined && !isRevealed(field.revealChapterId))
+    .map((field) => field.key);
+}
+
+/** Values without the given keys (the input comes back unchanged when none of them is there). */
+export function withoutFieldKeys(
+  values: Record<string, unknown>,
+  keys: ReadonlySet<string>,
+): Record<string, unknown> {
+  if (keys.size === 0 || !Object.keys(values).some((key) => keys.has(key))) return values;
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !keys.has(key)));
 }
 
 /** Field values without the GM-only ones, for anyone but the GM. */

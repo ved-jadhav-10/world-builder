@@ -281,6 +281,13 @@
       "when": 1796921732058,
       "tag": "0039_comment_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797008132058,
+      "tag": "0040_reader_progress",
+      "breakpoints": true
     }
   ]
 }

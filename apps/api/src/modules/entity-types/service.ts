@@ -1,17 +1,18 @@
-import { and, asc, count, eq, getTableColumns, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, count, eq, getTableColumns, inArray, isNull, max, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   deriveSearchText,
   fieldSchemaFor,
   gmOnlyFieldKeys,
   type Audience,
+  type FieldDefinition,
   type EntityType,
   type entityTypeCreateSchema,
   type entityTypeUpdateSchema,
 } from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
-import { entities, entityTypes } from '../../db/schema';
-import { conflict, notFound } from '../../errors';
+import { entities, entityTypes, manuscriptNodes } from '../../db/schema';
+import { badRequest, conflict, notFound } from '../../errors';
 import { uniqueKey } from '../../lib/keys';
 import { visibleTo } from '../../lib/visibility';
 
@@ -30,6 +31,39 @@ async function rebuildSearchTextForType(db: DbOrTx, type: EntityTypeRow): Promis
       .set({ searchText: deriveSearchText(row, hidden) })
       .where(eq(entities.id, row.id));
   }
+}
+
+/**
+ * A field held back until a chapter must name a chapter of this world's manuscript. A chapter a
+ * field already waited for is let through even if it was deleted since, so the type can still be
+ * saved (the wiki keeps such a field back until the end of the story).
+ */
+async function checkRevealChapters(
+  db: DbOrTx,
+  worldId: string,
+  fields: readonly FieldDefinition[] | undefined,
+  before: readonly FieldDefinition[] = [],
+): Promise<void> {
+  const kept = new Set(before.map((field) => field.revealChapterId));
+  const wanted = [
+    ...new Set(
+      (fields ?? []).flatMap((field) =>
+        field.revealChapterId && !kept.has(field.revealChapterId) ? [field.revealChapterId] : [],
+      ),
+    ),
+  ];
+  if (wanted.length === 0) return;
+  const found = await db
+    .select({ id: manuscriptNodes.id })
+    .from(manuscriptNodes)
+    .where(
+      and(
+        eq(manuscriptNodes.worldId, worldId),
+        eq(manuscriptNodes.kind, 'chapter'),
+        inArray(manuscriptNodes.id, wanted),
+      ),
+    );
+  if (found.length !== wanted.length) throw badRequest('Pick a chapter of this world’s manuscript');
 }
 
 function toEntityType(row: EntityTypeRow, entityCount = 0): EntityType {
@@ -92,6 +126,7 @@ export async function createEntityType(
   worldId: string,
   input: z.output<typeof entityTypeCreateSchema>,
 ): Promise<EntityType> {
+  await checkRevealChapters(db, worldId, input.fieldSchema);
   const existing = await db
     .select({ key: entityTypes.key })
     .from(entityTypes)
@@ -123,6 +158,7 @@ export async function updateEntityType(
     .select({ fieldSchema: entityTypes.fieldSchema })
     .from(entityTypes)
     .where(and(eq(entityTypes.id, typeId), eq(entityTypes.worldId, worldId)));
+  await checkRevealChapters(db, worldId, input.fieldSchema, before?.fieldSchema);
   const [row] = await db
     .update(entityTypes)
     .set(input)

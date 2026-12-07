@@ -84,10 +84,10 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 
 ## F. Sharing and publishing
 
-- [x] **Hidden until chapter N** and **spoiler gating**: an entry can be held back from wiki readers until a chapter has been read (M49). Blocks of an article revealed after a chapter came in M59. Still to do: single fields revealed after a chapter.
-- [x] **Field-level visibility:** a field can be marked GM only in the type editor (M45); block-level visibility came with secret blocks (M37). Still to do: fields shown to players only after a date or chapter (see spoiler gating).
+- [x] **Hidden until chapter N** and **spoiler gating**: an entry can be held back from wiki readers until a chapter has been read (M49). Blocks of an article revealed after a chapter came in M59. Single fields revealed after a chapter came in M79. Still to do: revealing after an in-world date.
+- [x] **Field-level visibility:** a field can be marked GM only in the type editor (M45); block-level visibility came with secret blocks (M37). Fields held back from wiki readers until a chapter (M79). Still to do: fields held back from players at the table, and by in-world date.
 - [x] **Public reader wiki** of a world's public entries, with an optional **password** for beta readers; AI crawlers asked to stay out (M49). Off in production until `PUBLIC_WIKIS=true`. The timeline came in M59, maps in M61 and the relationship graph in M68. Still to do: a password per page, server-side rendering for search engines.
-- [x] **Progression-driven spoiler-safe wiki:** readers say which chapter they have reached and see every entry, name and link as it stood then (M49). Still to do: remembering progress for signed-in readers.
+- [x] **Progression-driven spoiler-safe wiki:** readers say which chapter they have reached and see every entry, name and link as it stood then (M49). A signed-in reader's place is remembered on their account (M79).
 - [x] **Export only what players can see:** the JSON and Markdown exports take an audience (players, readers or the public) and hold only what that audience can see (M43). The story-bible PDF follows the same choice, and the manuscript exports can leave out secret blocks for beta readers (M58).
 - [ ] **Later publishing:** per-world analytics, white-label, followers and notifications, featured worlds, challenges and prompts [v2]; custom domains, supporter tiers, a reading storefront [v3].
 

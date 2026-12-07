@@ -9,11 +9,13 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router';
-import { READER_END, READER_START, type WikiProgress } from '@atlas/shared';
+import { READER_END, READER_START, startingProgress, type WikiProgress } from '@atlas/shared';
 import { ApiError, errorMessage } from '@/api/client';
 import {
   useWikiEntry,
   useWikiGraph,
+  useSaveWikiProgress,
+  useSavedWikiProgress,
   useWikiHome,
   useWikiMap,
   useWikiMaps,
@@ -55,24 +57,33 @@ interface WikiContext {
 
 const useWiki = () => useOutletContext<WikiContext>();
 
-/** The reader's chapter: from the address if it says, otherwise what this device remembers. */
-function useProgress(slug: string): [WikiProgress, (next: WikiProgress) => void] {
+/**
+ * The reader's chapter. A chapter in the address wins (a link someone sent), then the place saved
+ * for a signed-in reader (on any device), then what this device remembers. A place is only ever
+ * saved when the reader picks one, forward or back; opening a link or a page never saves anything.
+ */
+function useProgress(slug: string) {
   const [params, setParams] = useSearchParams();
   const key = `atlas-wiki-${slug}`;
-  const remembered = useMemo(() => {
+  const address = params.get('ch');
+  const device = useMemo(() => {
     try {
       return localStorage.getItem(key);
     } catch {
       return null;
     }
   }, [key]);
-  const progress = params.get('ch') ?? remembered ?? READER_START;
+  const saved = useSavedWikiProgress(slug, address === null);
+  const save = useSaveWikiProgress(slug);
+  const progress = startingProgress({ address, saved: saved.data?.chapter, device });
+  const signedIn = saved.data?.signedIn === true;
   const set = (next: WikiProgress) => {
     try {
       localStorage.setItem(key, next);
     } catch {
       // Not remembered in a private window; the address still carries it.
     }
+    if (signedIn) save.mutate(next);
     setParams(
       (current) => {
         current.set('ch', next);
@@ -81,7 +92,9 @@ function useProgress(slug: string): [WikiProgress, (next: WikiProgress) => void]
       { replace: true },
     );
   };
-  return [progress, set];
+  // Held until the saved place is known, so the page never flashes the wrong chapter first.
+  const waiting = address === null && saved.isPending;
+  return { progress, set, signedIn, waiting };
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -134,8 +147,8 @@ function PasswordGate({ slug, worldName }: { slug: string; worldName: string }) 
 
 export function WikiLayout() {
   const { slug = '' } = useParams();
-  const [progress, setProgress] = useProgress(slug);
-  const home = useWikiHome(slug, progress);
+  const { progress, set: setProgress, signedIn, waiting } = useProgress(slug);
+  const home = useWikiHome(slug, progress, !waiting);
 
   useEffect(() => {
     if (home.data) document.title = `${home.data.world.name}: a reader's wiki`;
@@ -164,7 +177,7 @@ export function WikiLayout() {
       </Shell>
     );
   }
-  if (!home.data) return <PageSpinner />;
+  if (waiting || !home.data) return <PageSpinner />;
 
   const { world, chapters } = home.data;
   // The server falls back to the start for a chapter it does not know; show what it used.
@@ -198,6 +211,9 @@ export function WikiLayout() {
               ))}
               <option value={READER_END}>The whole story</option>
             </NativeSelect>
+            {signedIn ? (
+              <p className="text-xs text-muted-foreground">Remembered on your account</p>
+            ) : null}
           </div>
         ) : null}
       </header>

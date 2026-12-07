@@ -1,7 +1,7 @@
 import { buildFieldValuesSchema, describeFieldValue, parseFieldValues } from './fields';
 import type { RichTextDoc } from './schemas/entity';
 import type { FieldDefinition, FieldType } from './schemas/entity-type';
-import { SECRET_BLOCK_NODE } from './secret-blocks';
+import { SECRET_BLOCK_NODE, SPOILER_BLOCK_NODE } from './secret-blocks';
 
 /*
  * Moving an entry to another type: its field values are carried over by a mapping from the old
@@ -37,9 +37,23 @@ export function fieldKindsCompatible(from: FieldType, to: FieldType): boolean {
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
+ * Would a value move into a field that shows it to more people, or sooner, than where it is now?
+ * A GM-only field going into one everyone can see does, and so does a field held back until a
+ * chapter going into one that is not held back until that same chapter. (A field that is GM only
+ * after the move shows it to no one, so it never does.)
+ */
+export function exposesValue(field: FieldDefinition, targetField: FieldDefinition): boolean {
+  if (targetField.gmOnly) return false;
+  if (field.gmOnly) return true;
+  return (
+    field.revealChapterId !== undefined && field.revealChapterId !== targetField.revealChapterId
+  );
+}
+
+/**
  * A starting mapping for the dialog. A field goes to the field with the same label (ignoring case)
- * or, failing that, the same key and kind, if the kinds fit. A GM-only field is never suggested for a field
- * everyone can see: that has to be chosen on purpose.
+ * or, failing that, the same key and kind, if the kinds fit. A GM-only or held-back field is never
+ * suggested for a field that shows it more widely or sooner: that has to be chosen on purpose.
  */
 export function suggestFieldMapping(
   source: readonly FieldDefinition[],
@@ -52,14 +66,14 @@ export function suggestFieldMapping(
       target.find((t) => !taken.has(t.key) && sameText(t.label, field.label)) ??
       target.find((t) => !taken.has(t.key) && t.key === field.key && t.type === field.type);
     const fits =
-      match && fieldKindsCompatible(field.type, match.type) && !(field.gmOnly && !match.gmOnly);
+      match && fieldKindsCompatible(field.type, match.type) && !exposesValue(field, match);
     mapping[field.key] = fits ? match.key : null;
     if (fits) taken.add(match.key);
   }
   return mapping;
 }
 
-/** Source keys that are GM-only but go to a field everyone can see. */
+/** Source keys that are GM-only or held back, but go to a field that shows them more widely or sooner. */
 export function exposedFieldKeys(
   source: readonly FieldDefinition[],
   target: readonly FieldDefinition[],
@@ -68,7 +82,7 @@ export function exposedFieldKeys(
   return source.flatMap((field) => {
     const to = mapping[field.key];
     const targetField = to ? target.find((t) => t.key === to) : undefined;
-    return field.gmOnly && targetField && !targetField.gmOnly ? [field.key] : [];
+    return targetField && exposesValue(field, targetField) ? [field.key] : [];
   });
 }
 
@@ -163,7 +177,7 @@ function convertValue(value: unknown, from: FieldDefinition, to: FieldDefinition
 }
 
 /** Why a value was not carried over. */
-export type LeftOutReason = 'not_mapped' | 'does_not_fit' | 'gm_only';
+export type LeftOutReason = 'not_mapped' | 'does_not_fit' | 'gm_only' | 'held_back';
 
 export interface LeftOutValue {
   /** The old type's field key. */
@@ -171,6 +185,8 @@ export interface LeftOutValue {
   label: string;
   /** Whether the old field was GM-only: it then goes in a secret block of the note. */
   gmOnly: boolean;
+  /** The chapter the old field waited for on the reader wiki: the note then waits for it too. */
+  revealChapterId?: string;
   /** The value in words (for a value that partly fitted: only the part that did not). */
   text: string;
   reason: LeftOutReason;
@@ -184,8 +200,9 @@ export interface RemappedFields {
 
 /**
  * The field values an entry has after moving to another type. A GM-only field is carried into a
- * field everyone can see only when its key is in `revealGmOnly`; otherwise it is left out (and
- * stays secret in the note). Values that do not fit the new field are left out too.
+ * field everyone can see, or a held-back one into a field that is not held back until the same
+ * chapter, only when its key is in `revealGmOnly`; otherwise it is left out (and stays secret, or
+ * held back, in the note). Values that do not fit the new field are left out too.
  */
 export function remapFieldValues(input: {
   source: readonly FieldDefinition[];
@@ -202,6 +219,7 @@ export function remapFieldValues(input: {
       key: field.key,
       label: field.label,
       gmOnly: Boolean(field.gmOnly),
+      ...(field.revealChapterId ? { revealChapterId: field.revealChapterId } : {}),
       text: describeFieldValue(value),
       reason,
     });
@@ -215,8 +233,8 @@ export function remapFieldValues(input: {
       out(field, value, 'not_mapped');
       continue;
     }
-    if (field.gmOnly && !targetField.gmOnly && !reveal.has(field.key)) {
-      out(field, value, 'gm_only');
+    if (exposesValue(field, targetField) && !reveal.has(field.key)) {
+      out(field, value, field.gmOnly ? 'gm_only' : 'held_back');
       continue;
     }
     const converted = convertValue(value, field, targetField);
@@ -251,7 +269,9 @@ const bullets = (items: readonly LeftOutValue[]) => ({
 
 /**
  * The article with a note of the left-out values at its end. Values from GM-only fields go in a
- * secret block of their own, so moving never shows a player what only the GM could see.
+ * secret block of their own, so moving never shows a player what only the GM could see. Values from
+ * fields held back until a chapter go in a spoiler block for that chapter, so the reader wiki keeps
+ * them back as before.
  */
 export function appendLeftOutNote(
   body: RichTextDoc | null,
@@ -260,11 +280,19 @@ export function appendLeftOutNote(
 ): RichTextDoc | null {
   const kept = leftOut.filter((item) => item.text !== '');
   if (kept.length === 0) return body;
-  const visible = kept.filter((item) => !item.gmOnly);
   const secret = kept.filter((item) => item.gmOnly);
+  const held = kept.filter((item) => !item.gmOnly && item.revealChapterId);
+  const visible = kept.filter((item) => !item.gmOnly && !item.revealChapterId);
   const title = `Left over from ${oldTypeName}`;
   const added: unknown[] = [];
   if (visible.length > 0) added.push(heading(title), bullets(visible));
+  for (const chapterId of new Set(held.map((item) => item.revealChapterId))) {
+    added.push({
+      type: SPOILER_BLOCK_NODE,
+      attrs: { chapterId },
+      content: [heading(title), bullets(held.filter((item) => item.revealChapterId === chapterId))],
+    });
+  }
   if (secret.length > 0) {
     added.push({
       type: SECRET_BLOCK_NODE,
@@ -313,7 +341,7 @@ export function remapChangedFields(input: {
       dropped += 1;
       continue;
     }
-    if (field.gmOnly && !targetField.gmOnly && !reveal.has(key)) {
+    if (exposesValue(field, targetField) && !reveal.has(key)) {
       dropped += 1;
       continue;
     }

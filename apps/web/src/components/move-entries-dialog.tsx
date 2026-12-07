@@ -175,6 +175,9 @@ function MoveForm({
                     label={row.label}
                     typeLabel={FIELD_TYPE_LABELS[row.type]}
                     gmOnly={row.gmOnly}
+                    heldBack={Boolean(
+                      source.fieldSchema.find((field) => field.key === row.key)?.revealChapterId,
+                    )}
                     filled={row.filled}
                     total={ids.length}
                     value={mapping[row.key] ?? ''}
@@ -220,7 +223,8 @@ function MoveForm({
             <span>
               Keep left-out values in the article as a note at the end
               <span className="block text-xs text-muted-foreground">
-                Values from GM-only fields go in a GM-only block of the note.
+                Values from GM-only fields go in a GM-only block of the note, and values held back
+                until a chapter wait for that chapter there too.
               </span>
             </span>
           </label>
@@ -238,7 +242,7 @@ function MoveForm({
       <DialogFooter className="mt-0 items-center">
         {unconfirmed.length > 0 ? (
           <span role="alert" className="mr-auto text-xs text-destructive">
-            Confirm the GM-only fields above, or leave them out.
+            Confirm the fields above, or leave them out.
           </span>
         ) : null}
         <Button
@@ -262,6 +266,7 @@ function MappingRow({
   label,
   typeLabel,
   gmOnly,
+  heldBack,
   filled,
   total,
   value,
@@ -274,6 +279,7 @@ function MappingRow({
   label: string;
   typeLabel: string;
   gmOnly: boolean;
+  heldBack: boolean;
   filled: number;
   total: number;
   value: string;
@@ -291,6 +297,10 @@ function MappingRow({
           {gmOnly ? (
             <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
               GM only
+            </span>
+          ) : heldBack ? (
+            <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+              Held back for wiki readers
             </span>
           ) : null}
         </p>
@@ -317,7 +327,9 @@ function MappingRow({
         <label className="flex basis-full items-start gap-2 rounded-md bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
           <span className="flex-1">
-            “{label}” is GM only, and this field can be seen by players.
+            {gmOnly
+              ? `“${label}” is GM only, and this field can be seen by players.`
+              : `“${label}” is held back from wiki readers until a chapter, and this field is not.`}
             <span className="mt-1 flex items-center gap-1.5 font-medium">
               <input
                 type="checkbox"
@@ -325,7 +337,7 @@ function MappingRow({
                 onChange={(event) => onConfirm(event.target.checked)}
                 className="size-3.5 accent-primary"
               />
-              Show it to players anyway
+              {gmOnly ? 'Show it to players anyway' : 'Show it to wiki readers sooner anyway'}
             </span>
           </span>
         </label>

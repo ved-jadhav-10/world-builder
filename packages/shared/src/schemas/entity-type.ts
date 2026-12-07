@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { colorSchema, iconSchema } from './common';
+import { colorSchema, iconSchema, idSchema } from './common';
 
 export const FIELD_TYPES = [
   'text',
@@ -47,6 +47,12 @@ export const fieldDefinitionSchema = z
     options: z.array(z.string().trim().min(1).max(80)).max(100).optional(),
     /** Only the GM sees this field; players and readers are never sent its value or its name. */
     gmOnly: z.boolean().optional(),
+    /**
+     * A chapter of the manuscript. The public reader wiki leaves this field out (value and name)
+     * until the reader has reached the chapter. Players and readers inside the app are not held
+     * back, and never see the chapter id, which points into the author's manuscript.
+     */
+    revealChapterId: idSchema.optional(),
   })
   .superRefine((field, ctx) => {
     const needsOptions = field.type === 'select' || field.type === 'multi_select';

@@ -9,11 +9,14 @@ import {
   READER_END,
   READER_START,
   readerPoint,
+  startingProgress,
   wikiChapters,
   wikiGraph,
+  wikiHeldBackFieldKeys,
   wikiMapItems,
   wikiMapLayers,
   wikiProgressSchema,
+  wikiSaveProgressSchema,
   wikiTimelineYears,
   type ReaderPoint,
   type WikiDatedEntry,
@@ -471,5 +474,55 @@ describe('wikiGraph', () => {
     expect(text).not.toContain('secret');
     expect(text).not.toContain('validFromDay');
     expect(edges[0]!.timed).toBe(true);
+  });
+});
+
+describe('fields revealed after a chapter on the wiki', () => {
+  const sheet = [
+    { key: 'age', label: 'Age', type: 'number' as const },
+    { key: 'fate', label: 'Fate', type: 'text' as const, revealChapterId: 'ch2' },
+    { key: 'doom', label: 'Doom', type: 'text' as const, revealChapterId: 'gone' },
+    { key: 'blank', label: 'Blank', type: 'text' as const, revealChapterId: '' },
+  ];
+  const held = (progress: string) =>
+    wikiHeldBackFieldKeys(sheet, readerPoint(progress, chapters, scenes), chapters, scenes);
+
+  it('wait for the chapter, the same as spoiler blocks', () => {
+    expect(held(READER_START)).toEqual(['fate', 'doom', 'blank']);
+    expect(held('ch1')).toEqual(['fate', 'doom', 'blank']);
+    expect(held('ch2')).toEqual(['doom', 'blank']);
+    expect(held('ch4')).toEqual(['doom', 'blank']);
+  });
+
+  it('are all shown at the end of the story, even when the chapter is gone', () => {
+    expect(held(READER_END)).toEqual([]);
+  });
+
+  it('never hold back a field with no gate', () => {
+    expect(held(READER_START)).not.toContain('age');
+  });
+});
+
+describe('where a reader starts', () => {
+  const chapter = '11111111-1111-4111-8111-111111111111';
+  const other = '22222222-2222-4222-8222-222222222222';
+  it('prefers the address, then the saved place, then the device, then the start', () => {
+    expect(startingProgress({ address: chapter, saved: other, device: READER_END })).toBe(chapter);
+    expect(startingProgress({ saved: other, device: READER_END })).toBe(other);
+    expect(startingProgress({ device: READER_END })).toBe(READER_END);
+    expect(startingProgress({})).toBe(READER_START);
+    expect(startingProgress({ address: null, saved: null, device: null })).toBe(READER_START);
+  });
+
+  it('skips anything that is not a place', () => {
+    expect(startingProgress({ address: 'chapter 3', saved: other })).toBe(other);
+    expect(startingProgress({ address: '', saved: 'x', device: 'y' })).toBe(READER_START);
+  });
+
+  it('saves only a place, and a place may be earlier than the last one', () => {
+    expect(wikiSaveProgressSchema.safeParse({ chapter: READER_START }).success).toBe(true);
+    expect(wikiSaveProgressSchema.safeParse({ chapter }).success).toBe(true);
+    expect(wikiSaveProgressSchema.safeParse({ chapter: 'next' }).success).toBe(false);
+    expect(wikiSaveProgressSchema.safeParse({}).success).toBe(false);
   });
 });

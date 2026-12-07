@@ -61,7 +61,9 @@ export async function moveEntities(
     throw badRequest(
       `${unconfirmed.map((label) => `“${label}”`).join(', ')} ${
         unconfirmed.length === 1 ? 'is' : 'are'
-      } GM only, and ${unconfirmed.length === 1 ? 'is' : 'are'} going into a field players can see. Confirm that, or leave ${
+      } GM only or held back until a chapter, and ${unconfirmed.length === 1 ? 'is' : 'are'} going into a field that shows ${
+        unconfirmed.length === 1 ? 'it' : 'them'
+      } more widely or sooner. Confirm that, or leave ${
         unconfirmed.length === 1 ? 'it' : 'them'
       } out.`,
     );

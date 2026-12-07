@@ -1104,3 +1104,24 @@ export const worldWebhooks = pgTable(
   },
   (t) => [index('world_webhooks_world_idx').on(t.worldId)],
 );
+
+/**
+ * How far a signed-in person has read in a world's reader wiki: one row per person and world, so
+ * it follows them to another device. Private to the reader: no endpoint lists anyone else's. The
+ * place is a chapter id, `start` or `end` (as in the wiki's `?chapter=`), with no foreign key so
+ * a deleted chapter just reads as the start.
+ */
+export const readerProgress = pgTable(
+  'reader_progress',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    chapter: text('chapter').notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.worldId] })],
+);

@@ -1,24 +1,29 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
   idSchema,
   wikiProgressSchema,
+  wikiSaveProgressSchema,
   wikiSettingsSchema,
   wikiUnlockSchema,
   type WikiLocked,
 } from '@atlas/shared';
+import { auth } from '../../auth';
 import { db } from '../../db/client';
 import type { worlds } from '../../db/schema';
 import { env } from '../../env';
-import { forbidden } from '../../errors';
+import { forbidden, unauthorized } from '../../errors';
 import { limits } from '../../lib/rate-limits';
 import { currentWorldId, requireRole } from '../../plugins/auth-guard';
 import { readTile, readThumbnail } from '../atlas/service';
 import { readImage } from '../gallery/service';
 import {
   checkWikiPassword,
+  getSavedProgress,
   getWikiSettings,
+  saveProgress,
   signWikiPass,
   updateWikiSettings,
   wikiEntry,
@@ -60,6 +65,12 @@ const tileParams = mapParams.extend({
   y: z.coerce.number().int().min(0).max(1_000_000),
 });
 const progressQuery = z.object({ chapter: wikiProgressSchema });
+
+/** The signed-in person asking, if any: the wiki itself needs no account. */
+async function readerId(request: FastifyRequest): Promise<string | null> {
+  const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+  return session?.user.id ?? null;
+}
 
 const cookieName = (world: WorldRow) => `wiki_${world.id}`;
 
@@ -194,6 +205,31 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
         .header('content-type', 'image/webp')
         .header('cache-control', mapCache(world, true))
         .send(image);
+    },
+  );
+
+  // A signed-in reader's saved place, for any device. The wiki needs no account: signed out, the
+  // answer is "not signed in" and the page keeps the place on the device as before. Anyone with an
+  // account may save one (a reader need not be a member of the world), and it is only ever theirs.
+  app.get(
+    '/:slug/progress',
+    { config: limits.wikiRead, schema: { params: slugParams } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      return getSavedProgress(db, world, await readerId(request));
+    },
+  );
+
+  app.put(
+    '/:slug/progress',
+    { config: limits.wikiRead, schema: { params: slugParams, body: wikiSaveProgressSchema } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      const userId = await readerId(request);
+      if (!userId) throw unauthorized();
+      return saveProgress(db, world, userId, request.body.chapter);
     },
   );
 

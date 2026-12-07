@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appendLeftOutNote,
   exposedFieldKeys,
+  exposesValue,
   fieldKindsCompatible,
   mappingProblem,
   remapChangedFields,
@@ -9,7 +10,7 @@ import {
   suggestFieldMapping,
   typeMoveNotices,
 } from './field-move';
-import { stripSecretBlocks } from './secret-blocks';
+import { resolveSpoilerBlocks, stripSecretBlocks } from './secret-blocks';
 import type { FieldDefinition } from './schemas/entity-type';
 
 const f = (
@@ -230,6 +231,68 @@ describe('remapFieldValues', () => {
       values: { wares: list },
     });
     expect(r.fields).toEqual({ goods: list });
+  });
+});
+
+describe('fields held back until a chapter', () => {
+  const held = f('fate', 'text', { revealChapterId: 'ch3' });
+  const plain = f('fate', 'text');
+  it('count as exposed when the target is not held back until that chapter', () => {
+    expect(exposesValue(held, plain)).toBe(true);
+    expect(exposesValue(held, f('x', 'text', { revealChapterId: 'ch4' }))).toBe(true);
+    expect(exposesValue(held, f('x', 'text', { revealChapterId: 'ch3' }))).toBe(false);
+    expect(exposesValue(held, f('x', 'text', { gmOnly: true }))).toBe(false);
+    expect(exposesValue(plain, held)).toBe(false);
+    expect(exposedFieldKeys([held], [plain], { fate: 'fate' })).toEqual(['fate']);
+  });
+
+  it('are not suggested for a field that shows them sooner', () => {
+    expect(suggestFieldMapping([held], [plain])).toEqual({ fate: null });
+    expect(suggestFieldMapping([held], [held])).toEqual({ fate: 'fate' });
+  });
+
+  it('stay out of an exposing field unless confirmed, and then carry over', () => {
+    const left = remapFieldValues({
+      source: [held],
+      target: [plain],
+      mapping: { fate: 'fate' },
+      values: { fate: 'Drowned' },
+    });
+    expect(left.fields).toEqual({});
+    expect(left.leftOut[0]).toMatchObject({ reason: 'held_back', revealChapterId: 'ch3' });
+    const carried = remapFieldValues({
+      source: [held],
+      target: [plain],
+      mapping: { fate: 'fate' },
+      values: { fate: 'Drowned' },
+      revealGmOnly: ['fate'],
+    });
+    expect(carried.fields).toEqual({ fate: 'Drowned' });
+    expect(
+      remapChangedFields({
+        source: [held],
+        target: [plain],
+        mapping: { fate: 'fate' },
+        changes: { fate: 'Saved' },
+      }),
+    ).toEqual({ fields: {}, dropped: 1 });
+  });
+
+  it('wait for their chapter in the note of left-out values', () => {
+    const { leftOut } = remapFieldValues({
+      source: [held],
+      target: [],
+      mapping: {},
+      values: { fate: 'Drowned' },
+    });
+    const note = appendLeftOutNote({ type: 'doc', content: [] }, leftOut, 'Character')!;
+    expect(JSON.stringify(note)).toContain('Fate: Drowned');
+    // A reader who has not reached chapter 3 gets none of it, and one who has gets the words only.
+    const before = JSON.stringify(resolveSpoilerBlocks(note, () => false));
+    expect(before).not.toContain('Drowned');
+    const after = JSON.stringify(resolveSpoilerBlocks(note, (id) => id === 'ch3'));
+    expect(after).toContain('Fate: Drowned');
+    expect(after).not.toContain('ch3');
   });
 });
 

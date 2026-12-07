@@ -18,6 +18,8 @@ import {
   resolveSpoilerBlocks,
   stripSecretBlocks,
   toStoryPoint,
+  withoutFieldKeys,
+  wikiHeldBackFieldKeys,
   wikiChapters,
   wikiTimelineYears,
   type Progression,
@@ -29,6 +31,7 @@ import {
   type WikiEntryCard,
   type WikiHome,
   type WikiProgress,
+  type WikiSavedProgress,
   type WikiSettings,
   type WikiSettingsInput,
   type WikiTimeline,
@@ -39,12 +42,13 @@ import {
   entityTypes,
   images,
   progressions,
+  readerProgress,
   relationships,
   relationshipTypes,
   worlds,
 } from '../../db/schema';
 import { env } from '../../env';
-import { notFound } from '../../errors';
+import { badRequest, notFound } from '../../errors';
 import { getCalendar } from '../calendar/service';
 import { listTree } from '../manuscript/service';
 
@@ -254,21 +258,25 @@ export async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promis
     if (!isRevealedToReader(row.revealNodeId, book.reader, book.chapters, book.scenes)) continue;
     const type = types.get(row.typeId);
     if (!type) continue;
-    // GM-only fields are the author's: neither the values nor later changes to them are used.
+    // GM-only fields are the author's, and a field that waits for a chapter the reader has not
+    // reached is not theirs yet: neither the values nor later changes to them are used, so no
+    // page, card, link or picture can carry them.
+    const held = new Set(
+      wikiHeldBackFieldKeys(type.fieldSchema, book.reader, book.chapters, book.scenes),
+    );
+    const visibleValues = (values: Record<string, unknown>) =>
+      withoutFieldKeys(fieldValuesFor(type.fieldSchema, values, 'public'), held);
     const own = (changes.get(row.id) ?? []).map((item) =>
       item.changes.fields
         ? {
             ...item,
-            changes: {
-              ...item.changes,
-              fields: fieldValuesFor(type.fieldSchema, item.changes.fields, 'public'),
-            },
+            changes: { ...item.changes, fields: visibleValues(item.changes.fields) },
           }
         : item,
     );
     const state = applyProgressions(
       {
-        fields: fieldValuesFor(type.fieldSchema, row.fields, 'public'),
+        fields: visibleValues(row.fields),
         summary: row.summary,
         name: row.name,
         aliases: row.aliases,
@@ -497,4 +505,43 @@ export async function wikiImageWorld(db: DbOrTx, world: WorldRow, imageId: strin
       ),
     );
   if (!row) throw notFound('Image');
+}
+
+/* A signed-in reader's saved place. Private to them: every query here is keyed by their own id. */
+
+/** What is saved for this person in this wiki; nothing for someone who is not signed in. */
+export async function getSavedProgress(
+  db: DbOrTx,
+  world: WorldRow,
+  userId: string | null,
+): Promise<WikiSavedProgress> {
+  if (!userId) return { signedIn: false, chapter: null };
+  const [row] = await db
+    .select({ chapter: readerProgress.chapter })
+    .from(readerProgress)
+    .where(and(eq(readerProgress.userId, userId), eq(readerProgress.worldId, world.id)));
+  return { signedIn: true, chapter: row ? (row.chapter as WikiProgress) : null };
+}
+
+/**
+ * Saves the place the reader chose, forward or back. Only a chapter of this book (or the start
+ * or the end) is kept, so nothing odd is stored. Nothing here is ever called on its own: the
+ * place only changes when the reader picks one.
+ */
+export async function saveProgress(
+  db: DbOrTx,
+  world: WorldRow,
+  userId: string,
+  chapter: WikiProgress,
+): Promise<WikiSavedProgress> {
+  const book = await openBook(db, world.id, chapter);
+  if (book.progress !== chapter) throw badRequest('That chapter is not in this book');
+  await db
+    .insert(readerProgress)
+    .values({ userId, worldId: world.id, chapter })
+    .onConflictDoUpdate({
+      target: [readerProgress.userId, readerProgress.worldId],
+      set: { chapter, updatedAt: new Date() },
+    });
+  return { signedIn: true, chapter };
 }

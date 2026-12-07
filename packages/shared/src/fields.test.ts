@@ -6,10 +6,12 @@ import {
   fieldSchemaFor,
   fieldValuesFor,
   gmOnlyFieldKeys,
+  heldBackFieldKeys,
   parseFieldValues,
   redactWareLinks,
   sellWare,
   wareLinkIds,
+  withoutFieldKeys,
   type ShopItem,
 } from './fields';
 import { deriveSearchText } from './search';
@@ -215,6 +217,51 @@ describe('GM-only fields', () => {
     const entity = { name: 'Mira', aliases: [], summary: '', body: null, fields: values };
     expect(deriveSearchText(entity)).toContain('Zarahel');
     expect(deriveSearchText(entity, ['true_name'])).not.toContain('Zarahel');
+  });
+});
+
+describe('fields revealed after a chapter', () => {
+  const chapter2 = '22222222-2222-4222-8222-222222222222';
+  const sheet: FieldDefinition[] = [
+    { key: 'age', label: 'Age', type: 'number' },
+    { key: 'fate', label: 'Fate', type: 'text', revealChapterId: chapter2 },
+    { key: 'true_name', label: 'True name', type: 'text', gmOnly: true, revealChapterId: chapter2 },
+  ];
+
+  it('are accepted by the type schema, and the chapter must be an id', () => {
+    expect(fieldSchemaSchema.safeParse(sheet).success).toBe(true);
+    const bad = [{ key: 'fate', label: 'Fate', type: 'text', revealChapterId: 'chapter 2' }];
+    expect(fieldSchemaSchema.safeParse(bad).success).toBe(false);
+    // The chapter survives a parse; it is not stripped as an unknown key.
+    const parsed = fieldSchemaSchema.parse(sheet);
+    expect(parsed[1]!.revealChapterId).toBe(chapter2);
+  });
+
+  it('are told apart by what a reader has reached', () => {
+    expect(heldBackFieldKeys(sheet, () => false)).toEqual(['fate', 'true_name']);
+    expect(heldBackFieldKeys(sheet, (id) => id === chapter2)).toEqual([]);
+  });
+
+  it('keep the chapter id to the GM: no one else is told which chapter a field waits for', () => {
+    expect(fieldSchemaFor(sheet, 'gm')[1]!.revealChapterId).toBe(chapter2);
+    for (const audience of ['player', 'reader', 'public'] as const) {
+      const told = fieldSchemaFor(sheet, audience);
+      expect(told.map((field) => field.key)).toEqual(['age', 'fate']);
+      expect(JSON.stringify(told)).not.toContain(chapter2);
+    }
+  });
+
+  it('do not hide the value from players and readers inside the app', () => {
+    const values = { age: 30, fate: 'Drowned' };
+    expect(fieldValuesFor(sheet, values, 'player')).toEqual(values);
+    expect(fieldValuesFor(sheet, values, 'reader')).toEqual(values);
+  });
+
+  it('can be taken out of a set of values by key', () => {
+    const values = { age: 30, fate: 'Drowned' };
+    expect(withoutFieldKeys(values, new Set(['fate']))).toEqual({ age: 30 });
+    expect(withoutFieldKeys(values, new Set())).toBe(values);
+    expect(withoutFieldKeys(values, new Set(['other']))).toBe(values);
   });
 });
 

@@ -10,6 +10,8 @@ import {
 } from './progressions';
 import type { FeatureKind, FeatureSize, LineStyle, MapPoint } from './schemas/atlas';
 import type { CalendarDef } from './schemas/calendar';
+import type { FieldDefinition } from './schemas/entity-type';
+import { heldBackFieldKeys } from './fields';
 import type { ManuscriptNode } from './types';
 
 /*
@@ -646,4 +648,50 @@ export function wikiGraph(
 export interface WikiLocked {
   locked: true;
   world: { name: string };
+}
+
+/**
+ * The keys of an entry type's fields that the wiki keeps from this reader: the ones that wait for
+ * a chapter they have not reached. Same rules as spoiler blocks, so a chapter that was deleted
+ * holds the field back until the end of the story.
+ */
+export function wikiHeldBackFieldKeys(
+  fieldSchema: readonly FieldDefinition[],
+  point: ReaderPoint | null,
+  chapters: readonly WikiChapter[],
+  scenes: SceneIndex,
+): string[] {
+  return heldBackFieldKeys(fieldSchema, (chapterId) =>
+    isSpoilerRevealed(chapterId, point, chapters, scenes),
+  );
+}
+
+/** A signed-in reader saves the place they have reached: a chapter, the start or the end. */
+export const wikiSaveProgressSchema = z.object({
+  chapter: z.union([z.literal(READER_START), z.literal(READER_END), z.uuid()]),
+});
+export type WikiSaveProgressInput = z.infer<typeof wikiSaveProgressSchema>;
+
+/** What the server remembers for the person asking. `chapter` is null when nothing is saved. */
+export interface WikiSavedProgress {
+  signedIn: boolean;
+  chapter: WikiProgress | null;
+}
+
+/**
+ * Where a reader starts when they open the wiki. A chapter named in the address wins (a link
+ * someone sent), then the place saved on the server for a signed-in reader (any device), then the
+ * place this device remembers, then the start. Anything that is not a place is skipped. Nothing
+ * here moves anyone forward: a place is only ever saved when the reader chooses it.
+ */
+export function startingProgress(places: {
+  address?: string | null;
+  saved?: string | null;
+  device?: string | null;
+}): WikiProgress {
+  for (const place of [places.address, places.saved, places.device]) {
+    const parsed = wikiSaveProgressSchema.shape.chapter.safeParse(place);
+    if (parsed.success) return parsed.data;
+  }
+  return READER_START;
 }

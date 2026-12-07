@@ -6,6 +6,7 @@ import type {
   WikiMaps,
   WikiMapView,
   WikiProgress,
+  WikiSavedProgress,
   WikiSettings,
   WikiSettingsInput,
   WikiTimeline,
@@ -43,8 +44,9 @@ const retry = (count: number, error: unknown) =>
   !(error instanceof ApiError && error.status < 500) &&
   count < 2;
 
-export function useWikiHome(slug: string, chapter: WikiProgress) {
+export function useWikiHome(slug: string, chapter: WikiProgress, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['wiki', slug, 'home', chapter],
     queryFn: () => wikiGet<WikiHomeData>(`${slug}?chapter=${encodeURIComponent(chapter)}`),
     retry,
@@ -109,6 +111,37 @@ export function useWikiMap(slug: string, mapId: string, chapter: WikiProgress) {
       wikiGet<WikiMapView>(`${slug}/maps/${mapId}?chapter=${encodeURIComponent(chapter)}`),
     retry,
     placeholderData: (previous) => (previous?.map.id === mapId ? previous : undefined),
+  });
+}
+
+/**
+ * The place a signed-in reader saved for this wiki (on any device). A reader who is not signed in,
+ * or a wiki still behind its password, simply has none. `enabled` is false when the address
+ * already says where to read from.
+ */
+export function useSavedWikiProgress(slug: string, enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: ['wiki', slug, 'progress'],
+    queryFn: async (): Promise<WikiSavedProgress> => {
+      try {
+        return await wikiGet<WikiSavedProgress>(`${slug}/progress`);
+      } catch {
+        return { signedIn: false, chapter: null };
+      }
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+/** Saves the place a signed-in reader picked, forward or back. Never called on its own. */
+export function useSaveWikiProgress(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (chapter: WikiProgress) =>
+      api<WikiSavedProgress>('PUT', `/wiki/${slug}/progress`, { chapter }),
+    onSuccess: (saved) => qc.setQueryData(['wiki', slug, 'progress'], saved),
   });
 }
 
