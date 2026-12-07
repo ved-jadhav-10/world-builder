@@ -56,6 +56,10 @@ function refresh(qc: QueryClient, worldId: string, type: string) {
  * Opens the world's stream while the layout is mounted. Mount it once per world, not in pages.
  * The hints are the same for every view (a GM previewing as a player is still the GM's own
  * connection), and what each page then fetches carries the preview header as usual.
+ *
+ * A tab nobody is looking at closes its stream and opens it again, asking everything once, when
+ * it comes back. Over HTTP/1.1 a browser allows about six connections per site across all its
+ * tabs, so streams from background tabs would otherwise leave later tabs unable to load at all.
  */
 export function useWorldEvents(worldId: string | undefined) {
   const qc = useQueryClient();
@@ -67,6 +71,7 @@ export function useWorldEvents(worldId: string | undefined) {
     let stopped = false;
 
     const open = () => {
+      if (stopped || document.hidden) return;
       source = new EventSource(`/api/worlds/${worldId}/events`, { withCredentials: true });
       source.onopen = () => {
         setConnected(true);
@@ -89,16 +94,33 @@ export function useWorldEvents(worldId: string | undefined) {
         // closes it for good, so try again later, slowly.
         if (source?.readyState === EventSource.CLOSED && !stopped) {
           source.close();
+          source = null;
           retry = setTimeout(open, RETRY_MS);
         }
       };
     };
+    const close = () => {
+      if (retry) clearTimeout(retry);
+      retry = null;
+      source?.close();
+      source = null;
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        close();
+        setConnected(false);
+        wasDown = true;
+      } else if (!source) {
+        open();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     open();
 
     return () => {
       stopped = true;
-      if (retry) clearTimeout(retry);
-      source?.close();
+      document.removeEventListener('visibilitychange', onVisibility);
+      close();
       setConnected(false);
     };
   }, [worldId, qc]);
