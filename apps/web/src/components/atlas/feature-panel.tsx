@@ -26,6 +26,7 @@ import { Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { ENTITY_ICONS } from '@/lib/entity-icons';
 import { FEATURE_KIND_ICONS } from '@/lib/feature-kind-icons';
 import { COLOR_PRESETS, resolveStyle, SIZE_LABELS, ZOOM_CHOICES } from '@/lib/map-style';
+import { isPlainClick } from '@/lib/map-transition';
 import { cn } from '@/lib/utils';
 import { VisibilitySelect } from '@/lib/visibility';
 import { useWorld } from '@/lib/world-context';
@@ -88,6 +89,7 @@ export function FeaturePanel({
   onChange,
   onDelete,
   onClose,
+  onOpenMap,
 }: {
   feature: MapFeature;
   map: AtlasMap;
@@ -98,6 +100,8 @@ export function FeaturePanel({
   onChange: (patch: FeatureUpdateInput) => void;
   onDelete: () => Promise<unknown>;
   onClose: () => void;
+  /** Opens a linked map from this feature's spot with the zoom transition. */
+  onOpenMap?: (mapId: string, featureId: string) => void;
 }) {
   const { base, typeById } = useWorld();
   const [label, setLabel] = useState(feature.label);
@@ -181,7 +185,15 @@ export function FeaturePanel({
 
       {linkedMap ? (
         <Button asChild className="w-full">
-          <Link to={`${base}/atlas/${linkedMap.id}`}>
+          <Link
+            to={`${base}/atlas/${linkedMap.id}`}
+            onClick={(event) => {
+              // A new tab or window is the browser's business; a plain click zooms into the spot.
+              if (!onOpenMap || !isPlainClick(event)) return;
+              event.preventDefault();
+              onOpenMap(linkedMap.id, feature.id);
+            }}
+          >
             Open {linkedMap.name} <ExternalLink />
           </Link>
         </Button>

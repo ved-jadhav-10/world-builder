@@ -25,12 +25,15 @@ import {
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
@@ -53,6 +56,7 @@ import {
   useMap,
   useMapFeatures,
   useMapLayers,
+  prefetchMap,
   useMaps,
   useRetryMap,
   useUpdateFeature,
@@ -67,6 +71,7 @@ import { LayersMenu } from '@/components/atlas/layers-menu';
 import { MapCanvas, type FocusRequest, type MapTool } from '@/components/atlas/map-canvas';
 import { MapInfoPanel } from '@/components/atlas/map-info-panel';
 import { MapSettingsDialog } from '@/components/atlas/map-settings-dialog';
+import { MapTransitionStage } from '@/components/atlas/map-transition-stage';
 import { MeasurePanel } from '@/components/atlas/measure-panel';
 import { RoutePanel } from '@/components/atlas/route-panel';
 import { DateField } from '@/components/date-field';
@@ -78,6 +83,10 @@ import { Input } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner, Spinner } from '@/components/ui/misc';
 import { mapPath } from '@/lib/atlas-tree';
 import { isTextEntry } from '@/lib/height-paint';
+import type { MapSpotApi } from '@/lib/map-spot';
+import { findSpot, spotVisible, type FogView } from '@/lib/map-transition';
+import { chosenSpotOf } from '@/lib/map-transition-store';
+import { useOpenFromSpot } from '@/lib/use-open-from-spot';
 import { useDates } from '@/lib/use-dates';
 import { useHeightField } from '@/lib/use-height-painter';
 import { useReliefSettings } from '@/lib/use-relief-settings';
@@ -237,7 +246,7 @@ function MapWorkspace({
   maps: AtlasMap[];
   initialFeatureId: string | null;
 }) {
-  const { world, typeById, canEdit: canEditWorld, base } = useWorld();
+  const { world, typeById, canEdit: canEditWorld, base, audience } = useWorld();
   // Reading the map at a date is a view, not a place to draw.
   const [asOf, setAsOf] = useState<number | null>(null);
   const [routing, setRouting] = useState(false);
@@ -296,6 +305,36 @@ function MapWorkspace({
     () => features.filter((f) => !f.layerId || !hiddenLayers.has(f.layerId)),
     [features, hiddenLayers],
   );
+  // Opening a map from its spot on this one: zoom toward the spot, then the page changes (see
+  // MapTransitionStage). Under fog the viewer cannot see how much of an area is revealed, so only
+  // a pin is zoomed toward; for anything else the page just changes.
+  const queryClient = useQueryClient();
+  const spotApi = useRef<MapSpotApi | null>(null);
+  const handleSpotApi = useCallback((api: MapSpotApi | null) => {
+    spotApi.current = api;
+  }, []);
+  const fog = useMemo<FogView>(
+    () => ({ applies: map.fogEnabled && audience !== 'gm', reveals: null }),
+    [map.fogEnabled, audience],
+  );
+  const spotFor = (childId: string) => {
+    const feature = findSpot(reliefFeatures, childId, chosenSpotOf(map.id, childId));
+    return feature && spotVisible(feature.points, fog)
+      ? { featureId: feature.id, points: feature.points }
+      : null;
+  };
+  const openFromSpot = useOpenFromSpot({
+    api: spotApi,
+    mapId: map.id,
+    pointsOf: (id) =>
+      reliefFeatures.find((f) => f.id === id && f.kind !== 'reveal')?.points ?? null,
+    fog,
+    enabled: !view3d,
+    go: (to) => void navigate(to),
+    prefetch: (childId) => prefetchMap(queryClient, world.id, childId),
+  });
+  const openMap = (childId: string, featureId: string) =>
+    openFromSpot(featureId, childId, `${base}/atlas/${childId}`);
   const createFeature = useCreateFeature(world.id, map.id);
   const updateFeature = useUpdateFeature(world.id, map.id);
   const deleteFeature = useDeleteFeature(world.id, map.id);
@@ -592,43 +631,54 @@ function MapWorkspace({
         </header>
 
         <div className="relative min-h-0 flex-1">
-          <MapCanvas
-            worldId={world.id}
-            map={map}
-            features={features}
-            typeById={typeById}
-            tool={tool}
-            canEdit={canEdit}
-            selectedId={selectedId ?? null}
-            focus={focus}
-            draft={draft}
-            hiddenLayers={hiddenLayers}
-            measureLabel={measureLabel}
-            fitRequest={fitRequest}
-            asOfDay={asOf}
-            highlight={routing ? routeLine : EMPTY_POINTS}
-            heightView={{
-              raster: field.raster,
-              rev: field.rev,
-              relief: reliefSettings.relief,
-              shadingOn: reliefSettings.shadingOn,
-              tintOn: heightActive && field.tintOn,
-            }}
-            painter={field.painter}
-            onSelect={setPicked}
-            onPlace={(kind, point) =>
-              kind === 'pin' ? void create('pin', [point]) : setLabelAt(point)
-            }
-            onDraftAdd={addDraftPoint}
-            onDraftFinish={finishDraft}
-            onMovePoints={(id, points) =>
-              updateFeature.mutate(
-                { id, points },
-                { onError: (error) => toast.error(errorMessage(error)) },
-              )
-            }
-            onOpenMap={(id) => void navigate(`${base}/atlas/${id}`)}
-          />
+          <MapTransitionStage
+            className="absolute inset-0"
+            mapId={map.id}
+            parentId={map.parentId}
+            api={spotApi}
+            spotFor={spotFor}
+            ready={!featuresQuery.isPending}
+            enabled={!view3d}
+          >
+            <MapCanvas
+              worldId={world.id}
+              map={map}
+              features={features}
+              typeById={typeById}
+              tool={tool}
+              canEdit={canEdit}
+              selectedId={selectedId ?? null}
+              focus={focus}
+              draft={draft}
+              hiddenLayers={hiddenLayers}
+              measureLabel={measureLabel}
+              fitRequest={fitRequest}
+              asOfDay={asOf}
+              highlight={routing ? routeLine : EMPTY_POINTS}
+              heightView={{
+                raster: field.raster,
+                rev: field.rev,
+                relief: reliefSettings.relief,
+                shadingOn: reliefSettings.shadingOn,
+                tintOn: heightActive && field.tintOn,
+              }}
+              painter={field.painter}
+              onSelect={setPicked}
+              onPlace={(kind, point) =>
+                kind === 'pin' ? void create('pin', [point]) : setLabelAt(point)
+              }
+              onDraftAdd={addDraftPoint}
+              onDraftFinish={finishDraft}
+              onMovePoints={(id, points) =>
+                updateFeature.mutate(
+                  { id, points },
+                  { onError: (error) => toast.error(errorMessage(error)) },
+                )
+              }
+              onOpenMap={openMap}
+              onSpotApi={handleSpotApi}
+            />
+          </MapTransitionStage>
 
           {view3d ? (
             <div className="absolute inset-0 z-[5] bg-background">
@@ -747,6 +797,7 @@ function MapWorkspace({
             layers={layers}
             canEdit={canEdit}
             autoFocusLabel={newlyCreated === selected.id}
+            onOpenMap={openMap}
             onChange={change}
             onClose={() => setPicked(null)}
             onDelete={async () => {

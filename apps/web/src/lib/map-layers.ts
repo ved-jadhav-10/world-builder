@@ -40,7 +40,8 @@ export const isInsideMap = (latlng: L.LatLng, size: MapSize) =>
 
 export interface FeatureHandlers {
   select: (id: string) => void;
-  open: (mapId: string) => void;
+  /** Opens the map a feature leads to; `featureId` is the feature it was opened from. */
+  open: (mapId: string, featureId: string) => void;
   move: (id: string, points: MapPoint[]) => void;
 }
 
@@ -236,7 +237,7 @@ export function buildFeature(feature: MapFeature, opts: BuildOptions): FeatureEn
     }
     marker.on('click', () => handlers.select(feature.id));
     marker.on('dblclick', () => {
-      if (feature.linkMapId) handlers.open(feature.linkMapId);
+      if (feature.linkMapId) handlers.open(feature.linkMapId, feature.id);
     });
     marker.on('dragend', () =>
       handlers.move(feature.id, [unproject(marker.getLatLng(), view.size)]),
@@ -339,7 +340,7 @@ export function buildFeature(feature: MapFeature, opts: BuildOptions): FeatureEn
         next.splice(index, 0, unproject(event.latlng, view.size));
         if (next.length <= FEATURE_POINT_LIMITS[feature.kind].max) handlers.move(feature.id, next);
       } else if (feature.linkMapId) {
-        handlers.open(feature.linkMapId);
+        handlers.open(feature.linkMapId, feature.id);
       }
     });
   }

@@ -92,6 +92,7 @@ export async function wikiMapView(
       imageVersion: map.imageVersion,
       tileUrl: `${base(world, map.id)}/tiles/{z}/{x}/{y}?v=${map.imageVersion}`,
       parent: parent ? { id: parent.id, name: parent.name } : null,
+      fogged: map.fogEnabled,
       entry: mapEntry,
     },
     items,

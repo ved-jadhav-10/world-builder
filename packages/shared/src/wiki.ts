@@ -397,6 +397,8 @@ export interface WikiMapView {
     tileUrl: string;
     /** The bigger public map this one sits inside, if any. */
     parent: { id: string; name: string } | null;
+    /** True when the map has fog of war, so only part of it is shown to readers. */
+    fogged: boolean;
     /** The entry this map shows, when the reader may see it. */
     entry: WikiMapEntry | null;
   };

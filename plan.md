@@ -842,6 +842,18 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Who showed a handout:** `handouts.revealed_by` (migration 0037) records who showed or re-showed a handout and is cleared when it is hidden. The GM's feed reads "Pippa revealed the handout Letter"; players and readers still see no names, and older handouts have no one on record. The activity dot now ignores your own actions in general, replacing the earlier special case for the GM's handouts.
 - **Verified:** 17 API tests (auth and membership, headers, payload shape, heartbeat, a handout show reaching members, GM-only changes not reaching players, shared and private rolls, activity after a change and not after a refused one, the per-user cap and its release, streams ending when the server closes, the debounce, the revealer rules and the feed's audiences), shared tests, and the full API suite on the branch (597).
 - **Limits:** the bus lives in one process (`lib/world-events.ts`); with more than one API machine it needs a Postgres LISTEN/NOTIFY version behind the same interface. A member removed from a world keeps an open stream until it reconnects, though it only ever carries hints.
+- **Later fix:** a tab nobody is looking at now closes its stream and reopens it (refetching once) when it comes back, because over HTTP/1.1 a browser allows about six connections per site and background tabs' streams left new tabs unable to load.
+
+## Milestone 73 (Drill-down transitions on maps): done
+
+- **Opening a map from its spot.** Double-clicking a pin or area that leads to a map, or pressing "Open <map>" in its panel, zooms the parent toward the spot (about 0.3 s) and then grows the new map out of that spot over the parent's picture. It works on the app's map page and on the reader wiki's map page.
+- **Going back up.** The breadcrumbs, the wiki's "Inside <parent>" link and the browser's Back button play the reverse: the child shrinks into its spot while the parent zooms out to where the reader was.
+- **Only in-app moves animate.** Reloads, deep links and outside links open the map directly; Back and Forward keep the right addresses. If the child's spot is unknown, hidden by a layer, or the maps are not parent and child, the page changes as before.
+- **Quick, interruptible, calm.** About half a second in all. A click, key or scroll finishes it at once, Escape on the way down cancels it, and a second open is ignored. With "reduce motion" the maps crossfade instead. The 3D view has no transition.
+- **Fog of war.** The server already hides fogged items, so nothing new is revealed. As a further guard a player or reader is zoomed only toward a single pin on a fogged map; areas there just navigate, since they may reach into the fog. The wiki map data now says whether a map is fogged (`map.fogged`).
+- **Keyboard.** "Open <map>" stays a real link (Ctrl/Cmd-click opens a new tab). If focus is lost in the move it lands on the new map.
+- **Under the hood.** Geometry, direction and fog rules are pure and tested in `lib/map-transition.ts`; `MapTransitionStage` copies the map being left in a layout-effect cleanup and hands it over through `lib/map-transition-store.ts`, so there is only ever one live Leaflet map and no tiles load twice.
+- **Limits.** Only maps nested by parent play it. The copy of the old map is a static clone, so animated overlays in it freeze for the half second.
 
 ## Roadmap: what's left
 

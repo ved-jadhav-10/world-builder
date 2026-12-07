@@ -14,6 +14,7 @@ import {
   type FeatureHandlers,
   type MapView as LeafletView,
 } from '@/lib/map-layers';
+import { createSpotApi, type MapSpotApi } from '@/lib/map-spot';
 import type { TypeLook } from '@/lib/map-style';
 
 /*
@@ -57,7 +58,9 @@ interface WikiMapViewProps {
   hiddenLayers: Set<string>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onOpenMap: (mapId: string) => void;
+  onOpenMap: (mapId: string, featureId: string) => void;
+  /** Hands out what the drill-down transition needs from this map; null again when it goes. */
+  onSpotApi?: (api: MapSpotApi | null) => void;
 }
 
 export function WikiMapViewer({
@@ -66,13 +69,14 @@ export function WikiMapViewer({
   selectedId,
   onSelect,
   onOpenMap,
+  onSpotApi,
 }: WikiMapViewProps) {
   const { id: mapId, width, height, tileUrl } = data.map;
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<LeafletView | null>(null);
-  const latest = useRef({ selectedId, onSelect, onOpenMap });
+  const latest = useRef({ selectedId, onSelect, onOpenMap, onSpotApi });
   useEffect(() => {
-    latest.current = { selectedId, onSelect, onOpenMap };
+    latest.current = { selectedId, onSelect, onOpenMap, onSpotApi };
   });
 
   const features = useMemo(
@@ -151,7 +155,10 @@ export function WikiMapViewer({
       syncVisibility(view, latest.current.selectedId);
     });
     observer.observe(container);
+    const hand = latest.current.onSpotApi;
+    hand?.(createSpotApi(() => viewRef.current));
     return () => {
+      hand?.(null);
       observer.disconnect();
       map.remove();
       viewRef.current = null;
@@ -164,7 +171,7 @@ export function WikiMapViewer({
     if (!view) return;
     const handlers: FeatureHandlers = {
       select: (id) => latest.current.onSelect(id),
-      open: (id) => latest.current.onOpenMap(id),
+      open: (id, featureId) => latest.current.onOpenMap(id, featureId),
       move: () => undefined,
     };
     view.hiddenLayers = hiddenLayers;

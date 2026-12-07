@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   AtlasMap,
   AtlasSearchResult,
@@ -50,6 +50,18 @@ export const useMap = (worldId: string, mapId: string) =>
     queryFn: () => api<AtlasMap>('GET', `/worlds/${worldId}/maps/${mapId}`),
     refetchInterval: (query) => (query.state.data?.status === 'processing' ? POLL_MS : false),
   });
+
+/** Starts loading a map and its features, so opening it from a spot on its parent has them ready. */
+export function prefetchMap(qc: QueryClient, worldId: string, mapId: string) {
+  void qc.prefetchQuery({
+    queryKey: atlasKeys.map(worldId, mapId),
+    queryFn: () => api<AtlasMap>('GET', `/worlds/${worldId}/maps/${mapId}`),
+  });
+  void qc.prefetchQuery({
+    queryKey: atlasKeys.features(worldId, mapId),
+    queryFn: () => api<MapFeature[]>('GET', `/worlds/${worldId}/maps/${mapId}/features`),
+  });
+}
 
 /** With `asOf` (an in-world day) only the features that hold then; read-only, so no live edits. */
 export const useMapFeatures = (

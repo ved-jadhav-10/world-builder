@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   WikiEntry,
   WikiGraph,
@@ -85,6 +85,20 @@ export function useWikiMaps(slug: string, chapter: WikiProgress) {
     queryFn: () => wikiGet<WikiMaps>(`${slug}/maps?chapter=${encodeURIComponent(chapter)}`),
     retry,
     placeholderData: (previous) => previous,
+  });
+}
+
+/** Starts loading a map, so opening it from a spot on its parent has it ready. */
+export function prefetchWikiMap(
+  qc: QueryClient,
+  slug: string,
+  mapId: string,
+  chapter: WikiProgress,
+) {
+  void qc.prefetchQuery({
+    queryKey: ['wiki', slug, 'map', mapId, chapter],
+    queryFn: () =>
+      wikiGet<WikiMapView>(`${slug}/maps/${mapId}?chapter=${encodeURIComponent(chapter)}`),
   });
 }
 

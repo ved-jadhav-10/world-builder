@@ -25,6 +25,7 @@ import {
 } from '@/lib/map-layers';
 import { HeightOverlay } from '@/lib/height-overlay';
 import { attachHeightPainting, type HeightPainter } from '@/lib/height-paint';
+import { createSpotApi, type MapSpotApi } from '@/lib/map-spot';
 import { DEFAULT_COLORS } from '@/lib/map-style';
 import { cn } from '@/lib/utils';
 
@@ -77,7 +78,9 @@ export interface MapCanvasProps {
   onDraftAdd: (point: MapPoint) => void;
   onDraftFinish: () => void;
   onMovePoints: (id: string, points: MapPoint[]) => void;
-  onOpenMap: (mapId: string) => void;
+  onOpenMap: (mapId: string, featureId: string) => void;
+  /** Hands out what the drill-down transition needs from this map; null again when it goes. */
+  onSpotApi?: (api: MapSpotApi | null) => void;
 }
 
 /** Keeps the newest props in a ref, so long-lived Leaflet handlers never see stale ones. */
@@ -213,6 +216,13 @@ export function MapCanvas(props: MapCanvasProps) {
     };
   }, [sceneKey, worldId, mapId, width, height, imageVersion, latest]);
 
+  // The transition between a map and the maps inside it moves this map's view and measures spots.
+  useEffect(() => {
+    const hand = latest.current.onSpotApi;
+    hand?.(createSpotApi(() => viewRef.current));
+    return () => hand?.(null);
+  }, [sceneKey, latest]);
+
   // Drawing a path or region uses double-click to finish, so it can't also zoom.
   useEffect(() => {
     const view = viewRef.current;
@@ -268,7 +278,7 @@ export function MapCanvas(props: MapCanvasProps) {
     if (!view) return;
     const handlers: FeatureHandlers = {
       select: (id) => latest.current.onSelect(id),
-      open: (id) => latest.current.onOpenMap(id),
+      open: (id, featureId) => latest.current.onOpenMap(id, featureId),
       move: (id, points) => latest.current.onMovePoints(id, points),
     };
     view.hiddenLayers = hiddenLayers;

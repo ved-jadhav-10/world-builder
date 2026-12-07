@@ -765,6 +765,9 @@ describe('maps on the wiki', () => {
     await item(fogMap, { kind: 'reveal', label: 'Start area', points: reveal, visibility: 'gm' });
     const { res, data } = await view('end', fogMap);
     expect(data.items.map((i) => i.label)).toEqual(['Camp']);
+    // The viewer is told only that there is fog (so it will not zoom toward areas), not where.
+    expect(data.map.fogged).toBe(true);
+    expect((await view('end')).data.map.fogged).toBe(false);
     expect(res.body).not.toContain('Dragon lair');
     expect(res.body).not.toContain('Start area');
 

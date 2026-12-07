@@ -1,5 +1,6 @@
 import { ArrowLeft, CalendarRange, Lock, Map as MapIcon, Network, Search } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Link,
   Outlet,
@@ -17,6 +18,7 @@ import {
   useWikiMap,
   useWikiMaps,
   useWikiTimeline,
+  prefetchWikiMap,
   useWikiUnlock,
   wikiImageUrl,
   WikiLockedError,
@@ -29,7 +31,12 @@ import { Button } from '@/components/ui/button';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
 import { PageSpinner } from '@/components/ui/misc';
 import { WikiGraphView } from '@/components/wiki-graph-view';
+import { MapTransitionStage } from '@/components/atlas/map-transition-stage';
 import { WikiMapViewer } from '@/components/wiki-map-view';
+import type { MapSpotApi } from '@/lib/map-spot';
+import { findSpot, isPlainClick, spotVisible } from '@/lib/map-transition';
+import { chosenSpotOf } from '@/lib/map-transition-store';
+import { useOpenFromSpot } from '@/lib/use-open-from-spot';
 import { hasRichText } from '@/lib/rich-text';
 
 /*
@@ -710,6 +717,38 @@ export function WikiMapPage() {
     if (data) document.title = `${data.map.name}: ${data.world.name}`;
   }, [data]);
 
+  // Opening a map from its spot zooms toward the spot first; see MapTransitionStage. Readers get
+  // only what the server sent, so under fog only a pin (sent only when revealed) is zoomed toward.
+  const queryClient = useQueryClient();
+  const spotApi = useRef<MapSpotApi | null>(null);
+  const handleSpotApi = useCallback((api: MapSpotApi | null) => {
+    spotApi.current = api;
+  }, []);
+  const fog = useMemo(
+    () => ({ applies: data?.map.fogged ?? true, reveals: null }),
+    [data?.map.fogged],
+  );
+  const shownItems = useMemo(
+    () => (data?.items ?? []).filter((item) => !item.layerId || !hiddenLayers.has(item.layerId)),
+    [data?.items, hiddenLayers],
+  );
+  const spotFor = (childId: string) => {
+    const item = findSpot(shownItems, childId, chosenSpotOf(mapId, childId));
+    return item && spotVisible(item.points, fog)
+      ? { featureId: item.id, points: item.points }
+      : null;
+  };
+  const openFromSpot = useOpenFromSpot({
+    api: spotApi,
+    mapId,
+    pointsOf: (id) => shownItems.find((item) => item.id === id)?.points ?? null,
+    fog,
+    go: (to) => void navigate(to),
+    prefetch: (childId) => prefetchWikiMap(queryClient, slug, childId, progress),
+  });
+  const openMap = (childId: string, featureId: string) =>
+    openFromSpot(featureId, childId, href(`/maps/${childId}`));
+
   const back = (
     <Link
       to={href('/maps')}
@@ -782,13 +821,24 @@ export function WikiMapPage() {
       </header>
 
       <div className="mt-6">
-        <WikiMapViewer
-          data={data}
-          hiddenLayers={hiddenLayers}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          onOpenMap={(id) => navigate(href(`/maps/${id}`))}
-        />
+        <MapTransitionStage
+          key={data.map.id}
+          mapId={data.map.id}
+          parentId={data.map.parent?.id ?? null}
+          api={spotApi}
+          spotFor={spotFor}
+          ready
+          className="relative overflow-hidden rounded-lg"
+        >
+          <WikiMapViewer
+            data={data}
+            hiddenLayers={hiddenLayers}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onOpenMap={openMap}
+            onSpotApi={handleSpotApi}
+          />
+        </MapTransitionStage>
       </div>
 
       {data.layers.length ? (
@@ -827,6 +877,11 @@ export function WikiMapPage() {
               {selected.linkMapId ? (
                 <Link
                   to={href(`/maps/${selected.linkMapId}`)}
+                  onClick={(event) => {
+                    if (!selected.linkMapId || !isPlainClick(event)) return;
+                    event.preventDefault();
+                    openMap(selected.linkMapId, selected.id);
+                  }}
                   className="font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
                 >
                   Open this place’s map

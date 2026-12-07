@@ -48,7 +48,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 ## C. Atlas, timeline and continuity
 
 - [x] **Maps:** replace a map's image without deleting it; pin clustering when zoomed out (M13).
-- [x] A **measure tool** with custom scale and travel times by foot, horse or ship, and **layers** (political, terrain, trade routes) (M13). Still to do: **drill-down transitions** (the child map visually opens from its spot on the parent) [v1].
+- [x] A **measure tool** with custom scale and travel times by foot, horse or ship, and **layers** (political, terrain, trade routes) (M13). **Drill-down transitions**: the child map grows out of its spot on the parent and shrinks back into it on the way up (M73).
 - [x] **Time-aware map items** (borders, roads and anything else with a start and end) and an as-of date for the Atlas (M29). Still to do: an as-of view of the manuscript.
 - [x] **Map prep notes on pins** (GM-only notes, never sent to players) (M13).
 - [x] **Journey lines**, routes with dated stops that show how far along they are on any date (M29). **Pointcrawl or node maps** too: blank canvas maps and a route finder (M30).
