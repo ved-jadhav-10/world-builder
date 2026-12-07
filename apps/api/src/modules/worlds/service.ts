@@ -56,7 +56,7 @@ export async function getWorld(db: DbOrTx, worldId: string, role: Role): Promise
   return toWorld(row, role);
 }
 
-async function uniqueSlug(db: DbOrTx, name: string): Promise<string> {
+export async function uniqueSlug(db: DbOrTx, name: string): Promise<string> {
   const base = slugify(name) || 'world';
   for (let attempt = 0; attempt < 6; attempt++) {
     const candidate = attempt === 0 ? base : `${base}-${randomSuffix()}`;

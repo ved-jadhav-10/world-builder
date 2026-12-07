@@ -1,10 +1,12 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { worldCreateSchema, worldUpdateSchema } from '@atlas/shared';
+import { worldCopySchema, worldCreateSchema, worldUpdateSchema } from '@atlas/shared';
 import { db } from '../../db/client';
 import { fillSampleWorld, SAMPLE_WORLD } from '../../db/sample-world';
+import { fillOneShotWorld, ONE_SHOT_WORLD } from '../../db/starter-world';
 import { limits } from '../../lib/rate-limits';
 import { currentUser, currentWorldId, requireRole, requireSession } from '../../plugins/auth-guard';
+import { copyWorld } from './copy';
 import {
   createWorld,
   getWorld,
@@ -25,21 +27,37 @@ export const worldCollectionRoutes: FastifyPluginAsyncZod = async (app) => {
     { config: limits.worldCreate, schema: { body: worldCreateSchema } },
     async (request, reply) => {
       const userId = currentUser(request).id;
-      const sample = request.body.template === 'sample';
+      const { template } = request.body;
+      // Ready-made worlds are filled in after the world exists, the same way for each.
+      const ready = {
+        sample: { about: SAMPLE_WORLD, fill: fillSampleWorld },
+        one_shot: { about: ONE_SHOT_WORLD, fill: fillOneShotWorld },
+        blank: null,
+      }[template];
       const world = await createWorld(db, userId, {
         ...request.body,
-        description: request.body.description || (sample ? SAMPLE_WORLD.description : ''),
+        description: request.body.description || (ready?.about.description ?? ''),
       });
-      if (sample) {
+      if (ready) {
         try {
-          await fillSampleWorld(db, world.id, userId, request.log);
+          await ready.fill(db, world.id, userId, request.log);
         } catch (error) {
-          // Half a sample is worse than none: take the world away again and say it failed.
+          // Half a world is worse than none: take it away again and say it failed.
           await softDeleteWorld(db, world.id);
           throw error;
         }
       }
       return reply.status(201).send(world);
+    },
+  );
+
+  // Starts a new world from one of your own (see copy.ts for what comes along and what never does).
+  app.post(
+    '/copy',
+    { config: limits.worldCreate, schema: { body: worldCopySchema } },
+    async (request, reply) => {
+      const result = await copyWorld(db, currentUser(request).id, request.body);
+      return reply.status(201).send(result);
     },
   );
 

@@ -2,41 +2,108 @@ import { Check, Globe, Mail, Plus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ROLE_LABELS, type Invitation, type JoinResult } from '@atlas/shared';
+import { ROLE_LABELS, type Invitation, type JoinResult, type WorldCopyMode } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import { useAnswerInvitation, useInvitations } from '@/api/member-queries';
-import { useCreateWorld, useWorlds } from '@/api/queries';
+import { useCopyWorld, useCreateWorld, useWorlds } from '@/api/queries';
 import { AmbienceControl } from '@/components/ambience-control';
 import { Brand } from '@/components/brand';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
-import { Input, Label, Textarea } from '@/components/ui/inputs';
+import { Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { Badge, EmptyState, PageSpinner } from '@/components/ui/misc';
 import { UserMenu } from '@/components/user-menu';
 import { WorldCover } from '@/components/world-cover';
 import { cn, timeAgo } from '@/lib/utils';
 
+type Start = 'blank' | 'sample' | 'one_shot' | 'mine';
+
+const STARTS: readonly (readonly [Start, string, string])[] = [
+  ['blank', 'A blank world', 'The built-in entry types and nothing else.'],
+  [
+    'sample',
+    'The sample world',
+    'Aerth: a chart, a cast, three chapters and a quest, to explore or take apart.',
+  ],
+  [
+    'one_shot',
+    'A one-shot starter',
+    'The Hollow Lantern: three heroes, an inn, a map and the whole evening laid out as quests.',
+  ],
+];
+
+const COPY_MODES: readonly (readonly [WorldCopyMode, string, string])[] = [
+  [
+    'structure',
+    'Structure only',
+    'Entry types and their fields, link kinds, calendars, tags, templates, style guide entries and the outline of plot boards.',
+  ],
+  [
+    'everything',
+    'Everything',
+    'Also entries, links, maps and pictures, the manuscript, boards, timelines, handouts, tables and to-dos.',
+  ],
+];
+
 function NewWorldDialog({ trigger }: { trigger: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const createWorld = useCreateWorld();
+  const copyWorld = useCopyWorld();
+  const worlds = useWorlds();
   const navigate = useNavigate();
-  const [template, setTemplate] = useState<'blank' | 'sample'>('blank');
+  const mine = (worlds.data ?? []).filter((world) => world.role === 'owner');
+  const [start, setStart] = useState<Start>('blank');
+  const [sourceId, setSourceId] = useState('');
+  const [mode, setMode] = useState<WorldCopyMode>('structure');
+  const source = mine.find((world) => world.id === (sourceId || mine[0]?.id));
+  const pending = createWorld.isPending || copyWorld.isPending;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const name = String(form.get('name'));
+    const description = String(form.get('description') ?? '');
     try {
-      const world = await createWorld.mutateAsync({
-        name: String(form.get('name')),
-        description: String(form.get('description') ?? ''),
-        template,
-      });
+      let created;
+      if (start === 'mine') {
+        if (!source) return;
+        const result = await copyWorld.mutateAsync({
+          sourceWorldId: source.id,
+          name,
+          description,
+          mode,
+        });
+        created = result.world;
+        const { maps, images } = result.skipped;
+        if (maps || images) {
+          toast.message(
+            [
+              maps ? `${maps} ${maps === 1 ? 'map' : 'maps'} not yet ready` : '',
+              images ? `${images} ${images === 1 ? 'picture' : 'pictures'} with no file` : '',
+            ]
+              .filter(Boolean)
+              .join(' and ') + ' stayed behind.',
+          );
+        }
+      } else {
+        created = await createWorld.mutateAsync({ name, description, template: start });
+      }
       setOpen(false);
-      void navigate(`/w/${world.slug}`);
+      void navigate(`/w/${created.slug}`);
     } catch (error) {
       toast.error(errorMessage(error));
     }
   }
+
+  const options = mine.length ? [...STARTS, ['mine', 'One of my worlds', ''] as const] : STARTS;
+  const defaultName =
+    start === 'sample'
+      ? 'Aerth'
+      : start === 'one_shot'
+        ? 'The Hollow Lantern'
+        : start === 'mine' && source
+          ? `Copy of ${source.name}`.slice(0, 120)
+          : '';
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -50,36 +117,75 @@ function NewWorldDialog({ trigger }: { trigger: React.ReactNode }) {
             <legend className="mb-1.5 text-[13px] font-medium text-muted-foreground">
               Start from
             </legend>
-            {(
-              [
-                ['blank', 'A blank world', 'The built-in entry types and nothing else.'],
-                [
-                  'sample',
-                  'The sample world',
-                  'Aerth: a chart, a cast, three chapters and a quest, to explore or take apart.',
-                ],
-              ] as const
-            ).map(([value, title, detail]) => (
+            {options.map(([value, title, detail]) => (
               <label
                 key={value}
                 className={cn(
                   'cursor-pointer rounded-lg border p-3 text-sm transition-colors',
-                  template === value ? 'border-foreground bg-muted' : 'hover:bg-muted/60',
+                  start === value ? 'border-foreground bg-muted' : 'hover:bg-muted/60',
                 )}
               >
                 <input
                   type="radio"
                   name="template"
                   value={value}
-                  checked={template === value}
-                  onChange={() => setTemplate(value)}
+                  checked={start === value}
+                  onChange={() => setStart(value)}
                   className="sr-only"
                 />
                 <span className="block font-medium">{title}</span>
-                <span className="mt-0.5 block text-[13px] text-muted-foreground">{detail}</span>
+                <span className="mt-0.5 block text-[13px] text-muted-foreground">
+                  {value === 'mine' ? 'A new world made from a copy of one you own.' : detail}
+                </span>
               </label>
             ))}
           </fieldset>
+          {start === 'mine' ? (
+            <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="copy-source">World to copy</Label>
+                <NativeSelect
+                  id="copy-source"
+                  value={source?.id ?? ''}
+                  onChange={(event) => setSourceId(event.target.value)}
+                >
+                  {mine.map((world) => (
+                    <option key={world.id} value={world.id}>
+                      {world.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <fieldset className="grid gap-2 sm:grid-cols-2">
+                <legend className="sr-only">What to copy</legend>
+                {COPY_MODES.map(([value, title, detail]) => (
+                  <label
+                    key={value}
+                    className={cn(
+                      'cursor-pointer rounded-lg border bg-background p-3 text-sm transition-colors',
+                      mode === value ? 'border-foreground' : 'hover:bg-muted/60',
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="copy-mode"
+                      value={value}
+                      checked={mode === value}
+                      onChange={() => setMode(value)}
+                      className="sr-only"
+                    />
+                    <span className="block font-medium">{title}</span>
+                    <span className="mt-0.5 block text-[13px] text-muted-foreground">{detail}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <p className="text-[13px] text-muted-foreground">
+                Never copied: people and invitations, comments, players’ journals, Discord webhooks,
+                history, the activity trail, the public wiki settings and password. The copy is
+                yours alone, with the wiki off.
+              </p>
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="world-name">Name</Label>
             <Input
@@ -89,8 +195,8 @@ function NewWorldDialog({ trigger }: { trigger: React.ReactNode }) {
               maxLength={120}
               placeholder="e.g. Aerth"
               autoFocus
-              key={template}
-              defaultValue={template === 'sample' ? 'Aerth' : ''}
+              key={`${start}-${source?.id ?? ''}`}
+              defaultValue={defaultName}
             />
           </div>
           <div className="space-y-1.5">
@@ -99,14 +205,22 @@ function NewWorldDialog({ trigger }: { trigger: React.ReactNode }) {
               id="world-description"
               name="description"
               maxLength={2000}
-              placeholder="Optional"
+              placeholder={
+                start === 'mine' ? 'Optional (empty keeps the old description)' : 'Optional'
+              }
             />
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={createWorld.isPending}>
-              {createWorld.isPending && template === 'sample'
-                ? 'Drawing the chart…'
-                : 'Create world'}
+            <Button type="submit" disabled={pending}>
+              {pending
+                ? start === 'mine'
+                  ? 'Copying…'
+                  : start === 'blank'
+                    ? 'Creating…'
+                    : 'Setting up…'
+                : start === 'mine'
+                  ? 'Copy world'
+                  : 'Create world'}
             </Button>
           </DialogFooter>
         </form>

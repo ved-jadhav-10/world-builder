@@ -31,6 +31,8 @@ import type {
   TagCreateInput,
   TrashedEntity,
   World,
+  WorldCopyInput,
+  WorldCopyResult,
   WorldCreateInput,
   WorldUpdateInput,
   Visibility,
@@ -67,6 +69,15 @@ export function useCreateWorld() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: WorldCreateInput) => api<World>('POST', '/worlds', input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.worlds }),
+  });
+}
+
+/** Starts a new world from one of your own (what comes along is decided on the server). */
+export function useCopyWorld() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: WorldCopyInput) => api<WorldCopyResult>('POST', '/worlds/copy', input),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.worlds }),
   });
 }

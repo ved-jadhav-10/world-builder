@@ -31,6 +31,13 @@ export interface World {
   updatedAt: string;
 }
 
+/** What a copy of a world made, and what could not come along. */
+export interface WorldCopyResult {
+  world: World;
+  /** Maps still being cut into tiles (or that failed), and pictures whose files were missing. */
+  skipped: { maps: number; images: number };
+}
+
 export interface EntityType {
   id: string;
   key: string;
