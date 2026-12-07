@@ -29,7 +29,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **To-do lists:** a world to-do list for the GM and editors; a task can point at an entry (M21). Still to do: due dates, priorities and manual ordering [MVP].
 - [x] **Saved filters and entry templates:** per-person saved filters (tag, visibility, sort) on a type's list, and entry templates made from an entry (M22). A new world can start from the **sample world** (M50). Still to do: more ready-made worlds, and saving your own world as a template.
 - [x] **More built-in types:** Religion, Language, Magic or Tech System and Glossary Term, with ready-made fields, added to new and existing worlds (M19).
-- [x] **Relationship graph and family trees**, generated from relationship data (M10). Still to do: dragging nodes, and aunts, uncles and cousins in the tree [v1].
+- [x] **Relationship graph and family trees**, generated from relationship data (M10). Dragging nodes (kept per browser) and aunts, uncles and cousins in the tree (M72).
 - [x] **Arc tracker** showing how a name, details and links change across chapters or scenes, powered by progressions (M26).
 - [x] **Plot board** (a grid of beats by storylines with cards) and **structure templates** (Three-Act, Save the Cat, Hero's Journey, Kishōtenketsu) (M11). Still to do: the multi-thread timeline view over in-world time [v1].
 - [x] **Faction diplomacy scores** (−100 to +100, shown as a web) (M27).

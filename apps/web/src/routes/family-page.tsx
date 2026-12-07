@@ -5,8 +5,11 @@ import {
   FAMILY_NODE_H,
   FAMILY_NODE_W,
   MAX_FAMILY_GENERATIONS,
+  deriveKin,
+  kinRoles,
   layoutFamily,
   type FamilyLayout,
+  type KinRole,
 } from '@atlas/shared';
 import { useFamily } from '@/api/graph-queries';
 import { Button } from '@/components/ui/button';
@@ -17,6 +20,16 @@ import { useWorld } from '@/lib/world-context';
 
 const FALLBACK_COLOR = '#64748b';
 const ZOOMS = [0.5, 0.65, 0.8, 1, 1.25, 1.5];
+
+/** What to call a relative on the tree, for those who are not the person's direct line. */
+const ROLE_CAPTION: Partial<Record<KinRole, string>> = {
+  sibling: 'Sibling',
+  'half-sibling': 'Half-sibling',
+  'aunt-uncle': 'Aunt or uncle',
+  'half-aunt-uncle': 'Half-aunt or uncle',
+  'aunt-uncle-spouse': 'Aunt or uncle by marriage',
+  cousin: 'Cousin',
+};
 
 /** Drops from a parent down to a child: out of the parent, across at mid-height, into the child. */
 function parentPath(parent: { x: number; y: number }, child: { x: number; y: number }) {
@@ -32,6 +45,7 @@ function Tree({
   focusId,
   colors,
   zoom,
+  roles,
   onCentre,
   onOpen,
 }: {
@@ -39,6 +53,9 @@ function Tree({
   focusId: string;
   colors: Map<string, string>;
   zoom: number;
+  /** What each person is to the centre, when the extended family is shown. */
+  roles: Map<string, KinRole>;
+
   onCentre: (id: string) => void;
   onOpen: (id: string) => void;
 }) {
@@ -105,12 +122,14 @@ function Tree({
         const color = colors.get(node.id) ?? FALLBACK_COLOR;
         const isFocus = node.id === focusId;
         const name = node.name.length > 21 ? `${node.name.slice(0, 20)}…` : node.name;
+        const role = isFocus ? undefined : roles.get(node.id);
+        const caption = role ? ROLE_CAPTION[role] : undefined;
         return (
           <g
             key={node.id}
             role="button"
             tabIndex={0}
-            aria-label={`${node.name}${isFocus ? ' (centre)' : ''}. Click to centre the tree on them; double-click to open.`}
+            aria-label={`${node.name}${isFocus ? ' (centre)' : ''}${caption ? `, ${caption.toLowerCase()}` : ''}. Click to centre the tree on them; double-click to open.`}
             transform={`translate(${node.x - FAMILY_NODE_W / 2} ${node.y - FAMILY_NODE_H / 2})`}
             className="cursor-pointer"
             onClick={() => onCentre(node.id)}
@@ -131,11 +150,16 @@ function Tree({
             <rect width={6} height={FAMILY_NODE_H} rx={3} fill={color} />
             <text
               x={18}
-              y={FAMILY_NODE_H / 2 + 4}
+              y={caption ? FAMILY_NODE_H / 2 - 2 : FAMILY_NODE_H / 2 + 4}
               className={cn('fill-foreground text-[13px]', isFocus && 'font-semibold')}
             >
               {name}
             </text>
+            {caption ? (
+              <text x={18} y={FAMILY_NODE_H / 2 + 12} className="fill-muted-foreground text-[10px]">
+                {caption}
+              </text>
+            ) : null}
           </g>
         );
       })}
@@ -150,7 +174,8 @@ export function FamilyPage() {
   const [up, setUp] = useState(3);
   const [down, setDown] = useState(3);
   const [zoomIndex, setZoomIndex] = useState(3);
-  const { data, isPending, isError } = useFamily(world.id, entityId, up, down);
+  const [extended, setExtended] = useState(true);
+  const { data, isPending, isError } = useFamily(world.id, entityId, up, down, extended);
 
   const layout = useMemo(
     () =>
@@ -163,6 +188,17 @@ export function FamilyPage() {
         : null,
     [data],
   );
+  // What each person is to the centre; only named when the extended family is on.
+  const roles = useMemo(() => {
+    if (!data || !extended) return new Map<string, KinRole>();
+    return kinRoles(
+      deriveKin(data.focusId, {
+        parentOf: data.parentOf,
+        spouses: data.spouses,
+        siblings: data.siblings,
+      }),
+    );
+  }, [data, extended]);
   const colors = useMemo(
     () => new Map(data?.people.map((p) => [p.id, typeById.get(p.typeId)?.color ?? FALLBACK_COLOR])),
     [data, typeById],
@@ -200,6 +236,7 @@ export function FamilyPage() {
                   {focus.name}
                 </Link>{' '}
                 with their ancestors, descendants, partners and siblings
+                {extended ? ', aunts, uncles and cousins' : ''}
               </>
             ) : null}
           </p>
@@ -234,6 +271,15 @@ export function FamilyPage() {
                 </option>
               ))}
             </NativeSelect>
+          </label>
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={extended}
+              onChange={(event) => setExtended(event.target.checked)}
+              className="size-4 accent-primary"
+            />
+            Show aunts, uncles and cousins
           </label>
           <div className="flex gap-1">
             <Button
@@ -283,6 +329,7 @@ export function FamilyPage() {
               focusId={data.focusId}
               colors={colors}
               zoom={ZOOMS[zoomIndex]!}
+              roles={roles}
               onCentre={(id) => navigate(`${base}/family/${id}`)}
               onOpen={(id) => navigate(`${base}/e/${id}`)}
             />
@@ -290,6 +337,9 @@ export function FamilyPage() {
           <p className="text-xs text-muted-foreground">
             Click a person to centre the tree on them, double-click to open their entry. A thick
             line joins partners; a dashed arc joins siblings whose parents are not shown.
+            {extended
+              ? ' Aunts, uncles and cousins are worked out from parents and siblings, and need the grandparents, so those are drawn too.'
+              : ''}
           </p>
         </>
       )}

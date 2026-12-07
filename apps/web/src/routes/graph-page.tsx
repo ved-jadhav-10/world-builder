@@ -1,4 +1,14 @@
-import { Focus, GitFork, Maximize2, Network, Tag as TagIcon, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  Focus,
+  GitFork,
+  Maximize2,
+  Network,
+  Pin,
+  RotateCcw,
+  Tag as TagIcon,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { layoutGraph, type GraphEdge, type GraphNode } from '@atlas/shared';
@@ -9,6 +19,17 @@ import { EntityPicker } from '@/components/entity-picker';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
+import {
+  clampPoint,
+  loadPins,
+  nudgeStep,
+  pinsKey,
+  savePins,
+  withPin,
+  withoutPin,
+  type Pins,
+} from '@/lib/graph-pins';
+import { useNodeDrag } from '@/lib/use-node-drag';
 import { usePanZoom } from '@/lib/use-pan-zoom';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
@@ -16,6 +37,14 @@ import { useWorld } from '@/lib/world-context';
 const VB_W = 1000;
 const VB_H = 700;
 const FALLBACK_COLOR = '#64748b';
+
+/** Arrow keys that nudge a focused node: a step in x and in y. */
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
 
 const radiusOf = (node: GraphNode) => 7 + Math.min(11, Math.sqrt(node.degree) * 2.2);
 
@@ -34,6 +63,21 @@ export function GraphPage() {
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [svgEl, setSvgEl] = useState<SVGSVGElement | null>(null);
   const pan = usePanZoom(svgEl, VB_W, VB_H);
+  const [moveNote, setMoveNote] = useState('');
+
+  // Nodes the person has dragged stay where they were put; kept in this browser, per world and
+  // per focus. Read again when the focus changes.
+  const key = pinsKey(world.id, focus);
+  const [saved, setSaved] = useState<{ key: string; pins: Pins }>(() => ({
+    key,
+    pins: loadPins(key),
+  }));
+  if (saved.key !== key) setSaved({ key, pins: loadPins(key) });
+  const pins = saved.key === key ? saved.pins : loadPins(key);
+  const setPins = (next: Pins) => {
+    setSaved({ key, pins: next });
+    savePins(key, next);
+  };
 
   const setFocus = (id: string | null) => {
     const next = new URLSearchParams(params);
@@ -55,17 +99,32 @@ export function GraphPage() {
     return { nodes, edges };
   }, [data, hiddenTypes, hiddenLinks]);
 
+  const byId = useMemo(() => new Map(data?.nodes.map((n) => [n.id, n])), [data]);
+
   const placed = useMemo(() => {
     if (!shown) return new Map<string, { x: number; y: number }>();
     const positions = layoutGraph(shown.nodes, shown.edges, {
       width: VB_W,
       height: VB_H,
       pinnedId: data?.focusId ?? null,
+      fixed: pins,
     });
     return new Map(positions.map((p) => [p.id, p]));
-  }, [shown, data?.focusId]);
+  }, [shown, data?.focusId, pins]);
 
-  const byId = useMemo(() => new Map(data?.nodes.map((n) => [n.id, n])), [data]);
+  const drag = useNodeDrag({
+    svg: svgEl,
+    view: pan.view,
+    positionOf: (id) => placed.get(id),
+    onDrop: (id, at) => {
+      setPins(withPin(pins, id, at));
+      setMoveNote(`${byId.get(id)?.name ?? 'Entry'} moved and pinned in place`);
+    },
+  });
+  /** Where a node is drawn: under the pointer while it is dragged. */
+  const posOf = (id: string) => (drag.dragging?.id === id ? drag.dragging : placed.get(id));
+  const pinnedCount = shown ? shown.nodes.filter((n) => pins[n.id]).length : 0;
+
   const neighbours = useMemo(() => {
     const map = new Map<string, Set<string>>();
     for (const e of shown?.edges ?? []) {
@@ -193,18 +252,18 @@ export function GraphPage() {
               <svg
                 ref={setSvgEl}
                 role="img"
-                aria-label={`Relationship graph with ${shown.nodes.length} entries and ${shown.edges.length} links`}
+                aria-label={`Relationship graph with ${shown.nodes.length} entries and ${shown.edges.length} links. Drag an entry to move it, or focus it and use the arrow keys.`}
                 viewBox={`0 0 ${VB_W} ${VB_H}`}
                 className="block h-[68vh] min-h-96 w-full cursor-grab touch-none select-none active:cursor-grabbing"
                 {...pan.handlers}
                 onClick={() => {
-                  if (!pan.wasDrag()) setSelectedId(null);
+                  if (!pan.wasDrag() && !drag.wasDrag()) setSelectedId(null);
                 }}
               >
                 <g transform={`translate(${pan.view.x} ${pan.view.y}) scale(${pan.view.k})`}>
                   {shown.edges.map((edge) => {
-                    const a = placed.get(edge.sourceId);
-                    const b = placed.get(edge.targetId);
+                    const a = posOf(edge.sourceId);
+                    const b = posOf(edge.targetId);
                     if (!a || !b) return null;
                     const on =
                       spotlight === null ||
@@ -240,26 +299,29 @@ export function GraphPage() {
                     );
                   })}
                   {shown.nodes.map((node) => {
-                    const p = placed.get(node.id);
+                    const p = posOf(node.id);
                     if (!p) return null;
                     const type = typeById.get(node.typeId);
                     const r = radiusOf(node);
                     const isFocus = node.id === data.focusId;
                     const isSelected = node.id === selectedId;
+                    const isPinned = pins[node.id] !== undefined;
+                    const isDragged = drag.dragging?.id === node.id;
                     return (
                       <g
                         key={node.id}
                         transform={`translate(${p.x} ${p.y})`}
                         opacity={lit(node.id) ? 1 : 0.18}
-                        className="cursor-pointer"
+                        className={isDragged ? 'cursor-grabbing' : 'cursor-pointer'}
                         role="button"
                         tabIndex={0}
-                        aria-label={`${node.name}, ${node.degree} ${node.degree === 1 ? 'link' : 'links'}`}
+                        aria-label={`${node.name}, ${node.degree} ${node.degree === 1 ? 'link' : 'links'}${isPinned ? ', pinned in place' : ''}. Arrow keys move it.`}
                         onPointerEnter={() => setHoverId(node.id)}
                         onPointerLeave={() => setHoverId(null)}
+                        {...drag.handlersFor(node.id)}
                         onClick={(event) => {
                           event.stopPropagation();
-                          if (!pan.wasDrag()) setSelectedId(node.id);
+                          if (!pan.wasDrag() && !drag.wasDrag()) setSelectedId(node.id);
                         }}
                         onDoubleClick={(event) => {
                           event.stopPropagation();
@@ -269,7 +331,20 @@ export function GraphPage() {
                           if (event.key === 'Enter' || event.key === ' ') {
                             event.preventDefault();
                             setSelectedId(node.id);
+                            return;
                           }
+                          const arrow = ARROWS[event.key];
+                          if (!arrow) return;
+                          event.preventDefault();
+                          const from = posOf(node.id);
+                          if (!from) return;
+                          const step = nudgeStep(event.shiftKey);
+                          const to = clampPoint({
+                            x: from.x + arrow[0] * step,
+                            y: from.y + arrow[1] * step,
+                          });
+                          setPins(withPin(pins, node.id, to));
+                          setMoveNote(`${node.name} moved and pinned in place`);
                         }}
                       >
                         {isFocus || isSelected ? (
@@ -287,6 +362,16 @@ export function GraphPage() {
                           stroke="var(--card)"
                           strokeWidth={2}
                         />
+                        {isPinned ? (
+                          <circle
+                            cx={r * 0.75}
+                            cy={-r * 0.75}
+                            r={4.5}
+                            fill="var(--foreground)"
+                            stroke="var(--card)"
+                            strokeWidth={1.5}
+                          />
+                        ) : null}
                         <text
                           y={r + 22}
                           textAnchor="middle"
@@ -322,10 +407,24 @@ export function GraphPage() {
                 >
                   <Maximize2 />
                 </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={Object.keys(pins).length === 0}
+                  onClick={() => {
+                    setPins({});
+                    setMoveNote('Layout reset');
+                  }}
+                >
+                  <RotateCcw /> Reset layout
+                </Button>
               </div>
-              <p className="pointer-events-none absolute bottom-3 right-3 hidden rounded bg-card/80 px-2 py-1 text-xs text-muted-foreground sm:block">
-                Drag to pan, scroll to zoom. Click an entry for details, double-click to centre on
-                it.
+              <p className="pointer-events-none absolute bottom-3 right-3 hidden max-w-sm rounded bg-card/80 px-2 py-1 text-right text-xs text-muted-foreground sm:block">
+                Drag to pan, scroll to zoom. Drag an entry to move it (arrow keys too). Click an
+                entry for details, double-click to centre on it.
+              </p>
+              <p role="status" className="sr-only">
+                {moveNote}
               </p>
             </div>
 
@@ -418,6 +517,15 @@ export function GraphPage() {
                       <Focus /> Centre here
                     </Button>
                   ) : null}
+                  {pins[selected.id] ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPins(withoutPin(pins, selected.id))}
+                    >
+                      <Pin /> Unpin
+                    </Button>
+                  ) : null}
                   <Button asChild variant="outline" size="sm">
                     <Link to={`${base}/family/${selected.id}`}>
                       <GitFork /> Family tree
@@ -449,6 +557,9 @@ export function GraphPage() {
               {shown.nodes.length} {shown.nodes.length === 1 ? 'entry' : 'entries'},{' '}
               {shown.edges.length} {shown.edges.length === 1 ? 'link' : 'links'}. A dashed line is a
               link that holds only for a time.
+              {pinnedCount > 0
+                ? ` ${pinnedCount} ${pinnedCount === 1 ? 'entry is' : 'entries are'} pinned where you put ${pinnedCount === 1 ? 'it' : 'them'}, kept in this browser.`
+                : ''}
             </p>
           </aside>
         </div>

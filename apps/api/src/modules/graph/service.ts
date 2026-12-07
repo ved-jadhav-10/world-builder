@@ -180,6 +180,86 @@ export async function getGraph(
 }
 
 /**
+ * Adds a person's aunts and uncles (the other children of their grandparents, and anyone linked
+ * as a sibling of a parent), those people's spouses and children (first cousins), and the
+ * person's own siblings found through shared parents. Everything is found through links the
+ * audience can see, so nobody is reached through a hidden entry: with a hidden grandparent
+ * there is no visible way to the aunts, and a hidden aunt leaves her children out.
+ */
+async function addExtendedKin({
+  db,
+  worldId,
+  audience,
+  focusId,
+  people,
+  parentTypes,
+  spouseTypes,
+  siblingTypes,
+}: {
+  db: DbOrTx;
+  worldId: string;
+  audience: Audience;
+  focusId: string;
+  people: Set<string>;
+  parentTypes: string[];
+  spouseTypes: string[];
+  siblingTypes: string[];
+}) {
+  const add = (ids: Iterable<string>) => {
+    for (const id of ids) if (!people.has(id) && people.size < MAX_FAMILY_PEOPLE) people.add(id);
+  };
+  const childrenOf = async (parents: string[]) =>
+    parents.length === 0
+      ? []
+      : (
+          await visibleEdges(db, worldId, audience, {
+            where: and(
+              inArray(relationships.typeId, parentTypes),
+              inArray(relationships.sourceId, parents),
+            ),
+          })
+        ).map((edge) => edge.targetId);
+  const parentsOf = async (children: string[]) =>
+    children.length === 0
+      ? []
+      : (
+          await visibleEdges(db, worldId, audience, {
+            where: and(
+              inArray(relationships.typeId, parentTypes),
+              inArray(relationships.targetId, children),
+            ),
+          })
+        ).map((edge) => edge.sourceId);
+  /** The other end of links of these types that touch any of `ids`. */
+  const linkedTo = async (typeIds: string[], ids: string[]) => {
+    if (typeIds.length === 0 || ids.length === 0) return [];
+    const edges = await visibleEdges(db, worldId, audience, {
+      where: and(
+        inArray(relationships.typeId, typeIds),
+        or(inArray(relationships.sourceId, ids), inArray(relationships.targetId, ids)),
+      ),
+    });
+    const mine = new Set(ids);
+    return edges.flatMap((edge) => [edge.sourceId, edge.targetId]).filter((id) => !mine.has(id));
+  };
+
+  const parents = [...new Set(await parentsOf([focusId]))];
+  if (parents.length === 0) return;
+  const grandparents = [...new Set(await parentsOf(parents))];
+  add(grandparents);
+  // The person's siblings: other children of their parents.
+  add(await childrenOf(parents));
+  // Aunts and uncles: other children of the grandparents, and anyone linked as a parent's sibling.
+  const own = new Set([focusId, ...parents]);
+  const aunts = [
+    ...new Set([...(await childrenOf(grandparents)), ...(await linkedTo(siblingTypes, parents))]),
+  ].filter((id) => !own.has(id));
+  add(aunts);
+  add(await linkedTo(spouseTypes, aunts));
+  add(await childrenOf(aunts));
+}
+
+/**
  * A person's family: ancestors up a number of generations, descendants down a number, and the
  * spouses and siblings of everyone found. Only "parent of", "spouse of" and "sibling of" count.
  */
@@ -202,7 +282,9 @@ export async function getFamily(
     );
   const typeIds = (key: string) => types.filter((t) => t.key === key).map((t) => t.id);
   const parentTypes = typeIds(FAMILY_LINK_KEYS.parent);
-  const sideTypes = [...typeIds(FAMILY_LINK_KEYS.spouse), ...typeIds(FAMILY_LINK_KEYS.sibling)];
+  const spouseTypes = typeIds(FAMILY_LINK_KEYS.spouse);
+  const siblingTypes = typeIds(FAMILY_LINK_KEYS.sibling);
+  const sideTypes = [...spouseTypes, ...siblingTypes];
   const familyTypes = [...parentTypes, ...sideTypes];
 
   const people = new Set<string>([focusId]);
@@ -227,7 +309,8 @@ export async function getFamily(
       frontier = next;
     }
   };
-  await walk('up', query.up);
+  // Aunts and uncles are found through the grandparents, so they are walked to as well.
+  await walk('up', query.extended ? Math.max(query.up, 2) : query.up);
   await walk('down', query.down);
 
   // Spouses and siblings of everyone found, one step, without following their own lines.
@@ -244,6 +327,19 @@ export async function getFamily(
         if (!people.has(id) && people.size < MAX_FAMILY_PEOPLE) people.add(id);
       }
     }
+  }
+
+  if (query.extended && parentTypes.length) {
+    await addExtendedKin({
+      db,
+      worldId,
+      audience,
+      focusId,
+      people,
+      parentTypes,
+      spouseTypes,
+      siblingTypes,
+    });
   }
 
   const ids = [...people];

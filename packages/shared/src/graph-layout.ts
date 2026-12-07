@@ -24,21 +24,58 @@ export interface LayoutOptions {
   /** Held at the centre, so the picture is organised around it. */
   pinnedId?: string | null;
   iterations?: number;
+  /**
+   * Nodes a person has put somewhere by hand, by id, in the same units as the frame. They stay
+   * exactly where they are (even outside the frame, and instead of the centre for `pinnedId`).
+   * Everyone else is laid out as usual, then eased around the fixed nodes: they start from where
+   * the automatic layout put them, so dragging one node does not shuffle the whole picture.
+   */
+  fixed?: Record<string, { x: number; y: number }>;
 }
 
 /** The distance two nodes would like to keep, so labels have room. */
 const IDEAL_PER_NODE = 1;
 
+const MARGIN = 60;
+/** How hard a node settling around fixed ones is pulled back to where the automatic layout put it. */
+const TETHER = 20;
+
 export function layoutGraph(
   nodes: LayoutNode[],
   edges: LayoutEdge[],
-  { width = 1000, height = 700, pinnedId = null, iterations = 300 }: LayoutOptions = {},
+  options: LayoutOptions = {},
+): PlacedNode[] {
+  const { fixed, ...rest } = options;
+  const held = new Map<string, { x: number; y: number }>();
+  for (const node of nodes) {
+    const at = fixed?.[node.id];
+    if (at !== undefined && Number.isFinite(at.x) && Number.isFinite(at.y)) held.set(node.id, at);
+  }
+  if (held.size === 0) return layoutFree(nodes, edges, rest, null);
+  // The automatic picture first; the fixed nodes are then moved to where they were put and the
+  // rest settle around them.
+  return layoutFree(nodes, edges, rest, { base: layoutFree(nodes, edges, rest, null), held });
+}
+
+interface Settle {
+  base: PlacedNode[];
+  held: Map<string, { x: number; y: number }>;
+}
+
+function layoutFree(
+  nodes: LayoutNode[],
+  edges: LayoutEdge[],
+  { width = 1000, height = 700, pinnedId = null, iterations = 300 }: LayoutOptions,
+  settle: Settle | null,
 ): PlacedNode[] {
   const n = nodes.length;
   if (n === 0) return [];
   const cx = width / 2;
   const cy = height / 2;
-  if (n === 1) return [{ id: nodes[0]!.id, x: cx, y: cy }];
+  if (n === 1) {
+    const only = settle?.held.get(nodes[0]!.id);
+    return [{ id: nodes[0]!.id, x: only?.x ?? cx, y: only?.y ?? cy }];
+  }
 
   const index = new Map(nodes.map((node, i) => [node.id, i]));
   // Links between nodes that are in the picture; repeats and loops add nothing.
@@ -76,19 +113,33 @@ export function layoutGraph(
     y[i] = cy + Math.sin(angle) * radius;
   }
 
+  // Settling around fixed nodes: start from the automatic picture, with the fixed ones moved to
+  // where they were put, and only nudge the rest (a short, cool run).
+  const frozen = new Array<boolean>(n).fill(false);
+  if (settle) {
+    nodes.forEach((node, i) => {
+      const held = settle.held.get(node.id);
+      const from = settle.base[i]!;
+      x[i] = held ? held.x : from.x;
+      y[i] = held ? held.y : from.y;
+      frozen[i] = held !== undefined;
+    });
+    if (frozen.every(Boolean)) {
+      return nodes.map((node, i) => ({ id: node.id, x: x[i]!, y: y[i]! }));
+    }
+  }
+
   const dx = new Float64Array(n);
   const dy = new Float64Array(n);
-  let temperature = Math.min(width, height) / 8;
-  const cooling = temperature / (iterations + 1);
-
-  for (let step = 0; step < iterations; step++) {
+  /** The pushes and pulls on every node at positions px, py, written into dx and dy. */
+  const forcesAt = (px: Float64Array, py: Float64Array) => {
     dx.fill(0);
     dy.fill(0);
     // Repulsion between every pair.
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
-        let ex = x[i]! - x[j]!;
-        let ey = y[i]! - y[j]!;
+        let ex = px[i]! - px[j]!;
+        let ey = py[i]! - py[j]!;
         let dist = Math.hypot(ex, ey);
         if (dist < 0.01) {
           // Exactly on top of each other: nudge apart in a fixed direction per pair.
@@ -107,8 +158,8 @@ export function layoutGraph(
     }
     // Attraction along links.
     for (const [a, b] of links) {
-      const ex = x[a]! - x[b]!;
-      const ey = y[a]! - y[b]!;
+      const ex = px[a]! - px[b]!;
+      const ey = py[a]! - py[b]!;
       const dist = Math.max(0.01, Math.hypot(ex, ey));
       const force = (dist * dist) / k;
       const fx = (ex / dist) * force;
@@ -118,20 +169,60 @@ export function layoutGraph(
       dx[b]! += fx;
       dy[b]! += fy;
     }
-    // A weak pull to the middle, then move, no further than the temperature allows.
+    // A weak pull to the middle.
     for (let i = 0; i < n; i++) {
-      if (i === pinned) continue;
-      dx[i]! += (cx - x[i]!) * 0.05;
-      dy[i]! += (cy - y[i]!) * 0.05;
-      const move = Math.hypot(dx[i]!, dy[i]!);
+      dx[i]! += (cx - px[i]!) * 0.05;
+      dy[i]! += (cy - py[i]!) * 0.05;
+    }
+  };
+
+  // When settling around fixed nodes the automatic picture is treated as at rest (the forces on
+  // it are taken off), so only what the fixed nodes changed moves anything, and a weak spring
+  // keeps each node near where it was.
+  const baseX = new Float64Array(n);
+  const baseY = new Float64Array(n);
+  const restX = new Float64Array(n);
+  const restY = new Float64Array(n);
+  if (settle) {
+    settle.base.forEach((p, i) => {
+      baseX[i] = p.x;
+      baseY[i] = p.y;
+    });
+    forcesAt(baseX, baseY);
+    restX.set(dx);
+    restY.set(dy);
+  }
+  const gain = settle ? 0.02 : 1;
+  const steps = settle ? Math.max(100, Math.round(iterations / 2)) : iterations;
+  let temperature = Math.min(width, height) / (settle ? 40 : 8);
+  const cooling = temperature / (steps + 1);
+
+  for (let step = 0; step < steps; step++) {
+    forcesAt(x, y);
+    // Then move, no further than the temperature allows.
+    for (let i = 0; i < n; i++) {
+      if (i === pinned || frozen[i]) continue;
+      if (settle) {
+        dx[i]! += (baseX[i]! - x[i]!) * TETHER - restX[i]!;
+        dy[i]! += (baseY[i]! - y[i]!) * TETHER - restY[i]!;
+      }
+      // Settling takes small steps (a fraction of the force), so a stiff link cannot overshoot.
+      const move = Math.hypot(dx[i]!, dy[i]!) * gain;
       if (move > 0) {
         const limited = Math.min(move, temperature);
-        x[i]! += (dx[i]! / move) * limited;
-        y[i]! += (dy[i]! / move) * limited;
+        x[i]! += (dx[i]! / Math.hypot(dx[i]!, dy[i]!)) * limited;
+        y[i]! += (dy[i]! / Math.hypot(dx[i]!, dy[i]!)) * limited;
+      }
+      if (settle) {
+        // Not fitted afterwards, so the free nodes are kept inside the frame as they go.
+        x[i] = Math.min(width - MARGIN, Math.max(MARGIN, x[i]!));
+        y[i] = Math.min(height - MARGIN, Math.max(MARGIN, y[i]!));
       }
     }
     temperature = Math.max(0.5, temperature - cooling);
   }
+
+  if (settle) return nodes.map((node, i) => ({ id: node.id, x: x[i]!, y: y[i]! }));
 
   // Fit the result into the frame with a margin, keeping its shape.
   let minX = Infinity;
@@ -144,7 +235,7 @@ export function layoutGraph(
     minY = Math.min(minY, y[i]!);
     maxY = Math.max(maxY, y[i]!);
   }
-  const margin = 60;
+  const margin = MARGIN;
   const spanX = Math.max(1, maxX - minX);
   const spanY = Math.max(1, maxY - minY);
   const scale = Math.min((width - margin * 2) / spanX, (height - margin * 2) / spanY);

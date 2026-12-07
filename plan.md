@@ -256,8 +256,8 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Web:** a Graph page (pan by dragging, zoom with the wheel or buttons, hover to spotlight an entry's neighbours, click for a panel with its links, double-click or "Centre here" to refocus, filters by entry type and by link type, "Label every link", dashed lines for links that hold only for a time) and a Family tree page (click a person to centre on them, double-click to open, ancestors and descendants selectors, zoom buttons, an explanation when no family is linked). Entry pages link to both, and Graph is in the sidebar for everyone.
 - **Verified in Chrome** (scripted, 14 steps, with a real player): the world graph, focus and depth, the details panel and Centre here, the type and link filters and labels, wheel zoom, drag pan and reset, the family tree's rows, centring and generation limits, opening an entry, the empty family state, what a player cannot see in either page, a hidden entry as a focus, and phone width. It caught two real bugs: capturing the pointer on press sent the click to the background instead of to the entry, and the wheel listener was never attached because the SVG is not mounted yet when the page first renders.
 - **Deferred:**
-  - dragging nodes, saving a hand-arranged layout, and an in-world date control on the graph page (the API takes `day`)
-  - aunts, uncles and cousins in the tree (the whole lineage of the ancestors), and marking divorces or deaths on it
+  - dragging nodes and keeping the arrangement (done in M72, per browser), sharing a hand-arranged layout, and an in-world date control on the graph page (the API takes `day`)
+  - aunts, uncles and cousins in the tree (done in M72), the whole lineage of the ancestors, and marking divorces or deaths on it
   - faction diplomacy scores and the arc tracker, which build on this data
 
 ## Milestone 11 (Plot board and structure templates): done
@@ -854,6 +854,15 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Keyboard.** "Open <map>" stays a real link (Ctrl/Cmd-click opens a new tab). If focus is lost in the move it lands on the new map.
 - **Under the hood.** Geometry, direction and fog rules are pure and tested in `lib/map-transition.ts`; `MapTransitionStage` copies the map being left in a layout-effect cleanup and hands it over through `lib/map-transition-store.ts`, so there is only ever one live Leaflet map and no tiles load twice.
 - **Limits.** Only maps nested by parent play it. The copy of the old map is a static clone, so animated overlays in it freeze for the half second.
+
+## Milestone 72 (Dragging on the graph, and aunts, uncles and cousins): done
+
+- **Dragging nodes.** On the relationship graph an entry can be dragged to a new place, or focused and moved with the arrow keys (Shift for bigger steps). Dragged entries stay exactly where they were put; everyone else is laid out as usual and then eased around them, tethered to their automatic spots, so moving one node does not reshuffle the picture. "Reset layout" puts everything back.
+- **Kept per browser.** There is no per-world settings column to share a layout through, so positions are saved in localStorage (`lib/graph-pins.ts`), one set per world and per focus (the whole-world picture and each entry's own picture lay out differently). At most 300 pins per picture; malformed saved data is ignored and positions are clamped to a finite box.
+- **Aunts, uncles and cousins.** `GET /family/:id?extended=true` also brings in the person's siblings through shared parents, the parents' siblings (other children of the grandparents, half included, and anyone linked as a parent's sibling), their spouses and their children. It walks at least two generations up to reach the grandparents. Every step goes through links the viewer may see, so a hidden grandparent or aunt hides whoever is reached only through them.
+- **On the tree.** "Show aunts, uncles and cousins" is on by default. Relatives outside the direct line carry a caption (sibling, half-sibling, aunt or uncle, half-aunt or uncle, by marriage, cousin), worked out in `deriveKin`/`kinRoles` in shared `family.ts`, and screen readers hear it too.
+- **Verified:** shared tests for the layout with pins and for the kin roles, web tests for the saved pins, and API tests for the extended family (half-aunts, an aunt linked only as a sibling, from a cousin, from someone with no parents, hidden links).
+- **Limits:** a hand-arranged layout is not shared with other people or devices, and second cousins and great-aunts are not shown.
 
 ## Roadmap: what's left
 

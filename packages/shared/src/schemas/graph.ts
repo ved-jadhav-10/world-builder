@@ -26,5 +26,14 @@ export type GraphParams = z.output<typeof graphQuerySchema>;
 export const familyQuerySchema = z.object({
   up: z.coerce.number().int().min(0).max(MAX_FAMILY_GENERATIONS).default(3),
   down: z.coerce.number().int().min(0).max(MAX_FAMILY_GENERATIONS).default(3),
+  /**
+   * Also bring in the parents' siblings (aunts and uncles, half or whole) with their spouses and
+   * children (cousins), and the person's siblings found through shared parents. This needs the
+   * grandparents, so at least two generations up are walked.
+   */
+  extended: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 export type FamilyParams = z.output<typeof familyQuerySchema>;

@@ -278,3 +278,165 @@ describe('family', () => {
     expect((await mine.api.get(`${mine.w}/family/nope`)).statusCode).toBe(400);
   });
 });
+
+describe('family: aunts, uncles and cousins', () => {
+  /**
+   * Gran = Grandad
+   *   |-- Dad = Mum          Uncle = Aunt-in-law        Half-aunt (Gran + Other)
+   *         |-- Kid, Sib          |-- Cousin                 |-- Half-cousin
+   */
+  async function wide() {
+    const t = await setup();
+    const p = Object.fromEntries(
+      await Promise.all(
+        [
+          'Gran',
+          'Grandad',
+          'Other',
+          'Dad',
+          'Mum',
+          'Uncle',
+          'AuntInLaw',
+          'HalfAunt',
+          'Kid',
+          'Sib',
+          'Cousin',
+          'HalfCousin',
+          'Stranger',
+        ].map(async (n) => [n, await t.person(n)] as const),
+      ),
+    ) as Record<string, Entity>;
+    for (const [a, b] of [
+      ['Gran', 'Dad'],
+      ['Grandad', 'Dad'],
+      ['Gran', 'Uncle'],
+      ['Grandad', 'Uncle'],
+      ['Gran', 'HalfAunt'],
+      ['Other', 'HalfAunt'],
+      ['Dad', 'Kid'],
+      ['Mum', 'Kid'],
+      ['Dad', 'Sib'],
+      ['Mum', 'Sib'],
+      ['Uncle', 'Cousin'],
+      ['AuntInLaw', 'Cousin'],
+      ['HalfAunt', 'HalfCousin'],
+    ] as const) {
+      await t.link(p[a]!, 'parent_of', p[b]!);
+    }
+    await t.link(p.Uncle!, 'spouse_of', p.AuntInLaw!);
+    await t.link(p.Dad!, 'spouse_of', p.Mum!);
+    await t.link(p.Gran!, 'spouse_of', p.Grandad!);
+    await t.link(p.Kid!, 'ally_of', p.Stranger!);
+    return { ...t, p };
+  }
+  const everyone = [
+    'AuntInLaw',
+    'Cousin',
+    'Dad',
+    'Gran',
+    'Grandad',
+    'HalfAunt',
+    'HalfCousin',
+    'Kid',
+    'Mum',
+    'Sib',
+    'Uncle',
+  ];
+
+  it('leaves them out unless asked, as before', async () => {
+    const { family, names, p } = await wide();
+    expect(names(await family(p.Kid!))).toEqual(['Dad', 'Gran', 'Grandad', 'Kid', 'Mum']);
+    expect(names(await family(p.Kid!, '?extended=false'))).toEqual([
+      'Dad',
+      'Gran',
+      'Grandad',
+      'Kid',
+      'Mum',
+    ]);
+  });
+
+  it('brings in siblings through shared parents, aunts, uncles (half too), their spouses and cousins', async () => {
+    const { family, names, p } = await wide();
+    const data = await family(p.Kid!, '?extended=true');
+    expect(names(data)).toEqual(everyone);
+    expect(names(data)).not.toContain('Stranger');
+    expect(names(data)).not.toContain('Other'); // a half-aunt's other parent is not family of Kid
+    expect(data.parentOf).toContainEqual({ parentId: p.Uncle!.id, childId: p.Cousin!.id });
+    expect(data.spouses).toHaveLength(3);
+  });
+
+  it('walks to the grandparents even when fewer generations up were asked for', async () => {
+    const { family, names, p } = await wide();
+    expect(names(await family(p.Kid!, '?extended=true&up=0&down=0'))).toEqual(everyone);
+  });
+
+  it('works from a cousin, and from someone with no parents recorded', async () => {
+    const { family, names, p } = await wide();
+    const fromCousin = names(await family(p.Cousin!, '?extended=true'));
+    expect(fromCousin).toContain('Kid');
+    expect(fromCousin).toContain('Sib');
+    expect(names(await family(p.Gran!, '?extended=true&down=0'))).toEqual(['Gran', 'Grandad']);
+  });
+
+  it('finds an aunt linked only as a sibling of a parent', async () => {
+    const t = await setup();
+    const [me, mum, aunt, cuz] = await Promise.all(
+      ['Me', 'Mum', 'Aunt', 'Cuz'].map((n) => t.person(n)),
+    );
+    await t.link(mum!, 'parent_of', me!);
+    await t.link(mum!, 'sibling_of', aunt!);
+    await t.link(aunt!, 'parent_of', cuz!);
+    expect(t.names(await t.family(me!, '?extended=true'))).toEqual(['Aunt', 'Cuz', 'Me', 'Mum']);
+    expect(t.names(await t.family(me!))).toEqual(['Aunt', 'Me', 'Mum']);
+  });
+
+  it('never reaches a cousin through a hidden grandparent', async () => {
+    const { api, w, family, names, p, player } = await wide();
+    for (const n of ['Kid', 'Dad', 'Mum', 'Uncle', 'AuntInLaw', 'Cousin', 'Sib']) {
+      await api.patch(`${w}/entities/${p[n]!.id}`, { visibility: 'player' });
+    }
+    // Both grandparents and the half-aunt's side stay GM-only.
+    const seen = names(await family(p.Kid!, '?extended=true', player.api));
+    expect(seen).toEqual(['Dad', 'Kid', 'Mum', 'Sib']);
+    expect(seen).not.toContain('Cousin');
+    expect(seen).not.toContain('Uncle');
+    // The GM still sees the whole family.
+    expect(names(await family(p.Kid!, '?extended=true'))).toEqual(everyone);
+  });
+
+  it('never reaches a cousin through a hidden aunt or uncle', async () => {
+    const { api, w, family, names, p, player } = await wide();
+    for (const n of ['Kid', 'Dad', 'Mum', 'Gran', 'Grandad', 'AuntInLaw', 'Cousin', 'Sib']) {
+      await api.patch(`${w}/entities/${p[n]!.id}`, { visibility: 'player' });
+    }
+    // Uncle (the cousin's parent) is hidden: Cousin and AuntInLaw are visible but unreachable.
+    const seen = names(await family(p.Kid!, '?extended=true', player.api));
+    expect(seen).toEqual(['Dad', 'Gran', 'Grandad', 'Kid', 'Mum', 'Sib']);
+  });
+
+  it('never shows a hidden half-aunt or her child', async () => {
+    const { api, w, family, names, p, player } = await wide();
+    for (const n of [
+      'Kid',
+      'Dad',
+      'Mum',
+      'Gran',
+      'Grandad',
+      'Uncle',
+      'AuntInLaw',
+      'Cousin',
+      'HalfCousin',
+    ]) {
+      await api.patch(`${w}/entities/${p[n]!.id}`, { visibility: 'player' });
+    }
+    const seen = names(await family(p.Kid!, '?extended=true', player.api));
+    expect(seen).not.toContain('HalfAunt');
+    expect(seen).not.toContain('HalfCousin');
+    expect(seen).toContain('Cousin');
+  });
+
+  it('checks the new parameter', async () => {
+    const { api, w, p } = await wide();
+    expect((await api.get(`${w}/family/${p.Kid!.id}?extended=maybe`)).statusCode).toBe(400);
+  });
+});

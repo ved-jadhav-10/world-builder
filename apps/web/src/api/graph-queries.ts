@@ -10,8 +10,8 @@ export interface GraphParams {
 
 export const graphKeys = {
   graph: (worldId: string, params: GraphParams) => ['graph', worldId, params] as const,
-  family: (worldId: string, entityId: string, up: number, down: number) =>
-    ['family', worldId, entityId, up, down] as const,
+  family: (worldId: string, entityId: string, up: number, down: number, extended: boolean) =>
+    ['family', worldId, entityId, up, down, extended] as const,
 };
 
 /** The graph of one entry's neighbourhood, or of the most connected entries with no focus. */
@@ -29,10 +29,20 @@ export const useGraph = (worldId: string, params: GraphParams) =>
     placeholderData: keepPreviousData,
   });
 
-export const useFamily = (worldId: string, entityId: string, up: number, down: number) =>
+/** `extended` also brings in aunts, uncles, their spouses and cousins, and siblings by shared parents. */
+export const useFamily = (
+  worldId: string,
+  entityId: string,
+  up: number,
+  down: number,
+  extended: boolean,
+) =>
   useQuery({
-    queryKey: graphKeys.family(worldId, entityId, up, down),
+    queryKey: graphKeys.family(worldId, entityId, up, down, extended),
     queryFn: () =>
-      api<FamilyData>('GET', `/worlds/${worldId}/family/${entityId}?up=${up}&down=${down}`),
+      api<FamilyData>(
+        'GET',
+        `/worlds/${worldId}/family/${entityId}?up=${up}&down=${down}&extended=${extended}`,
+      ),
     placeholderData: keepPreviousData,
   });

@@ -230,3 +230,201 @@ export function layoutFamily(
     height: MARGIN * 2 + rowCount * FAMILY_NODE_H + (rowCount - 1) * ROW_GAP,
   };
 }
+
+// ---- Extended family: who is a sibling, aunt, uncle or cousin ----------------------------------
+
+/**
+ * A person's close and extended kin, worked out from "parent of", "spouse of" and "sibling of"
+ * links alone. Everyone appears in at most one list: a person who qualifies twice (say a cousin
+ * who is also a half-sibling in messy data) is kept in the nearer one.
+ */
+export interface Kin {
+  parents: string[];
+  /** Brothers and sisters: shared parents (or a "sibling of" link) and no sign they are half. */
+  siblings: string[];
+  /** Share one parent, and each has a parent the other lacks. */
+  halfSiblings: string[];
+  /** Siblings of a parent. */
+  auntsUncles: string[];
+  /** Half-siblings of a parent. */
+  halfAuntsUncles: string[];
+  /** Spouses of aunts and uncles (the ones who are not themselves of the family line shown). */
+  auntUncleSpouses: string[];
+  /** Children of aunts and uncles, half or whole. */
+  cousins: string[];
+}
+
+interface FamilyIndex {
+  parentsOf: Map<string, string[]>;
+  childrenOf: Map<string, string[]>;
+  spousesOf: Map<string, string[]>;
+  siblingsOf: Map<string, string[]>;
+}
+
+function indexFamily(links: FamilyLinks): FamilyIndex {
+  const index: FamilyIndex = {
+    parentsOf: new Map(),
+    childrenOf: new Map(),
+    spousesOf: new Map(),
+    siblingsOf: new Map(),
+  };
+  const add = (map: Map<string, string[]>, key: string, value: string) => {
+    const list = map.get(key) ?? [];
+    if (!list.includes(value)) list.push(value);
+    map.set(key, list);
+  };
+  for (const { parentId, childId } of links.parentOf) {
+    if (parentId === childId) continue;
+    add(index.parentsOf, childId, parentId);
+    add(index.childrenOf, parentId, childId);
+  }
+  for (const [a, b] of links.spouses) {
+    if (a === b) continue;
+    add(index.spousesOf, a, b);
+    add(index.spousesOf, b, a);
+  }
+  for (const [a, b] of links.siblings) {
+    if (a === b) continue;
+    add(index.siblingsOf, a, b);
+    add(index.siblingsOf, b, a);
+  }
+  return index;
+}
+
+/** Everyone reachable from `start` by repeatedly following `next`, not counting `start`. */
+function reach(start: string, next: Map<string, string[]>): Set<string> {
+  const seen = new Set<string>();
+  const queue = [start];
+  for (let head = 0; head < queue.length; head++) {
+    for (const other of next.get(queue[head]!) ?? []) {
+      if (other === start || seen.has(other)) continue;
+      seen.add(other);
+      queue.push(other);
+    }
+  }
+  return seen;
+}
+
+function siblingKinds(id: string, index: FamilyIndex): { full: string[]; half: string[] } {
+  const mine = index.parentsOf.get(id) ?? [];
+  const candidates = new Set<string>();
+  const stated = new Set(index.siblingsOf.get(id) ?? []);
+  for (const other of stated) candidates.add(other);
+  for (const parent of mine) {
+    for (const child of index.childrenOf.get(parent) ?? []) candidates.add(child);
+  }
+  candidates.delete(id);
+  const full: string[] = [];
+  const half: string[] = [];
+  for (const other of candidates) {
+    const theirs = index.parentsOf.get(other) ?? [];
+    const shared = mine.filter((p) => theirs.includes(p));
+    // Half only when they share a parent and each has one the other does not. A parent that is
+    // simply not recorded for one of them is not taken as proof of a different one.
+    const isHalf =
+      shared.length > 0 && shared.length < mine.length && shared.length < theirs.length;
+    (isHalf ? half : full).push(other);
+  }
+  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return { full: full.sort(order), half: half.sort(order) };
+}
+
+/** A person's brothers and sisters, split into whole and half: from shared parents and links. */
+export function siblingsOfPerson(
+  personId: string,
+  links: FamilyLinks,
+): { full: string[]; half: string[] } {
+  return siblingKinds(personId, indexFamily(links));
+}
+
+/**
+ * Parents, siblings (found from shared parents as well as "sibling of" links), aunts and uncles
+ * (siblings of a parent), their spouses, and first cousins (their children). Pure and finite:
+ * loops, self-links and links to people not in the data cannot make it run on or add anyone
+ * twice. A person's own ancestors and descendants are never named an aunt or a cousin.
+ */
+export function deriveKin(personId: string, links: FamilyLinks): Kin {
+  const index = indexFamily(links);
+  const taken = new Set<string>([personId]);
+  /** Keeps what is new and not yet in another list, and claims it. */
+  const claim = (ids: Iterable<string>) => {
+    const out: string[] = [];
+    for (const id of ids) {
+      if (taken.has(id)) continue;
+      taken.add(id);
+      out.push(id);
+    }
+    return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  };
+
+  const parents = claim(index.parentsOf.get(personId) ?? []);
+  const own = siblingKinds(personId, index);
+  // A person's own line is never also an aunt or a cousin, whatever messy data says.
+  const line = new Set([...reach(personId, index.parentsOf), ...reach(personId, index.childrenOf)]);
+  const notInLine = (ids: string[]) => ids.filter((id) => !line.has(id));
+  const siblings = claim(notInLine(own.full));
+  const halfSiblings = claim(notInLine(own.half));
+
+  const fullAunts = new Set<string>();
+  const halfAunts = new Set<string>();
+  for (const parent of parents) {
+    const kinds = siblingKinds(parent, index);
+    for (const id of notInLine(kinds.full)) fullAunts.add(id);
+    for (const id of notInLine(kinds.half)) halfAunts.add(id);
+  }
+  // Someone who is a whole sibling of one parent and a half-sibling of the other counts as whole.
+  for (const id of fullAunts) halfAunts.delete(id);
+  const auntsUncles = claim(fullAunts);
+  const halfAuntsUncles = claim(halfAunts);
+
+  const allAunts = [...auntsUncles, ...halfAuntsUncles];
+  const spouses: string[] = [];
+  const kids: string[] = [];
+  for (const aunt of allAunts) {
+    for (const spouse of index.spousesOf.get(aunt) ?? []) spouses.push(spouse);
+    for (const child of index.childrenOf.get(aunt) ?? []) kids.push(child);
+  }
+  const auntUncleSpouses = claim(notInLine(spouses));
+  const cousins = claim(notInLine(kids));
+
+  return {
+    parents,
+    siblings,
+    halfSiblings,
+    auntsUncles,
+    halfAuntsUncles,
+    auntUncleSpouses,
+    cousins,
+  };
+}
+
+/** What each person in a family tree is to the person it is centred on, for labels. */
+export type KinRole =
+  | 'parent'
+  | 'sibling'
+  | 'half-sibling'
+  | 'aunt-uncle'
+  | 'half-aunt-uncle'
+  | 'aunt-uncle-spouse'
+  | 'cousin';
+
+export function kinRoles(kin: Kin): Map<string, KinRole> {
+  const roles = new Map<string, KinRole>();
+  const put = (ids: string[], role: KinRole) => ids.forEach((id) => roles.set(id, role));
+  put(kin.parents, 'parent');
+  put(kin.siblings, 'sibling');
+  put(kin.halfSiblings, 'half-sibling');
+  put(kin.auntsUncles, 'aunt-uncle');
+  put(kin.halfAuntsUncles, 'half-aunt-uncle');
+  put(kin.auntUncleSpouses, 'aunt-uncle-spouse');
+  put(kin.cousins, 'cousin');
+  return roles;
+}
+
+/** Everyone in the extended family: aunts, uncles, their spouses and cousins. */
+export const extendedKinIds = (kin: Kin): string[] => [
+  ...kin.auntsUncles,
+  ...kin.halfAuntsUncles,
+  ...kin.auntUncleSpouses,
+  ...kin.cousins,
+];
