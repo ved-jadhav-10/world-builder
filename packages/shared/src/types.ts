@@ -656,6 +656,8 @@ export interface RevisionSummary {
 
 /** What is kept of an entry in each version. Visibility is deliberately not part of it. */
 export interface EntityRevisionContent {
+  /** The entry's type then. Absent in versions kept before entries could move between types. */
+  typeId?: string;
   name: string;
   aliases: string[];
   summary: string;

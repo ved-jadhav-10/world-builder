@@ -5,6 +5,7 @@ export * from './schemas/entity';
 export * from './schemas/relationship';
 export * from './schemas/tag';
 export * from './fields';
+export * from './field-move';
 export * from './search';
 export * from './slug';
 export * from './types';

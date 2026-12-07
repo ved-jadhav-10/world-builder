@@ -1,5 +1,5 @@
 import { Dialog as DialogPrimitive } from 'radix-ui';
-import { Map as MapIcon } from 'lucide-react';
+import { ListChecks, Map as MapIcon } from 'lucide-react';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useAtlasSearch } from '@/api/atlas-queries';
@@ -105,6 +105,20 @@ export function SearchPalette({
                     );
                   })
                 : null}
+              {debounced && results.length > 0 ? (
+                <CommandGroup>
+                  <CommandItem
+                    value="see-all-results"
+                    onSelect={() => {
+                      setOpen(false);
+                      void navigate(`${base}/search?q=${encodeURIComponent(debounced)}`);
+                    }}
+                  >
+                    <ListChecks className="size-4 shrink-0 text-muted-foreground" />
+                    <span>See all results, and edit them together</span>
+                  </CommandItem>
+                </CommandGroup>
+              ) : null}
               {debounced && mapResults.length > 0 ? (
                 <CommandGroup heading="Maps">
                   {mapResults.map((result) => {

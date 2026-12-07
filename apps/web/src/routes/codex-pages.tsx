@@ -1,9 +1,9 @@
-import { CheckSquare, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { VISIBILITIES, type EntitySort, type Visibility } from '@atlas/shared';
 import { useEntityList, useTags } from '@/api/queries';
-import { BulkBar } from '@/components/bulk-bar';
+import { BulkPanel, SelectButton } from '@/components/bulk-bar';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityRow } from '@/components/entity-row';
 import { SavedFiltersBar } from '@/components/saved-filters-bar';
@@ -13,6 +13,7 @@ import { NativeSelect } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner, Spinner } from '@/components/ui/misc';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { VISIBILITY_LABELS } from '@/lib/visibility-labels';
+import { useBulkSelection } from '@/lib/use-bulk-selection';
 import { useWorld } from '@/lib/world-context';
 
 export function CodexHome() {
@@ -110,9 +111,6 @@ export function EntityListPage() {
   const [bookId, setBookId] = useState('');
   const { tree } = useManuscriptTree();
   const books = tree.nodes.filter((n) => n.kind === 'book');
-  // Bulk edit: pick rows, then change them all at once.
-  const [selecting, setSelecting] = useState(false);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   const { data: tags = [] } = useTags(world.id);
   const list = useEntityList(world.id, {
     typeId: type?.id,
@@ -122,25 +120,14 @@ export function EntityListPage() {
     visibility: visibility || undefined,
   });
 
+  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  // Bulk edit: pick rows, then change them all at once.
+  const selection = useBulkSelection(items);
+
   if (!type)
     return (
       <EmptyState title="Unknown type">This entity type doesn't exist in this world.</EmptyState>
     );
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
-  // Only what is on screen counts, so changing a filter never changes hidden entries.
-  const pickedIds = items.filter((entity) => picked.has(entity.id)).map((entity) => entity.id);
-  const allPicked = items.length > 0 && pickedIds.length === items.length;
-  const toggle = (id: string) =>
-    setPicked((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  const stopSelecting = () => {
-    setSelecting(false);
-    setPicked(new Set());
-  };
-
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -226,14 +213,7 @@ export function EntityListPage() {
           </NativeSelect>
         ) : null}
         {canEdit && items.length > 0 ? (
-          <Button
-            variant={selecting ? 'default' : 'outline'}
-            className="ml-auto"
-            aria-pressed={selecting}
-            onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
-          >
-            <CheckSquare /> {selecting ? 'Done' : 'Select'}
-          </Button>
+          <SelectButton selection={selection} className="ml-auto" />
         ) : null}
       </div>
 
@@ -247,22 +227,8 @@ export function EntityListPage() {
         }}
       />
 
-      {selecting ? (
-        <div className="mt-4 space-y-2">
-          <BulkBar ids={pickedIds} onDone={stopSelecting} />
-          <label className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={allPicked}
-              onChange={() =>
-                setPicked(allPicked ? new Set() : new Set(items.map((entity) => entity.id)))
-              }
-              className="size-4 accent-primary"
-            />
-            Select all {items.length} shown
-            {list.hasNextPage ? ' (load more to include the rest)' : ''}
-          </label>
-        </div>
+      {selection.selecting ? (
+        <BulkPanel selection={selection} shown={items.length} hasMore={Boolean(list.hasNextPage)} />
       ) : null}
 
       <div className="mt-4">
@@ -285,8 +251,11 @@ export function EntityListPage() {
                   key={entity.id}
                   entity={entity}
                   selection={
-                    selecting
-                      ? { selected: picked.has(entity.id), onToggle: () => toggle(entity.id) }
+                    selection.selecting
+                      ? {
+                          selected: selection.isPicked(entity.id),
+                          onToggle: () => selection.toggle(entity.id),
+                        }
                       : undefined
                   }
                 />

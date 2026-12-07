@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BookCopy, ExternalLink, History, Save, Trash2 } from 'lucide-react';
+import { ArrowRightLeft, BookCopy, ExternalLink, History, Save, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Controller, useForm, type Control, type Resolver } from 'react-hook-form';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -27,6 +27,7 @@ import { EntityGallery, EntityPortrait } from '@/components/entity-gallery';
 import { CommentsButton } from '@/components/comments-dialog';
 import { HistoryDialog } from '@/components/history-dialog';
 import { JournalPanel } from '@/components/journal-panel';
+import { MoveEntriesDialog } from '@/components/move-entries-dialog';
 import { PostToDiscordButton } from '@/components/post-to-discord-button';
 import { ProgressionsPanel } from '@/components/progressions-panel';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -203,7 +204,12 @@ export function EntityPage() {
     );
   }
   return (
-    <EntityEditor key={query.data.id} entity={query.data} asOf={asOf} onAsOfChange={setAsOf} />
+    <EntityEditor
+      key={`${query.data.id}:${query.data.typeId}`}
+      entity={query.data}
+      asOf={asOf}
+      onAsOfChange={setAsOf}
+    />
   );
 }
 
@@ -376,6 +382,22 @@ function EntityEditor({
                 className="inline-flex items-center gap-1 hover:text-foreground"
               >
                 <BookCopy className="size-3.5" /> Save as template
+              </button>
+            }
+          />
+        ) : null}
+        {canEdit && audience === 'gm' ? (
+          <MoveEntriesDialog
+            ids={[entity.id]}
+            sourceTypeId={entity.typeId}
+            trigger={
+              <button
+                type="button"
+                disabled={isDirty}
+                title={isDirty ? 'Save your changes first' : undefined}
+                className="inline-flex items-center gap-1 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <ArrowRightLeft className="size-3.5" /> Move to another type…
               </button>
             }
           />

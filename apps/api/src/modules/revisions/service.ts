@@ -21,7 +21,7 @@ import type { DbOrTx } from '../../db/client';
 import { entities, manuscriptNodes, revisions } from '../../db/schema';
 import { user } from '../../db/auth-schema';
 import { badRequest, notFound } from '../../errors';
-import { updateEntity } from '../entities/service';
+import { getEntityRow, updateEntity } from '../entities/service';
 import { saveSceneBody, updateNode } from '../manuscript/service';
 
 /** What has a history: an entry, or a scene of the manuscript. */
@@ -56,6 +56,7 @@ async function snapshot(db: DbOrTx, worldId: string, subject: Subject): Promise<
       .where(and(eq(entities.id, subject.id), eq(entities.worldId, worldId)));
     if (!row) throw notFound('Entry');
     const content: EntityRevisionContent = {
+      typeId: row.typeId,
       name: row.name,
       aliases: row.aliases,
       summary: row.summary,
@@ -362,21 +363,73 @@ export async function restoreEntityRevision(
     startDay: content.startDay,
     endDay: content.endDay,
   } as z.output<typeof entityUpdateSchema>;
+  // The fields of another type's version do not belong in the type the entry is in now.
+  const sameType =
+    !content.typeId || content.typeId === (await getEntityRow(db, worldId, entityId)).typeId;
   try {
-    const restored = await updateEntity(db, worldId, entityId, {
-      ...input,
-      fields: content.fields,
-    });
+    const restored = await updateEntity(
+      db,
+      worldId,
+      entityId,
+      sameType ? { ...input, fields: content.fields } : input,
+    );
     await keepRestored(db, worldId, subject, userId);
     return restored;
   } catch (error) {
     // A field the type no longer has (or now reads differently) must not block getting the text
     // back; the fields are then left as they are.
-    if (!(error instanceof ZodError)) throw error;
+    if (!(error instanceof ZodError) || !sameType) throw error;
     const restored = await updateEntity(db, worldId, entityId, input);
     await keepRestored(db, worldId, subject, userId);
     return restored;
   }
+}
+
+/**
+ * Moving entries to another type keeps what an entry was just before and just after, as versions of
+ * their own (kind `restore`), so a move is never folded into the version before it and the old
+ * fields can always be read back.
+ */
+export async function keepBeforeMove(
+  db: DbOrTx,
+  worldId: string,
+  entityId: string,
+  userId: string,
+  typeName: string,
+): Promise<void> {
+  const subject: Subject = { kind: 'entity', id: entityId };
+  const snap = await snapshot(db, worldId, subject);
+  const latest = await latestRevision(db, worldId, subject);
+  if (latest?.contentHash === hashOf(snap.content)) return;
+  await insertRevision(
+    db,
+    worldId,
+    subject,
+    'restore',
+    `Before moving to ${typeName}`,
+    snap,
+    userId,
+  );
+}
+
+export async function keepAfterMove(
+  db: DbOrTx,
+  worldId: string,
+  entityId: string,
+  userId: string,
+  typeName: string,
+): Promise<void> {
+  const subject: Subject = { kind: 'entity', id: entityId };
+  await insertRevision(
+    db,
+    worldId,
+    subject,
+    'restore',
+    `Moved to ${typeName}`,
+    await snapshot(db, worldId, subject),
+    userId,
+  );
+  await prune(db, worldId, subject, 'restore', MAX_RESTORE_COPIES);
 }
 
 /** Brings an older version of a scene back (its title, summary and text). */

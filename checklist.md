@@ -25,7 +25,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 ## B. Writing and the Codex
 
 - [x] **Series codex:** entries are shared across every book by default, or scoped to one book or several (M34).
-- [x] **Mass edit:** bulk visibility, tag and trash from a type's list (M16). Still to do: moving entries between types, and bulk edit from search results [MVP].
+- [x] **Mass edit:** bulk visibility, tag and trash from a type's list (M16), moving entries between types with a field mapping, and bulk edit from search results (M70) [MVP].
 - [x] **To-do lists:** a world to-do list for the GM and editors; a task can point at an entry (M21). Due dates, priorities, manual ordering, sorting and filters (M71).
 - [x] **Saved filters and entry templates:** per-person saved filters (tag, visibility, sort) on a type's list, and entry templates made from an entry (M22). A new world can start from the **sample world** (M50). Still to do: more ready-made worlds, and saving your own world as a template.
 - [x] **More built-in types:** Religion, Language, Magic or Tech System and Glossary Term, with ready-made fields, added to new and existing worlds (M19).

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { dayNumberSchema } from './calendar';
 import { idSchema, visibilitySchema } from './common';
+import type { FieldType } from './entity-type';
 
 /** A TipTap/ProseMirror document. Node contents are re-validated by the editor schema on render. */
 export const richTextDocSchema = z.looseObject({
@@ -99,6 +100,47 @@ export type BulkEntityInput = z.input<typeof bulkEntitySchema>;
 export interface BulkEntityResult {
   updated: number;
   skipped: number;
+}
+
+/** Moving entries to another type: the target, which field goes where, and what to do with the rest. */
+export const entityMoveSchema = z.object({
+  ids: bulkIds,
+  targetTypeId: idSchema,
+  /** Old field key to new field key, or null to leave it out. Fields not listed are left out. */
+  mapping: z.record(z.string().max(48), z.string().max(48).nullable()).default({}),
+  /** Old GM-only fields the GM chose to put into a field everyone can see. */
+  revealGmOnly: z.array(z.string().max(48)).max(60).default([]),
+  /** Write left-out values at the end of the article, as a note. */
+  keepLeftOut: z.boolean().default(true),
+  /** Only report what would happen. */
+  dryRun: z.boolean().default(false),
+});
+export type EntityMoveInput = z.input<typeof entityMoveSchema>;
+
+/** What happens to one field of the old type when the entries move. */
+export interface EntityMoveFieldReport {
+  key: string;
+  label: string;
+  type: FieldType;
+  gmOnly: boolean;
+  /** How many of the entries have a value in it. */
+  filled: number;
+  /** The new field it goes to, or null when it is left out. */
+  mappedTo: string | null;
+  /** How many entries have a value that is not carried over (all of them when left out). */
+  leftOut: number;
+}
+
+export interface EntityMoveResult {
+  dryRun: boolean;
+  /** How many entries moved (or would move). */
+  moved: number;
+  sourceTypeId: string;
+  fields: EntityMoveFieldReport[];
+  /** How many entries got a note of left-out values (or would). */
+  notes: number;
+  /** Things that stay as they are but are worth knowing, in words. */
+  warnings: string[];
 }
 
 /** Which ware of which entry is being sold: its place in the list, as the person saw it. */

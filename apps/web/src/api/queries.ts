@@ -10,6 +10,8 @@ import type {
   BulkEntityResult,
   Entity,
   EntityIndexItem,
+  EntityMoveInput,
+  EntityMoveResult,
   EntityCreateInput,
   EntityRelationship,
   EntitySort,
@@ -243,6 +245,30 @@ export function useBulkEntities(worldId: string) {
   });
 }
 
+/** Moves entries to another type. Types, lists, histories and more change, so everything is refetched. */
+export function useMoveEntities(worldId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: EntityMoveInput) =>
+      api<EntityMoveResult>('POST', `/worlds/${worldId}/entities/move`, input),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+/** What a move would do, without doing it: the counts the move dialog shows. */
+export const useMovePreview = (worldId: string, input: EntityMoveInput | null) =>
+  useQuery({
+    queryKey: ['move-preview', worldId, input],
+    queryFn: () =>
+      api<EntityMoveResult>('POST', `/worlds/${worldId}/entities/move`, {
+        ...input,
+        dryRun: true,
+      }),
+    enabled: input !== null,
+    placeholderData: keepPreviousData,
+    gcTime: 0,
+  });
+
 export function useDeleteEntity(worldId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -372,11 +398,19 @@ export function useSetEntityTag(worldId: string, entityId: string) {
 
 // ---- Search & export ------------------------------------------------------
 
-export const useSearch = (worldId: string, q: string) =>
+export const useSearch = (
+  worldId: string,
+  q: string,
+  options: { typeId?: string; limit?: number } = {},
+) =>
   useQuery({
-    queryKey: keys.search(worldId, q),
-    queryFn: () =>
-      api<SearchResult[]>('GET', `/worlds/${worldId}/search?q=${encodeURIComponent(q)}`),
+    queryKey: [...keys.search(worldId, q), options.typeId ?? '', options.limit ?? 0],
+    queryFn: () => {
+      const params = new URLSearchParams({ q });
+      if (options.typeId) params.set('typeId', options.typeId);
+      if (options.limit) params.set('limit', String(options.limit));
+      return api<SearchResult[]>('GET', `/worlds/${worldId}/search?${params}`);
+    },
     enabled: q.trim().length > 0,
     placeholderData: keepPreviousData,
     staleTime: 10_000,

@@ -81,6 +81,7 @@ export const router = createBrowserRouter([
               { path: 'codex/:typeKey', element: <EntityListPage /> },
               // The editor-heavy pages load on demand to keep the first load small.
               { path: 'e/:entityId', lazy: () => import('@/routes/entity-page') },
+              { path: 'search', lazy: () => import('@/routes/search-page') },
               { path: 'timeline', lazy: () => import('@/routes/timeline-page') },
               { path: 'quests', lazy: () => import('@/routes/quests-page') },
               {

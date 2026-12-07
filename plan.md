@@ -875,6 +875,18 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Tests:** shared helpers (due labels against a given today, leap days, keys including hundreds of inserts at one spot, moves, sorting) and 28 API tests (validation, moves, renumbering, sort orders, permissions, the migration's backfill, the export); full API suite on the branch (638).
 - **Deferred:** to-dos on the GM screen or dashboard, assignees and a "mine" filter, recurring tasks, due-date reminders, real due dates in the calendar's in-world "coming up" list (kept separate on purpose).
 
+## Milestone 70 (Moving entries between types, and bulk edit from search): done
+
+- **API:** `POST /entities/move` moves up to 200 entries of one type to another in one transaction, all or nothing; editors only (a preview is refused). It takes the target type, a mapping from old field keys to new ones (or `null` to leave out), `keepLeftOut` (default on), `revealGmOnly` and `dryRun`. Ids outside the world are 404, a trashed entry is a 400 naming it, and mixed source types or the same type are refused. A dry run returns per-field counts (how many have a value, how many would not carry over) and warnings.
+- **Field mapping** (`packages/shared/src/field-move.ts`, pure and tested): same kinds always fit and anything fits long text; simple kinds fit short text; text becomes a number, yes/no, link or choice when the value parses (otherwise it is left out for that entry); lists go only to the same kind or long text. The dialog preselects by label (ignoring case), then by key and kind.
+- **Nothing lost silently:** the dialog counts what will be dropped ("3 entries have values in Rank…"), and by default left-out values are written as a "Left over from <type>" note at the end of the article.
+- **GM-only fields (M45):** never suggested into a field players can see; the API refuses such a mapping unless confirmed (`revealGmOnly`, a red badge and a checkbox in the dialog). Left-out GM-only values go into a secret block of the note, so they stay out of players' articles and search.
+- **References:** relationship types do not limit entry types, so links, tags, pictures, pins, comments and the wiki keep working. Story progressions follow the mapping; changes to left-out fields are removed and counted. Moving into or out of `character`, `session` or `quest` is flagged, because continuity, Sessions and Quests pick those types by key.
+- **Versions:** each moved entry gets a "Before moving to X" version (unless the newest already matches) and a "Moved to X" version. Versions now record the entry's type, and restoring one from another type brings back the text only.
+- **Web:** "Move to another type…" on the entry page (disabled with unsaved edits) and in the bulk bar when every picked entry is one type. A new search page `/w/:slug/search?q=&type=`, reached from "See all results" in the quick search window, has the same Select mode and bulk bar as a type's list (shared `useBulkSelection`, `SelectButton`, `BulkPanel`, `EntityRow`); players never see Select.
+- **Tests:** 22 shared (mapping), 18 API (permissions, other worlds, trashed, cap, GM-only, versions and restore, progressions, atomicity); full API suite on the branch (638).
+- **Deferred:** moving mixed types at once, map results on the search page, a bulk undo, remapping date labels (the days stay), and versions kept before M70 restored after a move (they have no type, so the new type's schema drops fields it lacks).
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

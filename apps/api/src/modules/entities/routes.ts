@@ -3,6 +3,7 @@ import {
   bulkEntitySchema,
   entityCreateSchema,
   entityListQuerySchema,
+  entityMoveSchema,
   entityUpdateSchema,
   wareParamsSchema,
   wareSellSchema,
@@ -28,6 +29,7 @@ import {
   updateEntity,
 } from './service';
 import { afterEdit, beforeEdit } from '../revisions/service';
+import { moveEntities } from './move';
 import { sellWareToEntity } from './shops';
 
 export const entityRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -63,6 +65,17 @@ export const entityRoutes: FastifyPluginAsyncZod = async (app) => {
     '/entities/bulk',
     { onRequest: requireRole('editor'), schema: { body: bulkEntitySchema } },
     async (request) => bulkUpdateEntities(db, currentWorldId(request), request.body),
+  );
+
+  // Moves entries to another type, with a mapping of their fields; all or nothing.
+  app.post(
+    '/entities/move',
+    { onRequest: requireRole('editor'), schema: { body: entityMoveSchema } },
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const userId = currentUser(request).id;
+      return db.transaction((tx) => moveEntities(tx, worldId, userId, request.body));
+    },
   );
 
   app.patch(

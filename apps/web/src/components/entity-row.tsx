@@ -1,16 +1,19 @@
 import { Link } from 'react-router';
-import type { EntitySummary } from '@atlas/shared';
+import type { EntitySummary, SearchResult } from '@atlas/shared';
 import { EntityIcon } from '@/components/entity-icon';
 import { timeAgo } from '@/lib/utils';
 import { VisibilityBadge } from '@/lib/visibility';
 import { useWorld } from '@/lib/world-context';
+
+/** A list entry, or a search result, which has no visibility or update time. */
+export type EntityRowData = SearchResult & Partial<Pick<EntitySummary, 'visibility' | 'updatedAt'>>;
 
 export function EntityRow({
   entity,
   showType = false,
   selection,
 }: {
-  entity: EntitySummary;
+  entity: EntityRowData;
   showType?: boolean;
   /** When given, the row has a checkbox for picking it in bulk edit. */
   selection?: { selected: boolean; onToggle: () => void };
@@ -40,7 +43,9 @@ export function EntityRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
             <span className="truncate font-medium">{entity.name}</span>
-            {audience === 'gm' ? <VisibilityBadge visibility={entity.visibility} /> : null}
+            {audience === 'gm' && entity.visibility ? (
+              <VisibilityBadge visibility={entity.visibility} />
+            ) : null}
             {entity.aliases.length ? (
               <span className="truncate text-xs text-muted-foreground">
                 {entity.aliases.join(' · ')}
@@ -53,7 +58,7 @@ export function EntityRow({
         </div>
         <span className="shrink-0 text-xs text-muted-foreground">
           {showType && type ? `${type.name} · ` : ''}
-          {timeAgo(entity.updatedAt)}
+          {entity.updatedAt ? timeAgo(entity.updatedAt) : ''}
         </span>
       </Link>
     </li>
