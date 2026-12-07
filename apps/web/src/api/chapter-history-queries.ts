@@ -5,6 +5,7 @@ import type {
   ChapterPartsInput,
   ChapterRestoreResult,
 } from '@atlas/shared';
+import { browserTimeZone } from '@/lib/utils';
 import { api } from './client';
 import { manuscriptKeys } from './manuscript-queries';
 
@@ -66,7 +67,10 @@ export function useRestoreChapter(worldId: string, chapterId: string) {
   const after = useAfterRestore(worldId, chapterId);
   return useMutation({
     mutationFn: (at: string) =>
-      api<ChapterRestoreResult>('POST', `${base(worldId, chapterId)}/restore`, { at }),
+      api<ChapterRestoreResult>('POST', `${base(worldId, chapterId)}/restore`, {
+        at,
+        timeZone: browserTimeZone(),
+      }),
     onSuccess: after,
   });
 }
@@ -76,7 +80,10 @@ export function useRestoreChapterParts(worldId: string, chapterId: string) {
   const after = useAfterRestore(worldId, chapterId);
   return useMutation({
     mutationFn: (input: ChapterPartsInput) =>
-      api<ChapterRestoreResult>('POST', `${base(worldId, chapterId)}/restore-parts`, input),
+      api<ChapterRestoreResult>('POST', `${base(worldId, chapterId)}/restore-parts`, {
+        ...input,
+        timeZone: browserTimeZone(),
+      }),
     onSuccess: after,
   });
 }

@@ -67,6 +67,7 @@ import { useDebounced } from '@/lib/use-debounced';
 import { WordHighlight } from '@/lib/word-highlight';
 import { useDates } from '@/lib/use-dates';
 import { cn } from '@/lib/utils';
+import { bodyKey, remoteChange } from '@/lib/scene-remote';
 import { useWorld } from '@/lib/world-context';
 
 const AUTOSAVE_DELAY_MS = 1000;
@@ -250,18 +251,33 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
   const dirty = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  // The text this tab loaded or last saved, to tell a change made elsewhere from our own save.
+  const known = useRef(bodyKey(scene.body));
+  const sending = useRef(0);
+  // The scene was changed elsewhere while this tab had unsaved text: nothing is saved until the
+  // writer chooses, so neither version is overwritten without a say.
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
+  const held = useRef(false);
 
   const flush = useEffectEvent(() => {
     window.clearTimeout(timer.current);
-    if (!dirty.current) return queue.current;
+    if (!dirty.current || held.current) return queue.current;
     dirty.current = false;
     const doc = latestDoc.current;
     setStatus('saving');
+    sending.current += 1;
+    known.current = bodyKey(doc);
     queue.current = queue.current.then(async () => {
       try {
-        await saveBody.mutateAsync(doc);
+        await saveBody.mutateAsync(doc, {
+          onSuccess: (saved) => {
+            known.current = bodyKey(saved.body);
+          },
+        });
+        sending.current -= 1;
         setStatus(dirty.current ? 'pending' : 'saved');
       } catch (error) {
+        sending.current -= 1;
         dirty.current = true;
         setStatus('error');
         toast.error(`Scene not saved: ${errorMessage(error)}`);
@@ -311,6 +327,35 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
     };
   }, [editor]);
 
+  // ---- Changes made elsewhere ------------------------------------------------
+  // The scene is fetched again when a restore elsewhere says so (see use-world-events.ts). If its
+  // text now differs from what this tab loaded or saved: with nothing unsaved here, start again
+  // from it; with unsaved text, keep the writer's text, stop saving, and ask which to keep.
+  const checkRemote = useEffectEvent(() => {
+    const change = remoteChange(known.current, scene.body, dirty.current || sending.current > 0);
+    if (change === 'reload') onRestored();
+    else if (change === 'ask') {
+      held.current = true;
+      setChangedElsewhere(true);
+    }
+  });
+  useEffect(() => checkRemote(), [scene.body]);
+
+  /** Drops the unsaved text here and shows the other version. */
+  const loadTheirs = () => {
+    window.clearTimeout(timer.current);
+    dirty.current = false;
+    held.current = false;
+    onRestored();
+  };
+  /** Keeps the text here, and saves it over the other version. */
+  const keepMine = () => {
+    held.current = false;
+    dirty.current = true;
+    setChangedElsewhere(false);
+    void flushRef.current();
+  };
+
   // Passages the open comment threads are about get a highlight (comments are for the GM side).
   useCommentAnchors(editor, canEdit ? { kind: 'scene', id: scene.id } : undefined);
 
@@ -325,7 +370,9 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
-      void flush();
+      // Saving on purpose is choosing to keep this text.
+      if (held.current) keepMine();
+      else void flush();
     }
     if (event.key === 'Escape' && focusMode) setFocusMode(false);
   });
@@ -339,6 +386,8 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
     return () => {
       window.removeEventListener('keydown', keydown);
       window.removeEventListener('beforeunload', beforeUnload);
+      // Leaving the page never throws writing away, even with a choice still open.
+      held.current = false;
       void flush();
     };
   }, []);
@@ -444,6 +493,26 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
             </Button>
           </div>
         </div>
+
+        {changedElsewhere ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+          >
+            <p className="min-w-0 flex-1">
+              This scene was changed somewhere else, for example restored from its history. You have
+              text here that is not saved yet, so nothing is saved until you choose.
+            </p>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={loadTheirs}>
+                Show the other version
+              </Button>
+              <Button size="sm" onClick={keepMine}>
+                Keep my text
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         <input
           aria-label="Scene title"

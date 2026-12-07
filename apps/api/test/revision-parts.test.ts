@@ -168,6 +168,40 @@ describe('partial restore of an entry', () => {
     expect((await history(mira.id))[0]!.label).toMatch(/^Restored the summary from /);
   });
 
+  it('dates the label in the writer’s time zone when they send one, and in UTC otherwise', async () => {
+    const { api, base, mira, history } = await prepared();
+    const first = await compareOf(api, `${base}/compare`);
+    const created = new Date((await history(mira.id)).at(-1)!.createdAt);
+    const local = (zone: string) =>
+      created.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: zone });
+
+    const res = await api.post(`${base}/restore-parts`, {
+      base: first.base,
+      hunks: [],
+      parts: ['summary'],
+      timeZone: 'Asia/Kolkata',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const label = (await history(mira.id))[0]!.label;
+    expect(label).toBe(
+      `Restored the summary from the version of ${local('Asia/Kolkata')} GMT+5:30`,
+    );
+
+    const second = await compareOf(api, `${base}/compare`);
+    await api.post(`${base}/restore-parts`, { base: second.base, hunks: [], parts: ['name'] });
+    expect((await history(mira.id))[0]!.label).toBe(
+      `Restored the name from the version of ${local('UTC')} UTC`,
+    );
+
+    const refused = await api.post(`${base}/restore-parts`, {
+      base: second.base,
+      hunks: [],
+      parts: ['name'],
+      timeZone: 'Mars/Olympus_Mons',
+    });
+    expect(refused.statusCode).toBe(400);
+  });
+
   it('brings back passages and values together', async () => {
     const { api, base, mira, get, history } = await prepared();
     const { base: stamp } = await compareOf(api, `${base}/compare`);
@@ -553,6 +587,35 @@ describe('chapter history', () => {
       await db.execute(sql`drop trigger if exists test_refuse_boom on manuscript_nodes`);
       await db.execute(sql`drop function if exists test_refuse_boom()`);
     }
+  });
+
+  it('dates a whole-chapter restore in the writer’s time zone, or UTC without one', async () => {
+    const { api, w, chapter, s1, then, history } = await prepared();
+    const local = (zone: string) =>
+      new Date(then).toLocaleString('en-US', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: zone,
+      });
+    const url = `${w}/manuscript/chapters/${chapter.id}/restore`;
+
+    const bad = await api.post(url, { at: then, timeZone: 'Not/AZone' });
+    expect(bad.statusCode).toBe(400);
+
+    const res = await api.post(url, { at: then, timeZone: 'America/Los_Angeles' });
+    expect(res.statusCode, res.body).toBe(200);
+    const label = (await history(s1.id, 'manuscript/scenes'))[0]!.label;
+    expect(label).toMatch(/^Restored with its chapter to .+ P[SD]T$/);
+    expect(label).toBe(
+      `Restored with its chapter to ${local('America/Los_Angeles')} ${label.slice(-3)}`,
+    );
+
+    // The scenes are back as they were, so a second restore needs them changed again first.
+    await api.put(`${w}/manuscript/scenes/${s1.id}/body`, { body: doc(para('Changed again.')) });
+    await api.post(url, { at: then });
+    expect((await history(s1.id, 'manuscript/scenes'))[0]!.label).toBe(
+      `Restored with its chapter to ${local('UTC')} UTC`,
+    );
   });
 
   it('brings back picked passages of one scene and leaves the rest of the chapter alone', async () => {

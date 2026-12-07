@@ -191,7 +191,52 @@ describe('explanations', () => {
     const both = buildHighlighter({
       terms: mergeFlagged([flag('felt', 'overused')], [flag('felt', 'crutch')]),
     });
-    expect(both.explain({ term: 'felt', category: 'crutch' })).toHaveLength(2);
+    expect(both.explain({ term: 'felt', category: 'crutch' })).toHaveLength(1);
+  });
+
+  it('says how often a word is used only once when it is flagged for several reasons', () => {
+    const several = buildHighlighter({
+      terms: mergeFlagged(
+        [flag('felt', 'overused', { count: 14, perThousand: 4.2 })],
+        [flag('felt', 'crutch', { count: 14, perThousand: 4.2 })],
+        [flag('felt', 'watched', { count: 14, perThousand: 4.2 })],
+        [flag('felt', 'avoid', { source: 'House style', count: 14, perThousand: 4.2 })],
+      ),
+      scopeLabel: 'this book',
+    });
+    const lines = several.explain({ term: 'felt', category: 'avoid' });
+    expect(lines.filter((line) => line.includes('14 times'))).toHaveLength(1);
+    expect(lines.some((line) => line.startsWith('Style Guide'))).toBe(true);
+    // The pair becomes one line, not "A crutch word" and "Used 14 times" separately.
+    expect(lines.filter((line) => /crutch word/.test(line))).toHaveLength(1);
+    expect(lines.some((line) => line.startsWith('Used '))).toBe(false);
+  });
+
+  it('merges a crutch word that is also overused into one line with the count', () => {
+    const both = buildHighlighter({
+      terms: mergeFlagged(
+        [flag('felt', 'overused', { count: 14, perThousand: 4.2 })],
+        [flag('felt', 'crutch', { count: 14, perThousand: 4.2 })],
+      ),
+      scopeLabel: 'this book',
+    });
+    expect(both.explain({ term: 'felt', category: 'crutch' })).toEqual([
+      'A crutch word, and one of the most used: used 14 times in this book (4.2 per 1,000 words). It often pads or softens a sentence.',
+    ]);
+  });
+
+  it('keeps the count on the first line when a watched word is also overused', () => {
+    const watched = buildHighlighter({
+      terms: mergeFlagged(
+        [flag('moon', 'overused', { count: 9, perThousand: 2.5 })],
+        [flag('moon', 'watched', { count: 9, perThousand: 2.5 })],
+      ),
+      scopeLabel: 'this book',
+    });
+    expect(watched.explain({ term: 'moon', category: 'watched' })).toEqual([
+      'On your watch list. Used 9 times in this book (2.5 per 1,000 words).',
+      'One of the most used words.',
+    ]);
   });
 });
 

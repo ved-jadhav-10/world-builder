@@ -29,6 +29,15 @@ export function timeAgo(iso: string): string {
   return 'just now';
 }
 
+/** The browser's own time zone ("Europe/Paris"), or nothing if it will not say. */
+export function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Only follow same-site relative paths after signing in, never a link to another site. */
 export function safeNext(next: string | null): string {
   // A backslash is read as a slash by browsers, so "/\evil.com" would also leave the site.

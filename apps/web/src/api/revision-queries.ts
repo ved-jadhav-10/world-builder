@@ -9,6 +9,7 @@ import type {
   Scene,
   SceneRevisionContent,
 } from '@atlas/shared';
+import { browserTimeZone } from '@/lib/utils';
 import { api } from './client';
 import { keys } from './queries';
 import { manuscriptKeys } from './manuscript-queries';
@@ -127,7 +128,8 @@ export function useRestoreParts(worldId: string, subject: HistorySubject, id: st
       api<Entity | Scene>(
         'POST',
         `${basePath(worldId, subject, id)}/${revisionId}/restore-parts`,
-        pick,
+        // The label of the version this makes names dates in the writer's own time.
+        { ...pick, timeZone: browserTimeZone() },
       ),
     onSuccess: (restored) => {
       if (subject === 'entity') qc.setQueryData(keys.entity(worldId, id), restored);

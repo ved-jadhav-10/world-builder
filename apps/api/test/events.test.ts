@@ -1,9 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ActivityPage, Entity, Handout } from '@atlas/shared';
 import { buildApp } from '../src/app';
 import { db } from '../src/db/client';
-import { handouts, user } from '../src/db/schema';
+import { handouts, manuscriptNodes, revisions, user } from '../src/db/schema';
 import {
   scopeReaches,
   scopesToAnnounce,
@@ -698,6 +698,140 @@ describe('activity scopes', () => {
       expect(got).toHaveLength(3);
     } finally {
       off();
+    }
+  });
+});
+
+describe('the manuscript hint after a restore', () => {
+  const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const doc = (...text: string[]) => ({ type: 'doc', content: text.map(para) });
+
+  /** A chapter with one scene written three hours ago and rewritten since, and a stream each. */
+  async function prepared() {
+    const s = await setup();
+    const { api, w } = s;
+    const node = async (kind: string, title: string, parentId?: string) =>
+      (await api.post(`${w}/manuscript/nodes`, { kind, title, parentId })).json<{ id: string }>();
+    const book = await node('book', 'Book');
+    const chapter = await node('chapter', 'Chapter', book.id);
+    const scene = await node('scene', 'Scene', chapter.id);
+    const write = (text: string) =>
+      api.put(`${w}/manuscript/scenes/${scene.id}/body`, { body: doc(text) });
+    await write('First draft.');
+    const named = await api.post(`${w}/manuscript/scenes/${scene.id}/revisions`, {
+      label: 'Draft',
+    });
+    expect(named.statusCode, named.body).toBe(201);
+    const revisionId = named.json<{ id: string }>().id;
+    await db
+      .update(revisions)
+      .set({ createdAt: sql`${revisions.createdAt} - make_interval(hours => 3)` })
+      .where(inArray(revisions.nodeId, [scene.id, chapter.id]));
+    await db
+      .update(manuscriptNodes)
+      .set({ createdAt: sql`${manuscriptNodes.createdAt} - make_interval(hours => 3)` })
+      .where(inArray(manuscriptNodes.id, [scene.id, chapter.id]));
+    await write('Second draft.');
+    const streams = {
+      gm: await openStream(s.world.id, s.cookie),
+      coGm: await openStream(s.world.id, s.coGm.cookie),
+      commenter: await openStream(s.world.id, s.commenter.cookie),
+      player: await openStream(s.world.id, s.player.cookie),
+      reader: await openStream(s.world.id, s.reader.cookie),
+    };
+    for (const stream of Object.values(streams)) {
+      await stream.waitFor(() => stream.text().includes(': connected'));
+    }
+    // The writes above may still be announcing themselves; start counting from here.
+    await sleep(2300);
+    const heard = (stream: { types: () => string[] }) =>
+      stream.types().filter((type) => type === 'manuscript').length;
+    const baseline = Object.fromEntries(
+      Object.entries(streams).map(([name, stream]) => [name, heard(stream)]),
+    );
+    const close = () => Object.values(streams).forEach((stream) => stream.close());
+    return { ...s, chapter, scene, revisionId, streams, heard, baseline, close };
+  }
+
+  const onlyTheGmSide = async (p: Awaited<ReturnType<typeof prepared>>) => {
+    await p.streams.gm.waitFor(() => p.heard(p.streams.gm) > p.baseline.gm!);
+    await p.streams.coGm.waitFor(() => p.heard(p.streams.coGm) > p.baseline.coGm!);
+    await sleep(200);
+    expect(p.heard(p.streams.gm) - p.baseline.gm!).toBe(1);
+    expect(p.heard(p.streams.coGm) - p.baseline.coGm!).toBe(1);
+    for (const name of ['commenter', 'player', 'reader'] as const) {
+      expect(p.heard(p.streams[name]), name).toBe(p.baseline[name]);
+    }
+    // Only the kind of hint goes over the wire, never what was restored.
+    expect(p.streams.gm.text()).not.toContain(p.scene.id);
+  };
+
+  it('tells the GM side, and nobody else, when a scene is restored', async () => {
+    const p = await prepared();
+    try {
+      const res = await p.api.post(
+        `${p.w}/manuscript/scenes/${p.scene.id}/revisions/${p.revisionId}/restore`,
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      await onlyTheGmSide(p);
+    } finally {
+      p.close();
+    }
+  });
+
+  it('tells the GM side, and nobody else, when passages of a scene are brought back', async () => {
+    const p = await prepared();
+    try {
+      const compared = await p.api.get(
+        `${p.w}/manuscript/scenes/${p.scene.id}/revisions/${p.revisionId}/compare`,
+      );
+      expect(compared.statusCode, compared.body).toBe(200);
+      const res = await p.api.post(
+        `${p.w}/manuscript/scenes/${p.scene.id}/revisions/${p.revisionId}/restore-parts`,
+        { base: compared.json<{ base: string }>().base, hunks: [0], parts: [] },
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      await onlyTheGmSide(p);
+    } finally {
+      p.close();
+    }
+  });
+
+  it('tells the GM side, and nobody else, when a chapter is restored', async () => {
+    const p = await prepared();
+    try {
+      const at = new Date(Date.now() - 3600_000).toISOString();
+      const res = await p.api.post(`${p.w}/manuscript/chapters/${p.chapter.id}/restore`, { at });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json<{ restoredScenes: unknown[] }>().restoredScenes).toHaveLength(1);
+      await onlyTheGmSide(p);
+    } finally {
+      p.close();
+    }
+  });
+
+  it('says nothing when the restore fails or is not allowed', async () => {
+    const p = await prepared();
+    try {
+      const missing = await p.api.post(
+        `${p.w}/manuscript/scenes/${p.scene.id}/revisions/${p.scene.id}/restore`,
+      );
+      expect(missing.statusCode).toBe(404);
+      const denied = await p.player.api.post(
+        `${p.w}/manuscript/scenes/${p.scene.id}/revisions/${p.revisionId}/restore`,
+      );
+      expect(denied.statusCode).toBe(403);
+      const coGmChapter = await p.coGm.api.post(
+        `${p.w}/manuscript/chapters/${p.chapter.id}/restore`,
+        { at: 'not a date' },
+      );
+      expect(coGmChapter.statusCode).toBe(400);
+      await sleep(300);
+      for (const [name, stream] of Object.entries(p.streams)) {
+        expect(p.heard(stream), name).toBe(p.baseline[name]);
+      }
+    } finally {
+      p.close();
     }
   });
 });

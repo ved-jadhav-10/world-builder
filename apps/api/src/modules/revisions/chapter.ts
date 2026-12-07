@@ -287,12 +287,13 @@ export async function restoreChapter(
   chapterId: string,
   at: string,
   userId: string,
+  timeZone?: string,
 ): Promise<ChapterRestoreResult> {
   return db.transaction(async (tx) => {
     const state = await chapterState(tx, worldId, chapterId, new Date(at));
     const labels = {
       before: 'Before restoring the chapter',
-      after: `Restored with its chapter to ${when(state.at)}`,
+      after: `Restored with its chapter to ${when(state.at, timeZone)}`,
     };
     for (const { row, version, comparison } of state.scenes) {
       await applySceneParts(
@@ -349,7 +350,7 @@ export async function restoreChapterParts(
         parts: selection.parts ?? [],
       };
       if (pick.hunks.length + pick.parts.length === 0) continue;
-      const after = `${partsLabel(pick, `the chapter as of ${when(state.at)}`)}`;
+      const after = `${partsLabel(pick, `the chapter as of ${when(state.at, input.timeZone)}`)}`;
       if (selection.nodeId === chapterId) {
         if (!state.chapter)
           throw badRequest('Nothing in the chapter title or synopsis to bring back');

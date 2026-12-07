@@ -5,21 +5,14 @@ import type {
   WritingSprint,
   WritingStats,
 } from '@atlas/shared';
+import { browserTimeZone } from '@/lib/utils';
 import { api } from './client';
 
 export const writingKey = (worldId: string) => ['writing', worldId] as const;
 
-/** The browser's own time zone, so a new writer's days are counted where they live. */
-const browserZone = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
-  } catch {
-    return undefined;
-  }
-};
-
 export const fetchWritingStats = (worldId: string) => {
-  const zone = browserZone();
+  // The browser's own time zone, so a new writer's days are counted where they live.
+  const zone = browserTimeZone();
   const query = zone ? `?timezone=${encodeURIComponent(zone)}` : '';
   return api<WritingStats>('GET', `/worlds/${worldId}/writing${query}`);
 };

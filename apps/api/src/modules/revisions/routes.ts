@@ -1,9 +1,9 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
   chapterAtQuerySchema,
-  chapterAtSchema,
   chapterParamsSchema,
   chapterPartsSchema,
+  chapterRestoreSchema,
   revisionCreateSchema,
   revisionPartsSchema,
   revisionParamsSchema,
@@ -12,6 +12,7 @@ import {
   type SceneRevisionContent,
 } from '@atlas/shared';
 import { db } from '../../db/client';
+import { publishWorldEvent } from '../../lib/world-events';
 import {
   currentUser,
   currentWorldId,
@@ -30,6 +31,15 @@ import {
 import { getScene } from '../manuscript/service';
 import { compareChapter, listChapterHistory, restoreChapter, restoreChapterParts } from './chapter';
 import { compareRevision, restoreEntityParts, restoreSceneParts } from './partial';
+
+/**
+ * A restore changes scenes a tab may have open, and the open editor owns its text and never asks
+ * again by itself, so this tells the world's other tabs to fetch the scenes once more. The
+ * manuscript is the GM side's alone (the same people as these routes), so only they hear it; like
+ * every hint it carries no content.
+ */
+const tellManuscriptChanged = (worldId: string) =>
+  publishWorldEvent(worldId, 'manuscript', { scope: 'gm' });
 
 /**
  * Version history is the GM's alone: an old version can hold what has since been hidden or
@@ -131,6 +141,7 @@ export const revisionRoutes: FastifyPluginAsyncZod = async (app) => {
         request.params.revisionId,
         currentUser(request).id,
       );
+      tellManuscriptChanged(worldId);
       return getScene(db, worldId, request.params.id);
     },
   );
@@ -152,15 +163,19 @@ export const revisionRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/manuscript/scenes/:id/revisions/:revisionId/restore-parts',
     { ...write, schema: { params: revisionParamsSchema, body: revisionPartsSchema } },
-    async (request) =>
-      restoreSceneParts(
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const scene = await restoreSceneParts(
         db,
-        currentWorldId(request),
+        worldId,
         request.params.id,
         request.params.revisionId,
         currentUser(request).id,
         request.body,
-      ),
+      );
+      tellManuscriptChanged(worldId);
+      return scene;
+    },
   );
 
   // A chapter's history: its own title and synopsis and its scenes' versions on one timeline,
@@ -180,27 +195,36 @@ export const revisionRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post(
     '/manuscript/chapters/:id/restore',
-    { ...write, schema: { params: chapterParamsSchema, body: chapterAtSchema } },
-    async (request) =>
-      restoreChapter(
+    { ...write, schema: { params: chapterParamsSchema, body: chapterRestoreSchema } },
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const result = await restoreChapter(
         db,
-        currentWorldId(request),
+        worldId,
         request.params.id,
         request.body.at,
         currentUser(request).id,
-      ),
+        request.body.timeZone,
+      );
+      tellManuscriptChanged(worldId);
+      return result;
+    },
   );
 
   app.post(
     '/manuscript/chapters/:id/restore-parts',
     { ...write, schema: { params: chapterParamsSchema, body: chapterPartsSchema } },
-    async (request) =>
-      restoreChapterParts(
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const result = await restoreChapterParts(
         db,
-        currentWorldId(request),
+        worldId,
         request.params.id,
         request.body,
         currentUser(request).id,
-      ),
+      );
+      tellManuscriptChanged(worldId);
+      return result;
+    },
   );
 };

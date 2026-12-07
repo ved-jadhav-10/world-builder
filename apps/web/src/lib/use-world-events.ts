@@ -1,5 +1,6 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
+import { manuscriptKeys } from '@/api/manuscript-queries';
 import { useSession } from '@/lib/auth-client';
 import { startLiveStream } from '@/lib/live-stream';
 
@@ -40,18 +41,34 @@ export function useLiveInterval(fastMs: number): number {
   return useLiveConnected() ? Math.max(fastMs, SAFETY_NET_MS) : fastMs;
 }
 
+interface Refetch {
+  key: readonly unknown[];
+  /** Only this exact key, not the ones below it. */
+  exact?: boolean;
+}
+
 /** What to ask for again, by hint. The keys start with the world's id, as everywhere else. */
-const KEYS: Record<string, (worldId: string) => readonly unknown[]> = {
-  handouts: (worldId) => ['handouts', worldId],
-  rolls: (worldId) => ['rolls', worldId],
-  activity: (worldId) => ['activity', worldId],
+const KEYS: Record<string, (worldId: string) => Refetch[]> = {
+  handouts: (worldId) => [{ key: ['handouts', worldId] }],
+  rolls: (worldId) => [{ key: ['rolls', worldId] }],
+  activity: (worldId) => [{ key: ['activity', worldId] }],
   // Sent only to the people a comment mentioned or answered, never to the rest of the world.
-  notifications: (worldId) => ['notifications', worldId],
+  notifications: (worldId) => [{ key: ['notifications', worldId] }],
+  // A restore from history changed scenes (the GM side only hears this). Open scenes ask again,
+  // and each editor decides what to do with the new text (see scene-remote.ts). The contents
+  // tree is asked for by its exact key: the restore counter lives under the same prefix.
+  manuscript: (worldId) => [
+    { key: manuscriptKeys.tree(worldId), exact: true },
+    { key: ['manuscript', worldId, 'scene'] },
+    { key: ['appearances', worldId] },
+    { key: ['timeline', worldId] },
+  ],
 };
 
-function refresh(qc: QueryClient, worldId: string, type: string) {
-  const key = KEYS[type]?.(worldId);
-  if (key) void qc.invalidateQueries({ queryKey: key });
+export function refresh(qc: QueryClient, worldId: string, type: string) {
+  for (const { key, exact } of KEYS[type]?.(worldId) ?? []) {
+    void qc.invalidateQueries({ queryKey: key, exact });
+  }
 }
 
 /**

@@ -39,12 +39,38 @@ export interface PartsPick {
   base: string;
   hunks: number[];
   parts: string[];
+  /** The writer's time zone, for the dates in the label of the version this makes. */
+  timeZone?: string;
 }
 
 const STALE = 'This has changed since you compared it. Open the comparison again.';
 
-export const when = (date: Date) =>
-  `${date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC`;
+/**
+ * A moment as the person who asked sees it ("Dec 7, 2026, 3:15 PM PST"): the same style as the
+ * app's other times, in their time zone when they sent one and in UTC when they did not (or sent
+ * a name this runtime does not know). The label is kept as text, so the zone is part of it.
+ */
+export function when(date: Date, timeZone?: string): string {
+  const zone = timeZone && knownZone(timeZone) ? timeZone : 'UTC';
+  const text = date.toLocaleString('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: zone,
+  });
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })
+    .formatToParts(date)
+    .find((part) => part.type === 'timeZoneName')?.value;
+  return `${text} ${name ?? zone}`;
+}
+
+function knownZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -58,8 +84,8 @@ const PART_NAMES: Record<string, string> = {
 };
 
 /** How a version is called in a label: by its name if it has one, else by its date. */
-export const versionSource = (version: { label: string; createdAt: Date }) =>
-  version.label ? `“${version.label}”` : `the version of ${when(version.createdAt)}`;
+export const versionSource = (version: { label: string; createdAt: Date }, timeZone?: string) =>
+  version.label ? `“${version.label}”` : `the version of ${when(version.createdAt, timeZone)}`;
 
 /** "Restored 3 passages and the title from “Before the rewrite”", for the version this makes. */
 export function partsLabel(pick: PartsPick, source: string): string {
@@ -187,7 +213,10 @@ export async function restoreEntityParts(
       worldId,
       subject,
       userId,
-      partsLabel(pick, versionSource({ ...version, createdAt: new Date(version.createdAt) })),
+      partsLabel(
+        pick,
+        versionSource({ ...version, createdAt: new Date(version.createdAt) }, pick.timeZone),
+      ),
     );
     return restored;
   });
@@ -252,7 +281,7 @@ export async function restoreSceneParts(
     await applySceneParts(tx, worldId, subject, version.content, userId, pick, {
       after: partsLabel(
         pick,
-        versionSource({ ...version, createdAt: new Date(version.createdAt) }),
+        versionSource({ ...version, createdAt: new Date(version.createdAt) }, pick.timeZone),
       ),
     });
   });

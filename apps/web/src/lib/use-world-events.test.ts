@@ -1,0 +1,56 @@
+import { QueryClient } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
+import { manuscriptKeys } from '@/api/manuscript-queries';
+import { notificationKey } from '@/api/notification-queries';
+import { refresh } from './use-world-events';
+
+// The module opens the browser's auth client when it loads; these tests never sign in.
+vi.mock('@/lib/auth-client', () => ({ useSession: () => ({ data: null }) }));
+
+const W = 'world-1';
+
+function cacheWith(keys: (readonly unknown[])[]) {
+  const qc = new QueryClient();
+  for (const key of keys) qc.setQueryData(key, 'data');
+  const stale = (key: readonly unknown[]) => qc.getQueryState(key)!.isInvalidated;
+  return { qc, stale };
+}
+
+describe('what each live hint asks for again', () => {
+  it('asks for the open notification list and the unread count on a notifications hint', () => {
+    const { qc, stale } = cacheWith([
+      [...notificationKey(W), 'pages'],
+      [...notificationKey(W), 'unread'],
+      ['activity', W],
+    ]);
+    refresh(qc, W, 'notifications');
+    expect(stale([...notificationKey(W), 'pages'])).toBe(true);
+    expect(stale([...notificationKey(W), 'unread'])).toBe(true);
+    expect(stale(['activity', W])).toBe(false);
+  });
+
+  it('asks for scenes and the contents on a manuscript hint, but leaves the restore counter', () => {
+    const { qc, stale } = cacheWith([
+      manuscriptKeys.tree(W),
+      manuscriptKeys.scene(W, 's1'),
+      manuscriptKeys.scene(W, 's2'),
+      manuscriptKeys.restoreEpoch(W),
+      ['activity', W],
+      ['manuscript', 'another-world', 'scene', 's1'],
+    ]);
+    refresh(qc, W, 'manuscript');
+    expect(stale(manuscriptKeys.tree(W))).toBe(true);
+    expect(stale(manuscriptKeys.scene(W, 's1'))).toBe(true);
+    expect(stale(manuscriptKeys.scene(W, 's2'))).toBe(true);
+    // Asking for the counter again would reset it to 0 and restart every open editor.
+    expect(stale(manuscriptKeys.restoreEpoch(W))).toBe(false);
+    expect(stale(['activity', W])).toBe(false);
+    expect(stale(['manuscript', 'another-world', 'scene', 's1'])).toBe(false);
+  });
+
+  it('ignores a hint it does not know', () => {
+    const { qc, stale } = cacheWith([['activity', W]]);
+    refresh(qc, W, 'nonsense');
+    expect(stale(['activity', W])).toBe(false);
+  });
+});

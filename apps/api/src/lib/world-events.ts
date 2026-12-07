@@ -2,7 +2,7 @@
  * The world event bus: how one request tells the open pages of a world that something changed.
  *
  * An event is only a hint to ask again, never content. It names a kind of thing ("handouts",
- * "rolls", "activity") and nothing else: no titles, ids, names or text, so a hidden handout or a
+ * "rolls", "activity", "manuscript") and nothing else: no titles, ids, names or text, so a hidden handout or a
  * GM's private roll cannot leak through the stream. Each page refetches through the normal
  * endpoints, which filter by who is asking. `gmOnly` is not sent either; it only decides which
  * streams are told at all (a change nobody but the GM can see is not announced to players).
@@ -17,7 +17,13 @@
 
 import type { ActivityScope } from './activity-scope';
 
-export const WORLD_EVENT_TYPES = ['handouts', 'rolls', 'activity', 'notifications'] as const;
+export const WORLD_EVENT_TYPES = [
+  'handouts',
+  'rolls',
+  'activity',
+  'notifications',
+  'manuscript',
+] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 
 /** What goes over the wire. Exactly this and nothing more. */
@@ -34,8 +40,8 @@ export interface WorldEvent extends WorldEventPayload {
   /** When set, only the streams of these people are told; nobody else hears it at all. */
   userIds?: readonly string[];
   /**
-   * Narrows who hears it to part of the world (see activity-scope.ts). Only set on activity hints;
-   * everything else is announced by `gmOnly` alone.
+   * Narrows who hears it to part of the world (see activity-scope.ts). Set on activity hints and
+   * on the manuscript hint; everything else is announced by `gmOnly` alone.
    */
   scope?: ActivityScope;
 }

@@ -35,12 +35,34 @@ const hunkNumbersSchema = z.array(z.number().int().min(0)).max(MAX_PICKS).defaul
 const partKeysSchema = z.array(z.string().min(1).max(200)).max(MAX_PICKS).default([]);
 const baseSchema = z.string().min(1).max(64);
 
+/** Whether the runtime knows this time zone name ("Europe/Paris"). */
+const isTimeZone = (name: string) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The writer's own time zone, so the dates in the labels of versions a restore makes read in
+ * their time ("Restored with its chapter to Dec 7, 2026, 3:15 PM PST"). Optional: without it
+ * the labels say UTC.
+ */
+export const timeZoneSchema = z.string().min(1).max(64).refine(isTimeZone, 'Unknown time zone');
+
 /**
  * Bringing back only some of an older version. `base` names the text the comparison was made
  * against (from the comparison itself); if the text has changed since, nothing is applied.
  */
 export const revisionPartsSchema = z
-  .object({ base: baseSchema, hunks: hunkNumbersSchema, parts: partKeysSchema })
+  .object({
+    base: baseSchema,
+    hunks: hunkNumbersSchema,
+    parts: partKeysSchema,
+    timeZone: timeZoneSchema.optional(),
+  })
   .refine((v) => v.hunks.length + v.parts.length > 0, { message: 'Pick something to bring back' });
 export type RevisionPartsInput = z.input<typeof revisionPartsSchema>;
 
@@ -49,7 +71,11 @@ export const chapterAtSchema = z.object({ at: z.iso.datetime() });
 export const chapterAtQuerySchema = chapterAtSchema;
 export type ChapterAtInput = z.input<typeof chapterAtSchema>;
 
-export const chapterPartsSchema = chapterAtSchema.extend({
+/** Bringing the whole chapter back to a moment. */
+export const chapterRestoreSchema = chapterAtSchema.extend({ timeZone: timeZoneSchema.optional() });
+export type ChapterRestoreInput = z.input<typeof chapterRestoreSchema>;
+
+export const chapterPartsSchema = chapterRestoreSchema.extend({
   selections: z
     .array(
       z.object({

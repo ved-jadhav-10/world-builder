@@ -199,9 +199,16 @@ function reasonText(
   term: FlaggedTerm | undefined,
   category: HighlightCategory,
   scope: string,
+  options: {
+    /** Whether this line says how often the word is used (only one line of a note does). */
+    counted?: boolean;
+    /** For a crutch word that is also one of the most used. */
+    alsoOverused?: boolean;
+  } = {},
 ): string {
-  const used = term && term.count > 0 ? `${times(term.count)} in ${scope}` : '';
-  const rate = term && term.count > 0 ? ` (${term.perThousand} per 1,000 words)` : '';
+  const { counted = true, alsoOverused = false } = options;
+  const used = counted && term && term.count > 0 ? `${times(term.count)} in ${scope}` : '';
+  const rate = used ? ` (${term!.perThousand} per 1,000 words)` : '';
   switch (category) {
     case 'avoid':
       return (
@@ -210,13 +217,15 @@ function reasonText(
       );
     case 'watched':
       return used ? `On your watch list. Used ${used}${rate}.` : 'On your watch list.';
-    case 'crutch':
+    case 'crutch': {
+      const name = alsoOverused ? 'A crutch word, and one of the most used' : 'A crutch word';
       return (
-        (used ? `A crutch word: used ${used}${rate}. ` : 'A crutch word. ') +
+        (used ? `${name}: used ${used}${rate}. ` : `${name}. `) +
         'It often pads or softens a sentence.'
       );
+    }
     case 'overused':
-      return `Used ${used}${rate}.`;
+      return used ? `Used ${used}${rate}.` : 'One of the most used words.';
     case 'adverb':
       return (
         (used ? `An -ly adverb, used ${used}. ` : 'An -ly adverb. ') +
@@ -225,6 +234,25 @@ function reasonText(
     case 'repeat':
       return 'The same word again within a few words.';
   }
+}
+
+/**
+ * One line per reason a term is flagged, with how often it is used said only once: a word that is
+ * both a crutch word and overused would otherwise report the same count twice. That pair becomes
+ * one line; any other pair keeps the count on the first line that can carry it.
+ */
+export function explainTerm(term: FlaggedTerm, scope: string): string[] {
+  const { categories } = term;
+  const merged = categories.includes('crutch') && categories.includes('overused');
+  const lines: string[] = [];
+  let counted = false;
+  for (const category of categories) {
+    if (merged && category === 'overused') continue;
+    const options = { counted: category !== 'avoid' && !counted, alsoOverused: merged };
+    lines.push(reasonText(term, category, scope, options));
+    if (category !== 'avoid') counted = true;
+  }
+  return lines;
 }
 
 /** Does `words` start at span `index`, with only spaces or hyphens between the words? */
@@ -337,7 +365,7 @@ export function buildHighlighter(options: HighlighterOptions): Highlighter {
       if (match.category === 'repeat') return [reasonText(undefined, 'repeat', scope)];
       const term = byTerm.get(match.term);
       if (!term) return [reasonText(undefined, match.category, scope)];
-      return term.categories.map((category) => reasonText(term, category, scope));
+      return explainTerm(term, scope);
     },
   };
 }

@@ -18,10 +18,18 @@ export const useUnreadNotifications = (worldId: string, enabled: boolean) => {
       ),
     enabled,
     refetchInterval: interval,
+    // The badge is right when the tab comes back, without waiting for the next check.
+    refetchOnWindowFocus: 'always',
   });
 };
 
-/** Your notifications a page at a time, newest first; only asked for while the list is open. */
+/**
+ * Your notifications a page at a time, newest first; only asked for while the list is open. The
+ * world's stream makes an open list ask again when someone writes to you (the hint invalidates
+ * this key). There is no polling: the list also asks again when the tab becomes visible or the
+ * window gets focus (always, not only once it is stale, so a list left open in a background tab
+ * is right when you look back), and each time it is opened.
+ */
 export const useNotifications = (worldId: string, enabled: boolean) =>
   useInfiniteQuery({
     queryKey: [...notificationKey(worldId), 'pages'],
@@ -35,6 +43,8 @@ export const useNotifications = (worldId: string, enabled: boolean) =>
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
   });
 
 export function useMarkNotificationRead(worldId: string) {
