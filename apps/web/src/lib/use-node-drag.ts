@@ -69,6 +69,9 @@ export function useNodeDrag({
         grabY: node.y - at.y,
         moved: false,
       };
+      // From the press on, so a quick flick that leaves a small node before the first move event
+      // still drags it. The click that follows goes to this same node, as it would anyway.
+      event.currentTarget.setPointerCapture(event.pointerId);
     },
     onPointerMove: (event: ReactPointerEvent<SVGGElement>) => {
       const s = session.current;
@@ -77,8 +80,6 @@ export function useNodeDrag({
       if (!s.moved) {
         if (Math.hypot(event.clientX - s.startX, event.clientY - s.startY) < DRAG_THRESHOLD) return;
         s.moved = true;
-        // Captured only once it moves: capturing on press would send the click elsewhere.
-        event.currentTarget.setPointerCapture(event.pointerId);
       }
       const at = toGraph(event.clientX, event.clientY);
       if (at) setDragging({ id: s.id, ...clampPoint({ x: at.x + s.grabX, y: at.y + s.grabY }) });

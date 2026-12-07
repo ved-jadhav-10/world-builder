@@ -688,7 +688,9 @@ export function TodosPage() {
                         drop,
                         setDragId,
                         setDrop,
-                        onMove: (placement, via) => moveTask(todo.id, placement, via),
+                        // A drop (no button used) is reported by the row it landed on, but moves the dragged one.
+                        onMove: (placement, via) =>
+                          moveTask(via || !dragId ? todo.id : dragId, placement, via),
                       }}
                     />
                   ))}

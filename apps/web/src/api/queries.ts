@@ -251,7 +251,10 @@ export function useMoveEntities(worldId: string) {
   return useMutation({
     mutationFn: (input: EntityMoveInput) =>
       api<EntityMoveResult>('POST', `/worlds/${worldId}/entities/move`, input),
-    onSuccess: () => qc.invalidateQueries(),
+    // Everything may have changed, but not the open dialog's preview: its entries are already
+    // of the new type, so asking again would only be refused.
+    onSuccess: () =>
+      qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'move-preview' }),
   });
 }
 
