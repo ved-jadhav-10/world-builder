@@ -6,6 +6,7 @@ import {
   type MapFeature,
   type MapPoint,
 } from '@atlas/shared';
+import { doubleClickAction } from '@/lib/map-dblclick';
 import {
   LINE_WEIGHT,
   pinElement,
@@ -174,8 +175,13 @@ function dashFor(lineStyle: MapFeature['lineStyle'], weight: number): string | u
   return undefined;
 }
 
-/** The index to insert a new point at, given a double-click near the line. */
-function insertionIndex(map: L.Map, latlngs: L.LatLng[], closed: boolean, at: L.LatLng): number {
+/** Where to insert a new point for a double-click near the line, and how far the click was from it. */
+function insertionPoint(
+  map: L.Map,
+  latlngs: L.LatLng[],
+  closed: boolean,
+  at: L.LatLng,
+): { index: number; distance: number } {
   const click = map.latLngToLayerPoint(at);
   const count = closed ? latlngs.length : latlngs.length - 1;
   let best = 0;
@@ -189,7 +195,7 @@ function insertionIndex(map: L.Map, latlngs: L.LatLng[], closed: boolean, at: L.
       best = i;
     }
   }
-  return best + 1;
+  return { index: best + 1, distance: bestDistance };
 }
 
 /** Builds the Leaflet layer for one feature. */
@@ -334,13 +340,21 @@ export function buildFeature(feature: MapFeature, opts: BuildOptions): FeatureEn
     target.on('click', () => handlers.select(feature.id));
     target.on('dblclick', (event: L.LeafletMouseEvent) => {
       L.DomEvent.stop(event.originalEvent);
-      if (editable && selected) {
-        const index = insertionIndex(view.map, latlngs, closed, event.latlng);
+      const { index, distance } = insertionPoint(view.map, latlngs, closed, event.latlng);
+      const action = doubleClickAction({
+        editable,
+        selected,
+        closed,
+        hasLink: Boolean(feature.linkMapId),
+        canInsert: feature.points.length < FEATURE_POINT_LIMITS[feature.kind].max,
+        edgeDistancePx: distance,
+      });
+      if (action === 'insert') {
         const next = feature.points.slice();
         next.splice(index, 0, unproject(event.latlng, view.size));
-        if (next.length <= FEATURE_POINT_LIMITS[feature.kind].max) handlers.move(feature.id, next);
-      } else if (feature.linkMapId) {
-        handlers.open(feature.linkMapId, feature.id);
+        handlers.move(feature.id, next);
+      } else if (action === 'open') {
+        handlers.open(feature.linkMapId!, feature.id);
       }
     });
   }

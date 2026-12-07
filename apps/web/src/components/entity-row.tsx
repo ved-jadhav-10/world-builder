@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import type { EntitySummary, SearchResult } from '@atlas/shared';
 import { EntityIcon } from '@/components/entity-icon';
-import { timeAgo } from '@/lib/utils';
+import { joinMeta, timeAgo } from '@/lib/utils';
 import { VisibilityBadge } from '@/lib/visibility';
 import { useWorld } from '@/lib/world-context';
 
@@ -57,8 +57,7 @@ export function EntityRow({
           ) : null}
         </div>
         <span className="shrink-0 text-xs text-muted-foreground">
-          {showType && type ? `${type.name} · ` : ''}
-          {entity.updatedAt ? timeAgo(entity.updatedAt) : ''}
+          {joinMeta(showType && type?.name, entity.updatedAt && timeAgo(entity.updatedAt))}
         </span>
       </Link>
     </li>

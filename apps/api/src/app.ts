@@ -48,6 +48,12 @@ import { tableRoutes } from './modules/tables/routes';
 import { tagRoutes } from './modules/tags/routes';
 import { timelineRoutes } from './modules/timeline/routes';
 import { worldCollectionRoutes, worldItemRoutes } from './modules/worlds/routes';
+import {
+  createChangeNotes,
+  runWithChangeNotes,
+  scopesToAnnounce,
+  type ChangeNotes,
+} from './lib/activity-scope';
 import { publishActivityDebounced } from './lib/world-events';
 import { requireSession, requireWorldMember } from './plugins/auth-guard';
 import { authRoutes } from './plugins/auth-routes';
@@ -65,12 +71,23 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('onRequest', requireWorldMember);
   // Any change made to a world may show in its activity feed, so open pages are told to ask
   // again (a hint with no content; see lib/world-events.ts). Failed requests changed nothing.
+  // The hint goes only to the people who could see the change in their own feed: what a request
+  // touched is noted while it runs (lib/activity-scope.ts), and a change that notes nothing is
+  // GM-side, so players cannot tell from its timing that the GM did something hidden.
+  const notesOf = new WeakMap<object, ChangeNotes>();
+  app.addHook('onRequest', (request, _reply, done) => {
+    const notes = createChangeNotes();
+    notesOf.set(request, notes);
+    runWithChangeNotes(notes, done);
+  });
   app.addHook('onResponse', async (request, reply) => {
     if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS')
       return;
     if (reply.statusCode < 200 || reply.statusCode >= 300 || !request.world) return;
     if (request.routeOptions.config.noActivity) return;
-    publishActivityDebounced(request.world.id);
+    for (const scope of scopesToAnnounce(notesOf.get(request))) {
+      publishActivityDebounced(request.world.id, undefined, scope);
+    }
   });
   await app.register(eventRoutes);
   await app.register(worldItemRoutes);

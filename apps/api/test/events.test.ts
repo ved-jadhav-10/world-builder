@@ -1,9 +1,17 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ActivityPage, Handout } from '@atlas/shared';
+import type { ActivityPage, Entity, Handout } from '@atlas/shared';
 import { buildApp } from '../src/app';
 import { db } from '../src/db/client';
 import { handouts, user } from '../src/db/schema';
+import {
+  scopeReaches,
+  scopesToAnnounce,
+  createChangeNotes,
+  runWithChangeNotes,
+  noteTeamChange,
+  noteVisibleChange,
+} from '../src/lib/activity-scope';
 import {
   createMemoryBus,
   eventPayload,
@@ -79,7 +87,8 @@ async function setup() {
   const player = await joinWorld(app, ctx.world.id, 'player');
   const reader = await joinWorld(app, ctx.world.id, 'reader');
   const coGm = await joinWorld(app, ctx.world.id, 'editor');
-  return { ...ctx, player, reader, coGm };
+  const commenter = await joinWorld(app, ctx.world.id, 'commenter');
+  return { ...ctx, player, reader, coGm, commenter };
 }
 
 describe('GET /api/worlds/:id/events', () => {
@@ -223,15 +232,21 @@ describe('GET /api/worlds/:id/events', () => {
     }
   });
 
-  it('says something changed after any successful change, but not after a refused one', async () => {
-    const { world, api, w, player } = await setup();
+  it('says something changed after a successful change, but not after a refused one', async () => {
+    const { world, api, w, typeId, player } = await setup();
     const stream = await openStream(world.id, player.cookie);
     try {
       // A player may not make handouts: refused, so nothing to announce.
       expect((await player.api.post(`${w}/handouts`, { title: 'Nope' })).statusCode).toBe(403);
       await sleep(150);
       expect(stream.types()).toEqual([]);
-      expect((await api.post(`${w}/boards`, { name: 'Ideas' })).statusCode).toBe(201);
+      // A new public entry is something the player's feed will show.
+      const made = await api.post(`${w}/entities`, {
+        typeId: typeId('character'),
+        name: 'Mira',
+        visibility: 'public',
+      });
+      expect(made.statusCode).toBe(201);
       await stream.waitForType('activity');
     } finally {
       stream.close();
@@ -392,5 +407,297 @@ describe('who showed a handout', () => {
     await db.delete(user).where(eq(user.id, row!.revealedBy!));
     const [after] = await db.select().from(handouts).where(eq(handouts.id, made.id));
     expect(after!.revealedBy).toBeNull();
+  });
+});
+
+describe('the activity hint follows the audience of the change', () => {
+  /** Opens a stream for each kind of member of a world. */
+  async function openAll(s: Awaited<ReturnType<typeof setup>>) {
+    return {
+      gm: await openStream(s.world.id, s.cookie),
+      coGm: await openStream(s.world.id, s.coGm.cookie),
+      commenter: await openStream(s.world.id, s.commenter.cookie),
+      player: await openStream(s.world.id, s.player.cookie),
+      reader: await openStream(s.world.id, s.reader.cookie),
+    };
+  }
+  const closeAll = (streams: Awaited<ReturnType<typeof openAll>>) =>
+    Object.values(streams).forEach((stream) => stream.close());
+  const heard = (stream: { types: () => string[] }) =>
+    stream.types().filter((type) => type === 'activity').length;
+
+  it('tells no player or reader about a change only the GM side can see', async () => {
+    const s = await setup();
+    const { api, w, typeId } = s;
+    const streams = await openAll(s);
+    try {
+      const secret = (
+        await api.post(`${w}/entities`, { typeId: typeId('character'), name: 'The Spy' })
+      ).json<Entity>();
+      const changes = [
+        // A hidden handout, made and edited.
+        () => api.post(`${w}/handouts`, { title: 'Hidden letter' }),
+        // A roll kept to the GM.
+        () => api.post(`${w}/dice/roll`, { expression: '1d6', visibility: 'gm' }),
+        // A GM-only entry, made and edited.
+        () => api.patch(`${w}/entities/${secret.id}`, { summary: 'Still secret' }),
+        () => api.post(`${w}/entities`, { typeId: typeId('character'), name: 'Another spy' }),
+        // A comment on it, by a co-GM.
+        () => s.coGm.api.post(`${w}/entities/${secret.id}/comments`, { body: 'Check this' }),
+        // The GM's own tools.
+        () => api.post(`${w}/todos`, { title: 'Draw the keep' }),
+        () => api.post(`${w}/plot`, { name: 'Main arc' }),
+        () => api.post(`${w}/manuscript/nodes`, { kind: 'book', title: 'Book one' }),
+        () => api.put(`${w}/gm-screen`, { widgets: [] }),
+        () => api.post(`${w}/boards`, { name: 'Ideas' }),
+      ];
+      for (const change of changes) {
+        const res = await change();
+        expect(res.statusCode, res.body).toBeLessThan(300);
+      }
+      await streams.gm.waitForType('activity');
+      await streams.coGm.waitForType('activity');
+      await sleep(200);
+      expect(heard(streams.player)).toBe(0);
+      expect(heard(streams.reader)).toBe(0);
+      // A commenter is on the team but cannot see a GM-only entry, so hears nothing either.
+      expect(heard(streams.commenter)).toBe(0);
+      expect(streams.player.types()).toEqual([]);
+    } finally {
+      closeAll(streams);
+    }
+  });
+
+  it('tells players and readers about what they can see, and the GM side about everything', async () => {
+    const s = await setup();
+    const { api, w, typeId } = s;
+    const streams = await openAll(s);
+    try {
+      // Public: everybody.
+      const open = await api.post(`${w}/entities`, {
+        typeId: typeId('character'),
+        name: 'Mira',
+        visibility: 'public',
+      });
+      expect(open.statusCode).toBe(201);
+      for (const stream of Object.values(streams)) await stream.waitForType('activity', 1);
+
+      // Shared with players only: the GM side and players, not readers.
+      const before = {
+        reader: heard(streams.reader),
+        commenter: heard(streams.commenter),
+      };
+      const shared = await api.post(`${w}/entities`, {
+        typeId: typeId('character'),
+        name: 'Torin',
+        visibility: 'player',
+      });
+      expect(shared.statusCode).toBe(201);
+      await streams.player.waitForType('activity', 2);
+      await streams.gm.waitForType('activity', 2);
+      await sleep(150);
+      expect(heard(streams.reader)).toBe(before.reader);
+      expect(heard(streams.commenter)).toBe(before.commenter);
+    } finally {
+      closeAll(streams);
+    }
+  });
+
+  it('tells players when something they could see is hidden, or a handout is shown', async () => {
+    const s = await setup();
+    const { api, w, typeId } = s;
+    const streams = await openAll(s);
+    try {
+      const open = (
+        await api.post(`${w}/entities`, {
+          typeId: typeId('character'),
+          name: 'Mira',
+          visibility: 'public',
+        })
+      ).json<Entity>();
+      await streams.player.waitForType('activity', 1);
+      // Hiding it leaves their feed too, so they should ask again (after the window).
+      expect((await api.patch(`${w}/entities/${open.id}`, { visibility: 'gm' })).statusCode).toBe(
+        200,
+      );
+      await streams.player.waitForType('activity', 2);
+      await streams.reader.waitForType('activity', 2);
+
+      // A handout, shown to players, is theirs to hear about; one kept hidden is not.
+      const letter = (await api.post(`${w}/handouts`, { title: 'Letter' })).json<Handout>();
+      await sleep(100);
+      const quietBefore = heard(streams.player);
+      await api.patch(`${w}/handouts/${letter.id}`, { body: 'Hidden edit' });
+      await sleep(150);
+      expect(heard(streams.player)).toBe(quietBefore);
+      await api.patch(`${w}/handouts/${letter.id}`, { visibility: 'player' });
+      await streams.player.waitForType('activity', quietBefore + 1);
+    } finally {
+      closeAll(streams);
+    }
+  });
+
+  it('tells the team, and nobody else, about a comment on something readers can see', async () => {
+    const s = await setup();
+    const { api, w, typeId } = s;
+    const streams = await openAll(s);
+    try {
+      const open = (
+        await api.post(`${w}/entities`, {
+          typeId: typeId('character'),
+          name: 'Mira',
+          visibility: 'public',
+        })
+      ).json<Entity>();
+      for (const stream of Object.values(streams)) await stream.waitForType('activity', 1);
+      // Let the creation's window finish, so the comment's own hint is told apart.
+      await sleep(2300);
+      const counts = {
+        player: heard(streams.player),
+        reader: heard(streams.reader),
+        commenter: heard(streams.commenter),
+      };
+      const res = await s.coGm.api.post(`${w}/entities/${open.id}/comments`, { body: 'Nice' });
+      expect(res.statusCode, res.body).toBe(201);
+      await streams.commenter.waitForType('activity', counts.commenter + 1);
+      await streams.gm.waitForType('activity', 2);
+      await sleep(200);
+      expect(heard(streams.player)).toBe(counts.player);
+      expect(heard(streams.reader)).toBe(counts.reader);
+    } finally {
+      closeAll(streams);
+    }
+  });
+
+  it('does not let a burst of GM-only changes hold back what players can see', async () => {
+    const s = await setup();
+    const { api, w, typeId } = s;
+    const streams = await openAll(s);
+    try {
+      for (let i = 0; i < 4; i++) {
+        expect((await api.post(`${w}/todos`, { title: `Task ${i}` })).statusCode).toBe(201);
+      }
+      // The GM side's window is open now; a public change still goes out at once.
+      const started = Date.now();
+      await api.post(`${w}/entities`, {
+        typeId: typeId('character'),
+        name: 'Mira',
+        visibility: 'public',
+      });
+      await streams.player.waitForType('activity', 1);
+      expect(Date.now() - started).toBeLessThan(1500);
+      // And the other way round: players' window being open does not swallow a GM-only change.
+      const gmBefore = heard(streams.gm);
+      await sleep(2300);
+      await api.post(`${w}/entities`, {
+        typeId: typeId('character'),
+        name: 'Torin',
+        visibility: 'public',
+      });
+      await api.post(`${w}/todos`, { title: 'Later' });
+      await streams.gm.waitForType('activity', gmBefore + 1);
+    } finally {
+      closeAll(streams);
+    }
+  });
+
+  it('keeps the notes of a player, and anything refused, from everyone else', async () => {
+    const s = await setup();
+    const { api, w, typeId } = s;
+    const streams = await openAll(s);
+    try {
+      const open = (
+        await api.post(`${w}/entities`, {
+          typeId: typeId('character'),
+          name: 'Mira',
+          visibility: 'public',
+        })
+      ).json<Entity>();
+      await streams.reader.waitForType('activity', 1);
+      await sleep(2300);
+      const readerBefore = heard(streams.reader);
+      const gmBefore = heard(streams.gm);
+      // Refused: no hint to anyone.
+      expect((await s.player.api.patch(`${w}/entities/${open.id}`, { name: 'X' })).statusCode).toBe(
+        403,
+      );
+      // A player's private journal is theirs: only the GM side is nudged, not the other players.
+      const saved = await s.player.api.put(`${w}/entities/${open.id}/journal`, { body: 'Mine' });
+      expect(saved.statusCode, saved.body).toBe(200);
+      await streams.gm.waitForType('activity', gmBefore + 1);
+      await sleep(150);
+      expect(heard(streams.reader)).toBe(readerBefore);
+      expect(heard(streams.player)).toBe(1);
+    } finally {
+      closeAll(streams);
+    }
+  });
+});
+
+describe('activity scopes', () => {
+  it('reaches each role as described', () => {
+    const roles = ['owner', 'editor', 'commenter', 'player', 'reader'] as const;
+    const who = (scope: Parameters<typeof scopeReaches>[0]) =>
+      roles.filter((role) => scopeReaches(scope, role));
+    expect(who('gm')).toEqual(['owner', 'editor']);
+    expect(who('team')).toEqual(['owner', 'editor', 'commenter']);
+    expect(who('player')).toEqual(['owner', 'editor', 'player']);
+    expect(who('reader')).toEqual(['owner', 'editor', 'commenter', 'reader']);
+    expect(who('public')).toEqual([...roles]);
+  });
+
+  const announced = (fn: () => void) => {
+    const notes = createChangeNotes();
+    runWithChangeNotes(notes, fn);
+    return scopesToAnnounce(notes);
+  };
+
+  it('treats a change that notes nothing as GM-side', () => {
+    expect(announced(() => {})).toEqual(['gm']);
+    expect(scopesToAnnounce(undefined)).toEqual(['gm']);
+    expect(announced(() => noteVisibleChange('gm', 'hidden'))).toEqual(['gm']);
+  });
+
+  it('announces to as few scopes as cover everyone who should hear', () => {
+    expect(announced(() => noteVisibleChange('gm', 'public'))).toEqual(['public']);
+    expect(announced(() => noteVisibleChange('player', 'reader'))).toEqual(['player', 'reader']);
+    expect(announced(() => noteVisibleChange('gm', 'player'))).toEqual(['player']);
+    expect(announced(() => noteTeamChange('public'))).toEqual(['team']);
+    expect(announced(() => noteTeamChange('reader'))).toEqual(['team']);
+    // Players cannot see it, so the team cannot either beyond the GMs.
+    expect(announced(() => noteTeamChange('player'))).toEqual(['gm']);
+    expect(announced(() => noteTeamChange('gm'))).toEqual(['gm']);
+    // Wider scopes already include the team.
+    expect(announced(() => (noteTeamChange('public'), noteVisibleChange('reader')))).toEqual([
+      'reader',
+    ]);
+    expect(announced(() => (noteTeamChange('public'), noteVisibleChange('public')))).toEqual([
+      'public',
+    ]);
+  });
+
+  it('notes nothing, and does not fail, outside a request', () => {
+    expect(() => noteVisibleChange('public')).not.toThrow();
+    expect(() => noteTeamChange('public')).not.toThrow();
+  });
+
+  it('keeps a separate debounce window for each scope', async () => {
+    const got: string[] = [];
+    const off = subscribeWorld('scope-world', (e) => got.push(`${e.scope}`));
+    try {
+      publishActivityDebounced('scope-world', 60, 'gm');
+      publishActivityDebounced('scope-world', 60, 'gm');
+      publishActivityDebounced('scope-world', 60, 'gm');
+      // A GM-side burst is under way; a public change is not held back by it.
+      publishActivityDebounced('scope-world', 60, 'public');
+      expect(got).toEqual(['gm', 'public']);
+      await sleep(110);
+      // Only the burst's own trailing event follows, in its own scope.
+      expect(got).toEqual(['gm', 'public', 'gm']);
+      await sleep(150);
+      expect(got).toHaveLength(3);
+    } finally {
+      off();
+    }
   });
 });

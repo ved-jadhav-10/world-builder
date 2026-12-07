@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { audienceForRole } from '@atlas/shared';
 import { HttpError } from '../../errors';
+import { scopeReaches } from '../../lib/activity-scope';
 import { eventPayload, subscribeWorld } from '../../lib/world-events';
 import { currentUser, currentWorldId } from '../../plugins/auth-guard';
 
@@ -37,7 +38,8 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
     const worldId = currentWorldId(request);
     const userId = currentUser(request).id;
     // Counts the real membership: a GM previewing as a player still gets the GM's stream.
-    const isGm = request.world ? audienceForRole(request.world.role) === 'gm' : false;
+    const role = request.world!.role;
+    const isGm = audienceForRole(role) === 'gm';
 
     const open = openByUser.get(userId) ?? 0;
     if (open >= eventStreamSettings.maxPerUser) {
@@ -58,6 +60,7 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
     let ended = false;
     const unsubscribe = subscribeWorld(worldId, (event) => {
       if (event.gmOnly && !isGm) return;
+      if (event.scope && !scopeReaches(event.scope, role)) return;
       if (event.userIds && !event.userIds.includes(userId)) return;
       raw.write(`data: ${JSON.stringify(eventPayload(event))}\n\n`);
     });

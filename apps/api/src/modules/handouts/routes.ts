@@ -11,6 +11,7 @@ import {
   type Handout,
 } from '@atlas/shared';
 import { db } from '../../db/client';
+import { noteVisibleChange } from '../../lib/activity-scope';
 import { limits } from '../../lib/rate-limits';
 import { publishWorldEvent } from '../../lib/world-events';
 import { postHandoutShown } from '../webhooks/service';
@@ -37,9 +38,11 @@ const CACHE = 'private, max-age=31536000, immutable';
 
 /**
  * Tells open pages to ask for the handouts again. A change nobody but the GM can see (it was and
- * is hidden) is announced to GMs only. The activity feed hears of it from the world-wide hook.
+ * is hidden) is announced to GMs only. The activity feed hears of it from the world-wide hook,
+ * which is told here who can see the handout, before and after.
  */
 function announce(worldId: string, ...states: Handout[]) {
+  noteVisibleChange(...states.map((state) => state.visibility));
   publishWorldEvent(worldId, 'handouts', {
     gmOnly: !states.some((state) => isRevealed(state.visibility)),
   });

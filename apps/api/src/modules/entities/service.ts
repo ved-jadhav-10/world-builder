@@ -35,6 +35,7 @@ import {
 import type { DbOrTx } from '../../db/client';
 import { entities, entityTags, images, manuscriptNodes, tags } from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
+import { noteVisibleChange } from '../../lib/activity-scope';
 import { visibleTo } from '../../lib/visibility';
 import { getEntityTypeRow } from '../entity-types/service';
 import { removeImageFiles } from '../gallery/files';
@@ -210,6 +211,8 @@ export async function createEntity(
       createdBy: userId,
     })
     .returning();
+  // Who may hear that something changed: whoever can see the new entry (see activity-scope.ts).
+  noteVisibleChange(row!.visibility);
   await rebuildSceneMentions(db, worldId);
   return toEntity(row!, []);
 }
@@ -258,6 +261,8 @@ export async function updateEntity(
     })
     .where(eq(entities.id, existing.id))
     .returning();
+  // Moving between audiences matters to both the one that loses it and the one that gains it.
+  noteVisibleChange(existing.visibility, row!.visibility);
   // Names and aliases drive mention detection, so a rename means rescanning the manuscript.
   const renamed =
     merged.name !== existing.name ||
@@ -277,8 +282,9 @@ export async function softDeleteEntity(
     .where(
       and(eq(entities.id, entityId), eq(entities.worldId, worldId), isNull(entities.deletedAt)),
     )
-    .returning({ id: entities.id });
+    .returning({ id: entities.id, visibility: entities.visibility });
   if (!row) throw notFound('Entity');
+  noteVisibleChange(row.visibility);
   await rebuildSceneMentions(db, worldId);
 }
 
@@ -295,6 +301,7 @@ export async function restoreEntity(
     )
     .returning();
   if (!row) throw notFound('Trashed entity');
+  noteVisibleChange(row.visibility);
   await rebuildSceneMentions(db, worldId);
   return toEntity(row, await tagsFor(db, row.id));
 }
@@ -456,7 +463,7 @@ export async function bulkUpdateEntities(
 ): Promise<BulkEntityResult> {
   const ids = [...new Set(input.ids)];
   const live = await db
-    .select({ id: entities.id })
+    .select({ id: entities.id, visibility: entities.visibility })
     .from(entities)
     .where(
       and(eq(entities.worldId, worldId), inArray(entities.id, ids), isNull(entities.deletedAt)),
@@ -464,6 +471,11 @@ export async function bulkUpdateEntities(
   const liveIds = live.map((row) => row.id);
   const result = { updated: liveIds.length, skipped: ids.length - liveIds.length };
   if (liveIds.length === 0) return result;
+  // Tags are not in anyone's feed; the other actions are, for whoever sees these entries.
+  if (input.action === 'visibility' || input.action === 'trash') {
+    noteVisibleChange(...live.map((row) => row.visibility));
+    if (input.action === 'visibility') noteVisibleChange(input.visibility);
+  }
 
   switch (input.action) {
     case 'visibility':

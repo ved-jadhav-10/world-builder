@@ -18,6 +18,7 @@ import {
 import type { DbOrTx } from '../../db/client';
 import { entities, progressions } from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
+import { noteVisibleChange } from '../../lib/activity-scope';
 import { getEntityTypeRow } from '../entity-types/service';
 import { keepAfterMove, keepBeforeMove } from '../revisions/service';
 
@@ -152,6 +153,8 @@ export async function moveEntities(
     warnings,
   };
   if (input.dryRun) return result;
+  // A new type shows in the feed of whoever sees these entries.
+  noteVisibleChange(...rows.map((row) => row.visibility));
 
   const hidden = gmOnlyFieldKeys(target.fieldSchema);
   for (const { row } of plan) await keepBeforeMove(db, worldId, row.id, userId, target.name);

@@ -15,6 +15,8 @@
  * and each instance fans out what it hears to its own listeners) behind the same interface.
  */
 
+import type { ActivityScope } from './activity-scope';
+
 export const WORLD_EVENT_TYPES = ['handouts', 'rolls', 'activity', 'notifications'] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 
@@ -31,6 +33,11 @@ export interface WorldEvent extends WorldEventPayload {
   gmOnly: boolean;
   /** When set, only the streams of these people are told; nobody else hears it at all. */
   userIds?: readonly string[];
+  /**
+   * Narrows who hears it to part of the world (see activity-scope.ts). Only set on activity hints;
+   * everything else is announced by `gmOnly` alone.
+   */
+  scope?: ActivityScope;
 }
 
 export type WorldEventListener = (event: WorldEvent) => void;
@@ -76,12 +83,13 @@ export function setWorldEventBus(next: WorldEventBus) {
 export function publishWorldEvent(
   worldId: string,
   type: WorldEventType,
-  options: { gmOnly?: boolean; userIds?: readonly string[] } = {},
+  options: { gmOnly?: boolean; userIds?: readonly string[]; scope?: ActivityScope } = {},
 ) {
   if (options.userIds && options.userIds.length === 0) return;
   bus.publish(worldId, {
     type,
-    gmOnly: options.gmOnly ?? false,
+    gmOnly: options.gmOnly ?? options.scope === 'gm',
+    ...(options.scope ? { scope: options.scope } : {}),
     ...(options.userIds ? { userIds: [...options.userIds] } : {}),
   });
 }
@@ -98,29 +106,37 @@ export function eventPayload(event: WorldEvent): WorldEventPayload {
 // ---- Activity ----------------------------------------------------------------
 
 const ACTIVITY_WINDOW_MS = 2000;
+/** One window per world and scope, so a burst for one audience never holds back another's. */
 const windows = new Map<string, { dirty: boolean }>();
 
 /**
- * "Something changed in this world", for the activity dot and feed, at most once per window per
- * world: the first change goes out at once, and any more inside the window become one trailing
- * event at its end, so a burst of saves is not a burst of refetches and the last one still lands.
+ * "Something changed in this world that this audience may see", for the activity dot and feed, at
+ * most once per window per world and scope: the first change goes out at once, and any more
+ * inside the window become one trailing event at its end, so a burst of saves is not a burst of
+ * refetches and the last one still lands. The windows are separate for each scope: a run of
+ * GM-only edits must neither delay nor swallow the next change players can see.
  */
-export function publishActivityDebounced(worldId: string, windowMs = ACTIVITY_WINDOW_MS) {
-  const open = windows.get(worldId);
+export function publishActivityDebounced(
+  worldId: string,
+  windowMs = ACTIVITY_WINDOW_MS,
+  scope: ActivityScope = 'public',
+) {
+  const key = `${worldId}|${scope}`;
+  const open = windows.get(key);
   if (open) {
     open.dirty = true;
     return;
   }
   const state = { dirty: false };
-  windows.set(worldId, state);
-  publishWorldEvent(worldId, 'activity');
+  windows.set(key, state);
+  publishWorldEvent(worldId, 'activity', { scope });
   const close = () => {
     if (!state.dirty) {
-      windows.delete(worldId);
+      windows.delete(key);
       return;
     }
     state.dirty = false;
-    publishWorldEvent(worldId, 'activity');
+    publishWorldEvent(worldId, 'activity', { scope });
     setTimeout(close, windowMs).unref();
   };
   setTimeout(close, windowMs).unref();

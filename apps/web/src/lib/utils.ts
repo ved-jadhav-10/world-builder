@@ -5,6 +5,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** Joins the parts of a small line of details with " · ", leaving out any that are missing. */
+export function joinMeta(...parts: (string | null | undefined | false)[]): string {
+  return parts.filter((part): part is string => Boolean(part)).join(' · ');
+}
+
 const relativeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 24 * 3600],

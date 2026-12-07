@@ -22,6 +22,7 @@ import { user } from '../../db/auth-schema';
 import type { DbOrTx } from '../../db/client';
 import { comments, entities, manuscriptNodes } from '../../db/schema';
 import { badRequest, conflict, forbidden, notFound } from '../../errors';
+import { noteTeamChange } from '../../lib/activity-scope';
 import { visibleTo } from '../../lib/visibility';
 import {
   announceNotifications,
@@ -75,10 +76,14 @@ const subjectWhere = (worldId: string, subject: Subject): SQL =>
  * The thing being discussed must exist and be something this person may see: an entry that is
  * live and visible to their audience, or a scene (which only the GM side can see).
  */
+/**
+ * Checks the person can see what a comment is about. Also notes who could see this entry, since
+ * every change to a comment goes through here: the team is told only if readers could see it too.
+ */
 async function assertSubject(db: DbOrTx, worldId: string, subject: Subject, audience: Audience) {
   if (subject.kind === 'entity') {
     const [found] = await db
-      .select({ id: entities.id })
+      .select({ id: entities.id, visibility: entities.visibility })
       .from(entities)
       .where(
         and(
@@ -89,6 +94,7 @@ async function assertSubject(db: DbOrTx, worldId: string, subject: Subject, audi
         ),
       );
     if (!found) throw notFound('Entry');
+    noteTeamChange(found.visibility);
     return;
   }
   const [found] = await db

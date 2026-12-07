@@ -1,5 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
+import { useSession } from '@/lib/auth-client';
+import { startLiveStream } from '@/lib/live-stream';
 
 /*
  * The world's live stream (server-sent events). The server sends only hints, `{ type }`, never
@@ -10,8 +12,6 @@ import { useEffect, useSyncExternalStore } from 'react';
 
 /** How often a polling list asks while the stream is connected, in case a hint was missed. */
 export const SAFETY_NET_MS = 60_000;
-/** When a stream the browser gave up on (refused, not just dropped) is tried again. */
-const RETRY_MS = 30_000;
 
 let connected = false;
 const listeners = new Set<() => void>();
@@ -59,71 +59,29 @@ function refresh(qc: QueryClient, worldId: string, type: string) {
  * The hints are the same for every view (a GM previewing as a player is still the GM's own
  * connection), and what each page then fetches carries the preview header as usual.
  *
- * A tab nobody is looking at closes its stream and opens it again, asking everything once, when
- * it comes back. Over HTTP/1.1 a browser allows about six connections per site across all its
- * tabs, so streams from background tabs would otherwise leave later tabs unable to load at all.
+ * All the tabs a person has open on the world share one stream (see lib/live-stream.ts): one
+ * tab holds the connection and tells the others, so no number of tabs can use up the browser's
+ * six connections per site. Without the browser features that needs, each visible tab keeps its
+ * own stream, and a tab nobody is looking at closes it and asks everything once when it returns.
  */
 export function useWorldEvents(worldId: string | undefined) {
   const qc = useQueryClient();
+  const { data: session } = useSession();
+  const userId = session?.user.id;
   useEffect(() => {
-    if (!worldId || typeof EventSource === 'undefined') return;
-    let source: EventSource | null = null;
-    let retry: ReturnType<typeof setTimeout> | null = null;
-    let wasDown = false;
-    let stopped = false;
-
-    const open = () => {
-      if (stopped || document.hidden) return;
-      source = new EventSource(`/api/worlds/${worldId}/events`, { withCredentials: true });
-      source.onopen = () => {
-        setConnected(true);
-        // Anything announced while it was down was missed: ask again once, on the way back.
-        if (wasDown) for (const type of Object.keys(KEYS)) refresh(qc, worldId, type);
-        wasDown = false;
-      };
-      source.onmessage = (message: MessageEvent<string>) => {
-        try {
-          const { type } = JSON.parse(message.data) as { type?: unknown };
-          if (typeof type === 'string') refresh(qc, worldId, type);
-        } catch {
-          // Not a hint we know; ignore it.
-        }
-      };
-      source.onerror = () => {
-        setConnected(false);
-        wasDown = true;
-        // The browser reconnects by itself after a drop. A refusal (signed out, too many tabs)
-        // closes it for good, so try again later, slowly.
-        if (source?.readyState === EventSource.CLOSED && !stopped) {
-          source.close();
-          source = null;
-          retry = setTimeout(open, RETRY_MS);
-        }
-      };
-    };
-    const close = () => {
-      if (retry) clearTimeout(retry);
-      retry = null;
-      source?.close();
-      source = null;
-    };
-    const onVisibility = () => {
-      if (document.hidden) {
-        close();
-        setConnected(false);
-        wasDown = true;
-      } else if (!source) {
-        open();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    open();
-
+    if (!worldId || !userId) return;
+    const stop = startLiveStream({
+      // The person is part of the key: someone else signing in on this browser must never hear
+      // a stream that was opened for the last person.
+      key: `${userId}:${worldId}`,
+      url: `/api/worlds/${worldId}/events`,
+      types: Object.keys(KEYS),
+      onHint: (type) => refresh(qc, worldId, type),
+      onConnected: setConnected,
+    });
     return () => {
-      stopped = true;
-      document.removeEventListener('visibilitychange', onVisibility);
-      close();
+      stop();
       setConnected(false);
     };
-  }, [worldId, qc]);
+  }, [worldId, userId, qc]);
 }
