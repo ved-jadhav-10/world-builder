@@ -864,6 +864,17 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Verified:** shared tests for the layout with pins and for the kin roles, web tests for the saved pins, and API tests for the extended family (half-aunts, an aunt linked only as a sibling, from a cousin, from someone with no parents, hidden links).
 - **Limits:** a hand-arranged layout is not shared with other people or devices, and second cousins and great-aunts are not shown.
 
+## Milestone 71 (To-do due dates, priorities and manual order): done
+
+- **Data:** `todos` gains `due_on` (a plain calendar date, 2000 to 2100), `priority` (low, normal or high; normal by default) and `sort_key` (migration 0038). The migration gives existing tasks keys in the order they were added; a new task goes to the end.
+- **Due dates:** the browser decides what "today" is, so a task is overdue by the reader's own calendar day and the server never compares against its clock. Tasks read "Overdue, due Mar 3" (in red), "Due today", "Due tomorrow" or "Due Mar 9"; finished ones read "Was due Mar 3". "Today" refreshes every minute and when the tab comes back.
+- **Priority:** high and low show a small marker, normal shows nothing. Set in the add row, the edit dialog, or a small select on each open row.
+- **Manual order:** drag a row, use the up and down buttons, or Alt+Up / Alt+Down. `POST /todos/:id/move` takes `{afterId}` or `{beforeId}` and the server makes the key (base-62 text, compared by code point in JS, never by the database's collation), so only the moved row changes and a client cannot corrupt the order. When keys grow past 24 characters or collide, the server renumbers the list evenly. Reordering works only in "My order", for open tasks, and rolls back if refused.
+- **Sorting and filters:** My order, Due date or Priority (finished tasks after open ones, ties by manual order, undated last); All, Open, Done or Overdue with counts. Both remembered per world in the browser; `GET /todos?sort=` gives the same orders.
+- **Access:** unchanged from M21 (GM and editors; players, readers and previews get 403, moves included). The Markdown export shows due date and priority.
+- **Tests:** shared helpers (due labels against a given today, leap days, keys including hundreds of inserts at one spot, moves, sorting) and 28 API tests (validation, moves, renumbering, sort orders, permissions, the migration's backfill, the export); full API suite on the branch (638).
+- **Deferred:** to-dos on the GM screen or dashboard, assignees and a "mine" filter, recurring tasks, due-date reminders, real due dates in the calendar's in-world "coming up" list (kept separate on purpose).
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

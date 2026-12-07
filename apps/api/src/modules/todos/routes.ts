@@ -1,5 +1,11 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { todoCreateSchema, todoParamsSchema, todoUpdateSchema } from '@atlas/shared';
+import {
+  todoCreateSchema,
+  todoListQuerySchema,
+  todoMoveSchema,
+  todoParamsSchema,
+  todoUpdateSchema,
+} from '@atlas/shared';
 import { db } from '../../db/client';
 import {
   currentUser,
@@ -7,14 +13,16 @@ import {
   requireAudience,
   requireRole,
 } from '../../plugins/auth-guard';
-import { clearDoneTodos, createTodo, deleteTodo, listTodos, updateTodo } from './service';
+import { clearDoneTodos, createTodo, deleteTodo, listTodos, moveTodo, updateTodo } from './service';
 
 /** The to-do list is the working side of a world, so like the manuscript it is the GM's. */
 export const todoRoutes: FastifyPluginAsyncZod = async (app) => {
   const read = { onRequest: requireAudience('gm') };
   const write = { onRequest: [requireRole('editor'), requireAudience('gm')] };
 
-  app.get('/todos', read, async (request) => listTodos(db, currentWorldId(request)));
+  app.get('/todos', { ...read, schema: { querystring: todoListQuerySchema } }, async (request) =>
+    listTodos(db, currentWorldId(request), request.query.sort),
+  );
 
   app.post('/todos', { ...write, schema: { body: todoCreateSchema } }, async (request, reply) => {
     const todo = await createTodo(
@@ -30,6 +38,12 @@ export const todoRoutes: FastifyPluginAsyncZod = async (app) => {
     '/todos/:id',
     { ...write, schema: { params: todoParamsSchema, body: todoUpdateSchema } },
     async (request) => updateTodo(db, currentWorldId(request), request.params.id, request.body),
+  );
+
+  app.post(
+    '/todos/:id/move',
+    { ...write, schema: { params: todoParamsSchema, body: todoMoveSchema } },
+    async (request) => moveTodo(db, currentWorldId(request), request.params.id, request.body),
   );
 
   app.delete(

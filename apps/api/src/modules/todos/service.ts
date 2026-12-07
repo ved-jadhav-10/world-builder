@@ -1,6 +1,18 @@
-import { and, asc, count, desc, eq, isNull } from 'drizzle-orm';
+import { and, count, eq, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
-import { MAX_TODOS, type Todo, type todoCreateSchema, type todoUpdateSchema } from '@atlas/shared';
+import {
+  MAX_TODOS,
+  TODO_KEY_LIMIT,
+  evenKeys,
+  lastKey,
+  moveKey,
+  sortTodos,
+  type Todo,
+  type TodoMove,
+  type TodoSort,
+  type todoCreateSchema,
+  type todoUpdateSchema,
+} from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
 import { entities, todos } from '../../db/schema';
 import { conflict, notFound } from '../../errors';
@@ -30,6 +42,9 @@ function toTodo({ todo, entityId, entityName, entityTypeId }: Row): Todo {
       entityId && entityName !== null && entityTypeId
         ? { id: entityId, name: entityName, typeId: entityTypeId }
         : null,
+    dueOn: todo.dueOn,
+    priority: todo.priority as Todo['priority'],
+    sortKey: todo.sortKey,
     createdAt: todo.createdAt.toISOString(),
     updatedAt: todo.updatedAt.toISOString(),
   };
@@ -61,16 +76,37 @@ async function checkEntity(db: DbOrTx, worldId: string, entityId: string | null)
   if (!found) throw notFound('Entry');
 }
 
-/** Open tasks first, oldest first; finished ones after, the latest finished on top. */
-export async function listTodos(db: DbOrTx, worldId: string): Promise<Todo[]> {
-  const rows = await selectTodos(db)
-    .where(eq(todos.worldId, worldId))
-    .orderBy(asc(todos.done), asc(todos.createdAt), desc(todos.doneAt), asc(todos.id));
-  const open = rows.filter((r) => !r.todo.done);
-  const done = rows
-    .filter((r) => r.todo.done)
-    .sort((a, b) => (b.todo.doneAt?.getTime() ?? 0) - (a.todo.doneAt?.getTime() ?? 0));
-  return [...open, ...done].map(toTodo);
+/**
+ * Open tasks first, in the chosen order (the manual order by default, or by due date, or by
+ * priority); finished ones after, the latest finished on top. Dates are plain calendar dates, so
+ * the order is the same in every time zone.
+ */
+export async function listTodos(
+  db: DbOrTx,
+  worldId: string,
+  sort: TodoSort = 'order',
+): Promise<Todo[]> {
+  const rows = await selectTodos(db).where(eq(todos.worldId, worldId));
+  return sortTodos(rows.map(toTodo), sort);
+}
+
+/** The keys of every task in a world, for working out where a new or moved one goes. */
+async function worldKeys(db: DbOrTx, worldId: string) {
+  return db
+    .select({ id: todos.id, sortKey: todos.sortKey })
+    .from(todos)
+    .where(eq(todos.worldId, worldId));
+}
+
+/** Gives every task in a world a fresh, evenly spaced key, keeping the current order. */
+async function renumber(db: DbOrTx, worldId: string): Promise<void> {
+  const rows = (await worldKeys(db, worldId)).sort((a, b) =>
+    a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id < b.id ? -1 : 1,
+  );
+  const keys = evenKeys(rows.length);
+  for (const [i, row] of rows.entries()) {
+    await db.update(todos).set({ sortKey: keys[i]! }).where(eq(todos.id, row.id));
+  }
 }
 
 export async function createTodo(
@@ -87,6 +123,14 @@ export async function createTodo(
   if (total >= MAX_TODOS) {
     throw conflict(`A world holds up to ${MAX_TODOS} to-dos. Clear some finished ones first.`);
   }
+  // A new task goes to the end of the manual order.
+  let keys = await worldKeys(db, worldId);
+  let sortKey = lastKey(keys);
+  if (sortKey.length > TODO_KEY_LIMIT) {
+    await renumber(db, worldId);
+    keys = await worldKeys(db, worldId);
+    sortKey = lastKey(keys);
+  }
   const [row] = await db
     .insert(todos)
     .values({
@@ -94,6 +138,9 @@ export async function createTodo(
       title: input.title,
       notes: input.notes,
       entityId: input.entityId,
+      dueOn: input.dueOn,
+      priority: input.priority,
+      sortKey,
       createdBy: userId,
     })
     .returning();
@@ -114,6 +161,8 @@ export async function updateTodo(
     await checkEntity(db, worldId, input.entityId);
     set.entityId = input.entityId;
   }
+  if (input.dueOn !== undefined) set.dueOn = input.dueOn;
+  if (input.priority !== undefined) set.priority = input.priority;
   // Ticking an already finished task keeps its original finish time.
   if (input.done !== undefined && input.done !== todo.done) {
     set.done = input.done;
@@ -125,6 +174,34 @@ export async function updateTodo(
       .set(set)
       .where(and(eq(todos.id, id), eq(todos.worldId, worldId)));
   }
+  return toTodo(await getRow(db, worldId, id));
+}
+
+/**
+ * Puts a task right after or before another one by giving it a new key between its new
+ * neighbours; no other task changes. The client only names a neighbour, so it cannot make the
+ * keys invalid. When the keys around the spot leave no room, or have grown long, the whole list
+ * is renumbered first.
+ */
+export async function moveTodo(
+  db: DbOrTx,
+  worldId: string,
+  id: string,
+  move: TodoMove,
+): Promise<Todo> {
+  await getRow(db, worldId, id);
+  const anchorId = move.afterId ?? move.beforeId;
+  if (anchorId) await getRow(db, worldId, anchorId);
+  let key = moveKey(await worldKeys(db, worldId), id, move);
+  if (key === 'crowded' || (key && key.length > TODO_KEY_LIMIT)) {
+    await renumber(db, worldId);
+    key = moveKey(await worldKeys(db, worldId), id, move);
+  }
+  if (key === null || key === 'missing' || key === 'crowded') throw notFound('To-do');
+  await db
+    .update(todos)
+    .set({ sortKey: key })
+    .where(and(eq(todos.id, id), eq(todos.worldId, worldId)));
   return toTodo(await getRow(db, worldId, id));
 }
 

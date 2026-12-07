@@ -872,6 +872,12 @@ export const todos = pgTable(
     done: boolean('done').notNull().default(false),
     doneAt: timestamp('done_at', { withTimezone: true }),
     entityId: uuid('entity_id').references(() => entities.id, { onDelete: 'set null' }),
+    /** A real-world calendar date with no time or zone, read and written as 'YYYY-MM-DD'. */
+    dueOn: date('due_on', { mode: 'string' }),
+    /** 'low', 'normal' or 'high'. */
+    priority: text('priority').notNull().default('normal'),
+    /** Manual order: a short key made by the server, compared as plain text. */
+    sortKey: text('sort_key').notNull().default(''),
     createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

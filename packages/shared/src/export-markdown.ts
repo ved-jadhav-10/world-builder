@@ -405,7 +405,14 @@ export function worldToMarkdown(
     const line = (t: (typeof data.todos)[number]) => {
       const about = t.entity ? ` (${t.entity.name})` : '';
       const notes = t.notes ? ` — ${t.notes.replace(/\s+/g, ' ')}` : '';
-      return `- [${t.done ? 'x' : ' '}] ${t.title}${about}${notes}`;
+      const marks = [
+        t.dueOn ? `due ${t.dueOn}` : '',
+        t.priority === 'normal' ? '' : `${t.priority} priority`,
+      ]
+        .filter(Boolean)
+        .join(', ');
+      const when = marks ? ` [${marks}]` : '';
+      return `- [${t.done ? 'x' : ' '}] ${t.title}${about}${when}${notes}`;
     };
     add('To-do.md', `# To-do\n\n${data.todos.map(line).join('\n')}\n`);
   }

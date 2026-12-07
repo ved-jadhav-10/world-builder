@@ -268,6 +268,9 @@ function world(): WorldExport {
         done: false,
         doneAt: null,
         entity: { id: 'e1', name: 'Port Ardel', typeId: 'ty1' },
+        dueOn: '2026-03-03',
+        priority: 'high',
+        sortKey: '1',
         createdAt: '',
         updatedAt: '',
       },
@@ -278,6 +281,9 @@ function world(): WorldExport {
         done: true,
         doneAt: '2026-01-02T00:00:00.000Z',
         entity: null,
+        dueOn: null,
+        priority: 'normal',
+        sortKey: '2',
         createdAt: '',
         updatedAt: '',
       },
@@ -534,7 +540,9 @@ describe('worldToMarkdown', () => {
 
   it('writes the to-do list as a checklist', () => {
     const note = byPath(worldToMarkdown(world())).get('aerth/To-do.md')!;
-    expect(note).toContain('- [ ] Rename the harbour (Port Ardel) — Too similar to Havenmouth.');
+    expect(note).toContain(
+      '- [ ] Rename the harbour (Port Ardel) [due 2026-03-03, high priority] — Too similar to Havenmouth.',
+    );
     expect(note).toContain('- [x] Draw the north coast');
   });
 

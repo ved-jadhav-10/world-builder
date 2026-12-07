@@ -755,6 +755,11 @@ export interface Todo {
   doneAt: string | null;
   /** The entry the task is about, if any; null once that entry is gone. */
   entity: { id: string; name: string; typeId: string } | null;
+  /** The real-world day it is due, "YYYY-MM-DD", with no time or zone; null for none. */
+  dueOn: string | null;
+  priority: 'low' | 'normal' | 'high';
+  /** Where the task sits in the manual order; made by the server, sorted as plain text. */
+  sortKey: string;
   createdAt: string;
   updatedAt: string;
 }
