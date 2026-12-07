@@ -866,6 +866,17 @@ export interface SavedFilter {
   sort: EntitySort;
 }
 
+/** The passage a thread is about, found again by its words each time (see comment-anchor.ts). */
+export interface CommentAnchor {
+  /** The words, up to 500 characters. Empty when the viewer may not see them. */
+  quote: string;
+  /** A little text before and after the quote, to tell copies of it apart. */
+  before: string;
+  after: string;
+  /** Where the quote began in the text when it was written. */
+  offset: number;
+}
+
 /** A remark on an entry or a scene. A reply names the comment that starts its thread. */
 export interface Comment {
   id: string;
@@ -877,6 +888,8 @@ export interface Comment {
   /** Null once that person has left. */
   author: { id: string; name: string } | null;
   body: string;
+  /** The passage a thread is about; only on the comment that starts a thread. */
+  anchor: CommentAnchor | null;
   /** Set on the comment that starts a thread once it is marked as dealt with. */
   resolvedAt: string | null;
   editedAt: string | null;

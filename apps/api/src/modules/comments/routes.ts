@@ -20,6 +20,7 @@ import {
   deleteComment,
   listComments,
   listInbox,
+  listMentionable,
   updateComment,
   type Actor,
   type Subject,
@@ -50,6 +51,19 @@ export const commentRoutes: FastifyPluginAsyncZod = async (app) => {
       { ...team, schema: { params: worldItemParamsSchema } },
       async (request) =>
         listComments(
+          db,
+          currentWorldId(request),
+          subject(request.params.id),
+          currentAudience(request),
+        ),
+    );
+
+    // Who can be mentioned here: members who comment and can see this page. Names only.
+    app.get(
+      `${prefix}/:id/comment-people`,
+      { ...team, schema: { params: worldItemParamsSchema } },
+      async (request) =>
+        listMentionable(
           db,
           currentWorldId(request),
           subject(request.params.id),

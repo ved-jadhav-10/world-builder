@@ -1,31 +1,56 @@
-import { Check, CornerDownRight, MessageSquare, Pencil, RotateCcw, Trash2 } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { Check, CornerDownRight, MessageSquare, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
+  displayToTokens,
   groupThreads,
   hasRole,
   MAX_COMMENT_LENGTH,
   openThreadCount,
+  splitCommentBody,
+  tokensToDisplay,
   type Comment,
+  type CommentAnchor,
   type CommentThread,
+  type MentionablePerson,
+  type MentionPerson,
 } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import {
+  useCommentPeople,
   useComments,
   useCreateComment,
   useDeleteComment,
   useUpdateComment,
   type CommentSubject,
 } from '@/api/comment-queries';
+import { MentionTextarea } from '@/components/mention-textarea';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/inputs';
 import { Spinner } from '@/components/ui/misc';
+import { usePassageFound } from '@/lib/comment-anchors';
+import { useCommentRequests } from '@/lib/comment-events';
+import { isMentionPickerOpen } from '@/lib/mention-picker-state';
 import { useSession } from '@/lib/auth-client';
 import { cn, timeAgo } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
-/** A box for writing a comment or a reply. */
+/** The people who can be mentioned on the page the dialog is about. */
+const PeopleContext = createContext<MentionablePerson[]>([]);
+/** The comment to scroll to and mark when the dialog opens from a link or a highlight. */
+const FocusContext = createContext<string | null>(null);
+
+/** A box for writing a comment or a reply. Typing @ offers the people who can be mentioned. */
 function Composer({
   placeholder,
   submitLabel,
@@ -37,33 +62,41 @@ function Composer({
 }: {
   placeholder: string;
   submitLabel: string;
+  /** The stored body, mentions and all, when editing. */
   initial?: string;
   busy: boolean;
   onSubmit: (body: string) => void;
   onCancel?: () => void;
   autoFocus?: boolean;
 }) {
-  const [body, setBody] = useState(initial);
+  const people = useContext(PeopleContext);
+  const [text, setText] = useState(() => tokensToDisplay(initial).text);
+  const [picked, setPicked] = useState<MentionPerson[]>(() => tokensToDisplay(initial).people);
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (body.trim()) onSubmit(body);
+    // Names typed out in full count as mentions even if they were not picked from the list.
+    if (text.trim()) onSubmit(displayToTokens(text, [...picked, ...people]));
   }
   return (
     <form onSubmit={submit} className="space-y-2">
-      <Textarea
-        value={body}
+      <MentionTextarea
+        value={text}
+        people={people}
         rows={3}
         maxLength={MAX_COMMENT_LENGTH}
         placeholder={placeholder}
         aria-label={placeholder}
         autoFocus={autoFocus}
-        onChange={(event) => setBody(event.target.value)}
+        onChange={setText}
+        onPick={(person) =>
+          setPicked((list) => [...list.filter((p) => p.id !== person.id), person])
+        }
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submit(event);
         }}
       />
       <div className="flex items-center gap-2">
-        <Button type="submit" size="sm" disabled={busy || !body.trim()}>
+        <Button type="submit" size="sm" disabled={busy || !text.trim()}>
           {submitLabel}
         </Button>
         {onCancel ? (
@@ -71,8 +104,51 @@ function Composer({
             Cancel
           </Button>
         ) : null}
+        {people.length > 1 ? (
+          <span className="ml-auto text-xs text-muted-foreground">Type @ to mention someone</span>
+        ) : null}
       </div>
     </form>
+  );
+}
+
+/** A comment's words, with each mention highlighted (and yours stronger). */
+function CommentBody({ body }: { body: string }) {
+  const { data: session } = useSession();
+  return (
+    <p className="whitespace-pre-wrap text-sm leading-relaxed">
+      {splitCommentBody(body).map((part, index) =>
+        part.type === 'text' ? (
+          <Fragment key={index}>{part.text}</Fragment>
+        ) : (
+          <span
+            key={index}
+            className={cn(
+              'rounded bg-primary/10 px-1 font-medium text-primary',
+              part.id === session?.user.id && 'bg-primary/25',
+            )}
+          >
+            @{part.name}
+          </span>
+        ),
+      )}
+    </p>
+  );
+}
+
+/** The words a thread is about. When they are gone from the text it says so, and keeps them. */
+function AnchorQuote({ threadId, anchor }: { threadId: string; anchor: CommentAnchor }) {
+  const found = usePassageFound(threadId);
+  const removed = anchor.quote === '' || found === false;
+  return (
+    <div className="space-y-0.5 border-l-2 border-primary/40 pl-2 text-sm">
+      {anchor.quote ? (
+        <p className="line-clamp-4 whitespace-pre-wrap italic text-muted-foreground">
+          “{anchor.quote}”
+        </p>
+      ) : null}
+      {removed ? <p className="text-xs text-muted-foreground">(passage removed)</p> : null}
+    </div>
   );
 }
 
@@ -82,8 +158,14 @@ function CommentView({ comment }: { comment: Comment }) {
   const update = useUpdateComment(world.id);
   const remove = useDeleteComment(world.id);
   const [editing, setEditing] = useState(false);
+  const focused = useContext(FocusContext) === comment.id;
+  const ref = useRef<HTMLDivElement>(null);
   const mine = comment.author?.id === session?.user.id;
   const canRemove = mine || hasRole(world.role, 'editor');
+
+  useEffect(() => {
+    if (focused) ref.current?.scrollIntoView({ block: 'center' });
+  }, [focused]);
 
   if (editing) {
     return (
@@ -107,7 +189,11 @@ function CommentView({ comment }: { comment: Comment }) {
     );
   }
   return (
-    <div className="space-y-1">
+    <div
+      ref={ref}
+      id={`comment-${comment.id}`}
+      className={cn('space-y-1', focused && '-mx-2 rounded-md bg-primary/10 px-2 py-1')}
+    >
       <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{comment.author?.name ?? 'Someone'}</span>
         <span>{timeAgo(comment.createdAt)}</span>
@@ -137,7 +223,7 @@ function CommentView({ comment }: { comment: Comment }) {
           ) : null}
         </span>
       </div>
-      <p className="whitespace-pre-wrap text-sm leading-relaxed">{comment.body}</p>
+      <CommentBody body={comment.body} />
     </div>
   );
 }
@@ -157,6 +243,7 @@ function ThreadView({ thread, subject }: { thread: CommentThread; subject: Comme
       className={cn('space-y-3 rounded-lg border p-3', resolved && 'bg-muted/40')}
       aria-label={`Thread by ${comment.author?.name ?? 'someone'}`}
     >
+      {comment.anchor ? <AnchorQuote threadId={comment.id} anchor={comment.anchor} /> : null}
       <CommentView comment={comment} />
       {replies.length > 0 ? (
         <ul className="space-y-3 border-l-2 pl-3">
@@ -216,7 +303,11 @@ function ThreadView({ thread, subject }: { thread: CommentThread; subject: Comme
   );
 }
 
-/** A button showing how many threads are open, and the discussion about one entry or scene. */
+/**
+ * A button showing how many threads are open, and the discussion about one entry or scene.
+ * It also opens when the editor asks (a click on a highlighted passage, or "Comment" on selected
+ * words) and when the page is reached from a notification (`?comment=<id>`).
+ */
 export function CommentsDialog({
   subject,
   trigger,
@@ -227,74 +318,143 @@ export function CommentsDialog({
 }) {
   const { world } = useWorld();
   const { data, isPending } = useComments(world.id, subject);
+  const { data: people = [] } = useCommentPeople(world.id, subject);
   const create = useCreateComment(world.id, subject);
+  const [open, setOpen] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
   const [composerKey, setComposerKey] = useState(0);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [anchor, setAnchor] = useState<CommentAnchor | null>(null);
+  const [params, setParams] = useSearchParams();
   const threads = groupThreads(data ?? []);
-  const open = threads.filter((t) => t.comment.resolvedAt === null);
+  const openThreads = threads.filter((t) => t.comment.resolvedAt === null);
   const resolved = threads.filter((t) => t.comment.resolvedAt !== null);
+  // A linked comment inside a resolved thread has to be showing to be found.
+  const focusIsResolved = resolved.some(
+    (t) => t.comment.id === focusId || t.replies.some((r) => r.id === focusId),
+  );
+
+  useCommentRequests((request) => {
+    setOpen(true);
+    if (request.type === 'open') {
+      setFocusId(request.threadId);
+    } else {
+      setAnchor(request.anchor);
+      setComposerKey((k) => k + 1);
+    }
+  });
+
+  // From a notification: open on the comment, then drop it from the address.
+  const linked = params.get('comment');
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  if (linked && linked !== openedFor) {
+    setOpenedFor(linked);
+    setOpen(true);
+    setFocusId(linked);
+  }
+  useEffect(() => {
+    if (!linked) return;
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('comment');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [linked, setParams]);
 
   return (
-    <Dialog>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setFocusId(null);
+      }}
+    >
       <DialogTrigger asChild>{trigger(openThreadCount(threads))}</DialogTrigger>
       <DialogContent
         title="Comments"
         description="A conversation about this page for you, your co-GMs and commenters. Players and readers never see it."
         className="max-w-2xl"
+        // The list of people to mention closes first.
+        onEscapeKeyDown={(event) => {
+          if (isMentionPickerOpen()) event.preventDefault();
+        }}
       >
-        <div className="space-y-4">
-          {isPending ? (
-            <Spinner />
-          ) : threads.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No comments yet. Start the conversation.
-            </p>
-          ) : (
-            <ul className="space-y-3">
-              {open.map((thread) => (
-                <ThreadView key={thread.comment.id} thread={thread} subject={subject} />
-              ))}
-            </ul>
-          )}
-          {!isPending && open.length === 0 && threads.length > 0 ? (
-            <p className="text-sm text-muted-foreground">Every thread here is resolved.</p>
-          ) : null}
-          {resolved.length > 0 ? (
-            <div className="space-y-3">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                aria-expanded={showResolved}
-                onClick={() => setShowResolved((v) => !v)}
-              >
-                {showResolved ? 'Hide' : 'Show'} resolved ({resolved.length})
-              </Button>
-              {showResolved ? (
+        <PeopleContext.Provider value={people}>
+          <FocusContext.Provider value={focusId}>
+            <div className="space-y-4">
+              {isPending ? (
+                <Spinner />
+              ) : threads.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No comments yet. Start the conversation.
+                </p>
+              ) : (
                 <ul className="space-y-3">
-                  {resolved.map((thread) => (
+                  {openThreads.map((thread) => (
                     <ThreadView key={thread.comment.id} thread={thread} subject={subject} />
                   ))}
                 </ul>
+              )}
+              {!isPending && openThreads.length === 0 && threads.length > 0 ? (
+                <p className="text-sm text-muted-foreground">Every thread here is resolved.</p>
               ) : null}
+              {resolved.length > 0 ? (
+                <div className="space-y-3">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-expanded={showResolved || focusIsResolved}
+                    onClick={() => setShowResolved((v) => !v)}
+                  >
+                    {showResolved || focusIsResolved ? 'Hide' : 'Show'} resolved ({resolved.length})
+                  </Button>
+                  {showResolved || focusIsResolved ? (
+                    <ul className="space-y-3">
+                      {resolved.map((thread) => (
+                        <ThreadView key={thread.comment.id} thread={thread} subject={subject} />
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+              {anchor ? (
+                <div className="flex items-start gap-2 rounded-md border bg-muted/40 p-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-muted-foreground">Commenting on this passage</p>
+                    <p className="line-clamp-3 whitespace-pre-wrap italic">“{anchor.quote}”</p>
+                  </div>
+                  <Button size="icon-sm" variant="ghost" onClick={() => setAnchor(null)}>
+                    <X />
+                    <span className="sr-only">Comment on the whole page instead</span>
+                  </Button>
+                </div>
+              ) : null}
+              <Composer
+                key={composerKey}
+                placeholder="Add a comment"
+                submitLabel="Comment"
+                busy={create.isPending}
+                autoFocus={anchor !== null}
+                onSubmit={(body) =>
+                  create.mutate(
+                    { body, anchor },
+                    {
+                      onSuccess: () => {
+                        setAnchor(null);
+                        setComposerKey((k) => k + 1);
+                      },
+                      onError: (error) => toast.error(errorMessage(error)),
+                    },
+                  )
+                }
+              />
             </div>
-          ) : null}
-          <Composer
-            key={composerKey}
-            placeholder="Add a comment"
-            submitLabel="Comment"
-            busy={create.isPending}
-            onSubmit={(body) =>
-              create.mutate(
-                { body },
-                {
-                  onSuccess: () => setComposerKey((k) => k + 1),
-                  onError: (error) => toast.error(errorMessage(error)),
-                },
-              )
-            }
-          />
-        </div>
+          </FocusContext.Provider>
+        </PeopleContext.Provider>
       </DialogContent>
     </Dialog>
   );

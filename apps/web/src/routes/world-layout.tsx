@@ -51,6 +51,7 @@ import { AmbienceControl } from '@/components/ambience-control';
 import { BrandMark } from '@/components/brand';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EntityIcon } from '@/components/entity-icon';
+import { NotificationsBell } from '@/components/notifications-bell';
 import { SearchPalette } from '@/components/search-palette';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
 import { Button } from '@/components/ui/button';
@@ -219,10 +220,13 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-3 [&_svg]:size-4">
       <div className="px-1.5 pt-1">
-        <Link to="/" className="inline-flex items-center gap-1.5" title="All worlds">
-          <BrandMark className="size-5!" />
-          <span className="font-serif text-[15px] text-muted-foreground">Atlas &amp; Ink</span>
-        </Link>
+        <div className="flex items-center justify-between">
+          <Link to="/" className="inline-flex items-center gap-1.5" title="All worlds">
+            <BrandMark className="size-5!" />
+            <span className="font-serif text-[15px] text-muted-foreground">Atlas &amp; Ink</span>
+          </Link>
+          <NotificationsBell />
+        </div>
         <h2
           className="mt-2 truncate font-serif text-[1.7rem] font-medium leading-tight"
           title={world.name}
@@ -421,7 +425,8 @@ export function WorldLayout() {
               <span className="sr-only">Open menu</span>
             </Button>
             <span className="truncate font-serif font-semibold">{ctx.world.name}</span>
-            <span className="ml-auto">
+            <span className="ml-auto flex items-center">
+              <NotificationsBell />
               <AmbienceControl variant="icon" />
             </span>
             <Button variant="ghost" size="icon-sm" onClick={() => setSearchOpen(true)}>

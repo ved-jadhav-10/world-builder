@@ -499,6 +499,7 @@ function EntityEditor({
                     value={field.value}
                     onChange={field.onChange}
                     editable={canEdit}
+                    commentSubject={canComment ? { kind: 'entity', id: entity.id } : undefined}
                     features={{
                       secret: audience === 'gm',
                       spoiler: audience === 'gm',

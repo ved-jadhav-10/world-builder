@@ -45,6 +45,8 @@ const KEYS: Record<string, (worldId: string) => readonly unknown[]> = {
   handouts: (worldId) => ['handouts', worldId],
   rolls: (worldId) => ['rolls', worldId],
   activity: (worldId) => ['activity', worldId],
+  // Sent only to the people a comment mentioned or answered, never to the rest of the world.
+  notifications: (worldId) => ['notifications', worldId],
 };
 
 function refresh(qc: QueryClient, worldId: string, type: string) {

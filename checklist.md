@@ -34,7 +34,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **Plot board** (a grid of beats by storylines with cards) and **structure templates** (Three-Act, Save the Cat, Hero's Journey, Kishōtenketsu) (M11), and the **multi-thread timeline view** over in-world time (M77).
 - [x] **Faction diplomacy scores** (−100 to +100, shown as a web) (M27).
 - [x] **Version history** per entry and per scene with a word-level comparison, named versions and restore (M14). History for chapters and partial restore (passages and single values) (M76). Still to do: history for books, parts and other records (map items, relationships, tags, entry types), named versions of a whole chapter, and comparing two old versions [v1].
-- [x] **Comments** on entries and scenes, with replies, resolving and a comments page (M23). Still to do: notifications and mentions, comments on a passage of text [v1].
+- [x] **Comments** on entries and scenes, with replies, resolving and a comments page (M23), in-app notifications, @mentions and comments on a passage of text (M74). Still to do: email notifications [v1].
 - [x] **Goals, streaks and timed sprints:** a daily goal, a manuscript target and deadline, streaks, a heatmap and a sprint timer (M15).
 - [x] **Overused-word tracking** (a Word check page) and a **Style Guide** entry type (M24). Still to do: highlighting words in the editor, a per-scene breakdown [v1].
 - [x] **Manuscript drag-and-drop reordering** in the binder, with the menu moves kept for keyboard and touch (M25).

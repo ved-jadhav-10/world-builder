@@ -28,6 +28,7 @@ import {
 import { useState } from 'react';
 import type { RichTextDoc } from '@atlas/shared';
 import { useMaps } from '@/api/atlas-queries';
+import type { CommentSubject } from '@/api/comment-queries';
 import { useTables } from '@/api/table-queries';
 import {
   MapEmbed,
@@ -36,8 +37,11 @@ import {
   TableRollEmbed,
   TimelineEmbed,
 } from '@/components/rich-text-extensions';
+import { CommentBubble } from '@/components/comment-bubble';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { NativeSelect } from '@/components/ui/inputs';
+import { CommentAnchors } from '@/lib/comment-anchors';
+import { useCommentAnchors } from '@/lib/use-comment-anchors';
 import { useWorld } from '@/lib/world-context';
 import { cn } from '@/lib/utils';
 
@@ -318,12 +322,15 @@ export function RichTextEditor({
   editable = true,
   placeholder = 'Write freely…',
   features,
+  commentSubject,
 }: {
   value: RichTextDoc | null;
   onChange: (value: RichTextDoc | null) => void;
   editable?: boolean;
   placeholder?: string;
   features?: LoreFeatures;
+  /** Where comments on passages of this text live; leave out where nobody can comment. */
+  commentSubject?: CommentSubject;
 }) {
   const editor = useEditor({
     extensions: [
@@ -339,6 +346,7 @@ export function RichTextEditor({
       MapEmbed,
       TimelineEmbed,
       TableRollEmbed,
+      ...(commentSubject ? [CommentAnchors] : []),
     ],
     content: (value ?? undefined) as JSONContent | undefined,
     editable,
@@ -346,10 +354,13 @@ export function RichTextEditor({
     onUpdate: ({ editor: e }) => onChange(e.isEmpty ? null : (e.getJSON() as RichTextDoc)),
   });
 
+  useCommentAnchors(editor, commentSubject);
+
   return (
     <div className="rounded-lg border bg-card focus-within:ring-2 focus-within:ring-ring">
       {editable ? <Toolbar editor={editor} features={features} /> : null}
       <EditorContent editor={editor} />
+      {commentSubject ? <CommentBubble editor={editor} /> : null}
     </div>
   );
 }

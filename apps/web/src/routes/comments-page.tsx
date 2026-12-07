@@ -1,7 +1,7 @@
 import { MessageSquare } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { COMMENT_STATUSES } from '@atlas/shared';
+import { COMMENT_STATUSES, commentPlainText } from '@atlas/shared';
 import { useCommentInbox } from '@/api/comment-queries';
 import { EntityIcon } from '@/components/entity-icon';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
@@ -64,9 +64,10 @@ export function CommentsPage() {
               subject.kind === 'entity'
                 ? `${base}/e/${subject.id}`
                 : `${base}/manuscript/s/${subject.id}`;
+            const link = `${to}?comment=${comment.id}`;
             return (
               <li key={comment.id}>
-                <Link to={to} className="block space-y-1 p-4 transition-colors hover:bg-muted/60">
+                <Link to={link} className="block space-y-1 p-4 transition-colors hover:bg-muted/60">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     {subject.kind === 'entity' ? (
                       <EntityIcon icon={type?.icon ?? 'file-text'} color={type?.color} />
@@ -82,7 +83,14 @@ export function CommentsPage() {
                       </span>
                     ) : null}
                   </div>
-                  <p className="line-clamp-2 whitespace-pre-wrap text-sm">{comment.body}</p>
+                  {comment.anchor?.quote ? (
+                    <p className="line-clamp-1 border-l-2 pl-2 text-xs italic text-muted-foreground">
+                      “{comment.anchor.quote}”
+                    </p>
+                  ) : null}
+                  <p className="line-clamp-2 whitespace-pre-wrap text-sm">
+                    {commentPlainText(comment.body)}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {comment.author?.name ?? 'Someone'} · {timeAgo(comment.createdAt)}
                     {replyCount > 0

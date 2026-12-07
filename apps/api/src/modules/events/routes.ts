@@ -58,6 +58,7 @@ export const eventRoutes: FastifyPluginAsyncZod = async (app) => {
     let ended = false;
     const unsubscribe = subscribeWorld(worldId, (event) => {
       if (event.gmOnly && !isGm) return;
+      if (event.userIds && !event.userIds.includes(userId)) return;
       raw.write(`data: ${JSON.stringify(eventPayload(event))}\n\n`);
     });
     const heartbeat = setInterval(

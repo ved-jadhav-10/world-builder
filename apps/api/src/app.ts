@@ -21,6 +21,7 @@ import { wikiRoutes, wikiSettingsRoutes } from './modules/wiki/routes';
 import { webhookRoutes } from './modules/webhooks/routes';
 import { wordCheckRoutes } from './modules/word-check/routes';
 import { commentRoutes } from './modules/comments/routes';
+import { notificationRoutes } from './modules/notifications/routes';
 import { journalRoutes } from './modules/journals/routes';
 import { templateRoutes } from './modules/templates/routes';
 import { diplomacyRoutes } from './modules/diplomacy/routes';
@@ -51,6 +52,13 @@ import { publishActivityDebounced } from './lib/world-events';
 import { requireSession, requireWorldMember } from './plugins/auth-guard';
 import { authRoutes } from './plugins/auth-routes';
 
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** A write that changes nothing in the world (such as marking something read): no activity hint. */
+    noActivity?: boolean;
+  }
+}
+
 /** Everything under /api/worlds/:worldId requires a session and world membership. */
 const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('onRequest', requireSession);
@@ -61,6 +69,7 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
     if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS')
       return;
     if (reply.statusCode < 200 || reply.statusCode >= 300 || !request.world) return;
+    if (request.routeOptions.config.noActivity) return;
     publishActivityDebounced(request.world.id);
   });
   await app.register(eventRoutes);
@@ -88,6 +97,7 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(diplomacyRoutes);
   await app.register(templateRoutes);
   await app.register(commentRoutes);
+  await app.register(notificationRoutes);
   await app.register(journalRoutes);
   await app.register(wordCheckRoutes);
   await app.register(plotRoutes);

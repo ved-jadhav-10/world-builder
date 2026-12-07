@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ANCHOR_CONTEXT, MAX_ANCHOR_QUOTE } from '../comment-anchor';
 import { idSchema } from './common';
 
 export const MAX_COMMENT_LENGTH = 4_000;
@@ -7,8 +8,18 @@ export const MAX_COMMENTS_PER_SUBJECT = 500;
 
 const bodySchema = z.string().trim().min(1, 'Write something first').max(MAX_COMMENT_LENGTH);
 
+/** The passage a new thread is about, as made by `makeAnchor`. */
+export const commentAnchorSchema = z.object({
+  quote: z.string().min(1).max(MAX_ANCHOR_QUOTE),
+  before: z.string().max(ANCHOR_CONTEXT).default(''),
+  after: z.string().max(ANCHOR_CONTEXT).default(''),
+  offset: z.number().int().min(0).max(10_000_000).default(0),
+});
+
 export const commentCreateSchema = z.object({
   body: bodySchema,
+  /** The words this thread is about. Only a comment that starts a thread can have one. */
+  anchor: commentAnchorSchema.nullable().default(null),
   /** The comment being answered. Threads are one level deep, so it must itself start a thread. */
   parentId: idSchema.nullable().default(null),
 });

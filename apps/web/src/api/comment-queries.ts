@@ -1,5 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Comment, CommentCreateInput, CommentUpdateInput, InboxThread } from '@atlas/shared';
+import type {
+  Comment,
+  CommentCreateInput,
+  CommentUpdateInput,
+  InboxThread,
+  MentionablePerson,
+} from '@atlas/shared';
 import { getViewAs } from '@/lib/view-as';
 import { api } from './client';
 
@@ -18,6 +24,19 @@ export const useComments = (worldId: string, subject: CommentSubject, enabled = 
     // view is switching.
     queryFn: async () => (getViewAs() ? [] : api<Comment[]>('GET', subjectPath(worldId, subject))),
     enabled,
+  });
+
+/** Who can be mentioned on this entry or scene: names and ids only. */
+export const useCommentPeople = (worldId: string, subject: CommentSubject, enabled = true) =>
+  useQuery({
+    queryKey: [...commentKey(worldId), 'people', subject.kind, subject.id],
+    queryFn: () =>
+      api<MentionablePerson[]>(
+        'GET',
+        subjectPath(worldId, subject).replace(/\/comments$/, '/comment-people'),
+      ),
+    enabled,
+    staleTime: 60_000,
   });
 
 export const useCommentInbox = (worldId: string, status: 'open' | 'resolved' | 'all') =>

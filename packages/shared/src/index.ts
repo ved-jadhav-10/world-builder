@@ -83,3 +83,6 @@ export * from './azgaar-import';
 export * from './activity';
 export * from './discord';
 export * from './schemas/webhooks';
+export * from './comment-mentions';
+export * from './comment-anchor';
+export * from './schemas/notifications';

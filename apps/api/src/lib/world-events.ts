@@ -6,6 +6,8 @@
  * GM's private roll cannot leak through the stream. Each page refetches through the normal
  * endpoints, which filter by who is asking. `gmOnly` is not sent either; it only decides which
  * streams are told at all (a change nobody but the GM can see is not announced to players).
+ * `userIds` narrows it further, to named people: a hint that someone was notified goes only to
+ * them, so nobody else learns of it, not even its timing.
  *
  * This bus lives in the memory of one process, which is right while the API runs as one
  * instance. With several instances, an event published on one would never reach streams held by
@@ -13,7 +15,7 @@
  * and each instance fans out what it hears to its own listeners) behind the same interface.
  */
 
-export const WORLD_EVENT_TYPES = ['handouts', 'rolls', 'activity'] as const;
+export const WORLD_EVENT_TYPES = ['handouts', 'rolls', 'activity', 'notifications'] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 
 /** What goes over the wire. Exactly this and nothing more. */
@@ -21,9 +23,14 @@ export interface WorldEventPayload {
   type: WorldEventType;
 }
 
-/** What listeners get: the payload, and whether only GMs should be told. */
+/**
+ * What listeners get: the payload, whether only GMs should be told, and, for something meant
+ * for particular people, who. Neither is ever sent over the wire.
+ */
 export interface WorldEvent extends WorldEventPayload {
   gmOnly: boolean;
+  /** When set, only the streams of these people are told; nobody else hears it at all. */
+  userIds?: readonly string[];
 }
 
 export type WorldEventListener = (event: WorldEvent) => void;
@@ -69,9 +76,14 @@ export function setWorldEventBus(next: WorldEventBus) {
 export function publishWorldEvent(
   worldId: string,
   type: WorldEventType,
-  options: { gmOnly?: boolean } = {},
+  options: { gmOnly?: boolean; userIds?: readonly string[] } = {},
 ) {
-  bus.publish(worldId, { type, gmOnly: options.gmOnly ?? false });
+  if (options.userIds && options.userIds.length === 0) return;
+  bus.publish(worldId, {
+    type,
+    gmOnly: options.gmOnly ?? false,
+    ...(options.userIds ? { userIds: [...options.userIds] } : {}),
+  });
 }
 
 export function subscribeWorld(worldId: string, listener: WorldEventListener): () => void {

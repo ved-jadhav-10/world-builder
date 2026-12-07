@@ -399,3 +399,14 @@
 .font-serif.font-bold {
   font-weight: 500;
 }
+
+/* Words a comment thread is about. Drawn over the text, never stored in it. */
+.comment-anchor {
+  background-color: color-mix(in oklab, var(--primary) 16%, transparent);
+  border-bottom: 1.5px solid color-mix(in oklab, var(--primary) 45%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.comment-anchor:hover {
+  background-color: color-mix(in oklab, var(--primary) 28%, transparent);
+}

@@ -9,6 +9,7 @@ const comment = (id: string, createdAt: string, extra: Partial<Comment> = {}): C
   nodeId: null,
   author: { id: 'u1', name: 'Ann' },
   body: id,
+  anchor: null,
   resolvedAt: null,
   editedAt: null,
   createdAt,

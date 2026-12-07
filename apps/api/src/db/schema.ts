@@ -29,6 +29,7 @@ import {
   VISIBILITIES,
   type BoardDoc,
   type CalendarDef,
+  type CommentAnchor,
   type FieldDefinition,
   type GmWidget,
   type LabelledLink,
@@ -946,6 +947,8 @@ export const comments = pgTable(
     }),
     authorId: text('author_id').references(() => user.id, { onDelete: 'set null' }),
     body: text('body').notNull(),
+    /** The words a thread is about (kept here, never in the document); see comment-anchor.ts. */
+    anchor: jsonb('anchor').$type<CommentAnchor>(),
     /** Set on the comment that starts a thread once the thread is marked as dealt with. */
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     editedAt: timestamp('edited_at', { withTimezone: true }),
@@ -956,6 +959,36 @@ export const comments = pgTable(
     index('comments_node_idx').on(t.nodeId, t.createdAt),
     index('comments_world_idx').on(t.worldId, t.resolvedAt),
     check('comments_one_subject_chk', sql`num_nonnulls(${t.entityId}, ${t.nodeId}) = 1`),
+  ],
+);
+
+/**
+ * Something a person should hear about in a world: a mention in a comment, or an answer in a
+ * thread they are in. One row for each person and comment. It holds no text of its own; the
+ * comment and what it is about are read when it is listed, and only while the person can still
+ * see that subject, so a change of visibility or role takes effect straight away.
+ */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    commentId: uuid('comment_id')
+      .notNull()
+      .references(() => comments.id, { onDelete: 'cascade' }),
+    actorId: text('actor_id').references(() => user.id, { onDelete: 'set null' }),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('notifications_user_comment_uq').on(t.userId, t.commentId),
+    index('notifications_user_idx').on(t.userId, t.worldId, t.createdAt),
   ],
 );
 

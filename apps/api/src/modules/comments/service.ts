@@ -1,14 +1,21 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
+  anchorForText,
+  anchorText,
   canSee,
   hasRole,
+  HIDDEN_ANCHOR,
   MAX_COMMENTS_PER_SUBJECT,
+  mentionedUserIds,
+  normalizeCommentMentions,
+  stripSecretBlocks,
   type Audience,
   type Comment,
   type commentCreateSchema,
   type commentUpdateSchema,
   type InboxThread,
+  type MentionablePerson,
   type Role,
 } from '@atlas/shared';
 import { user } from '../../db/auth-schema';
@@ -16,6 +23,12 @@ import type { DbOrTx } from '../../db/client';
 import { comments, entities, manuscriptNodes } from '../../db/schema';
 import { badRequest, conflict, forbidden, notFound } from '../../errors';
 import { visibleTo } from '../../lib/visibility';
+import {
+  announceNotifications,
+  eligibleMembers,
+  notifyForComment,
+  notifyNewMentions,
+} from '../notifications/service';
 
 export type Subject = { kind: 'entity' | 'scene'; id: string };
 
@@ -39,6 +52,7 @@ function toComment({ comment, authorName }: Row): Comment {
     nodeId: comment.nodeId,
     author: comment.authorId ? { id: comment.authorId, name: authorName ?? 'Someone' } : null,
     body: comment.body,
+    anchor: comment.anchor ?? null,
     resolvedAt: comment.resolvedAt?.toISOString() ?? null,
     editedAt: comment.editedAt?.toISOString() ?? null,
     createdAt: comment.createdAt.toISOString(),
@@ -90,6 +104,33 @@ async function assertSubject(db: DbOrTx, worldId: string, subject: Subject, audi
   if (!found || audience !== 'gm') throw notFound('Scene');
 }
 
+/**
+ * The comments with each passage anchor as this audience may have it. The GM side gets them as
+ * written. Anyone else gets the quote only if it is in the article as they are sent it (secret
+ * blocks taken out), with the surrounding words taken from that text too; otherwise the words are
+ * left out and the thread reads as a removed passage. A passage that sits in a secret block is
+ * therefore never quoted to people who cannot read it.
+ */
+async function withAnchorsFor(db: DbOrTx, list: Comment[], audience: Audience): Promise<Comment[]> {
+  if (audience === 'gm') return list;
+  const entityIds = [
+    ...new Set(list.filter((c) => c.anchor && c.entityId).map((c) => c.entityId!)),
+  ];
+  const texts = new Map<string, string>();
+  if (entityIds.length > 0) {
+    const rows = await db
+      .select({ id: entities.id, body: entities.body })
+      .from(entities)
+      .where(inArray(entities.id, entityIds));
+    for (const row of rows) texts.set(row.id, anchorText(stripSecretBlocks(row.body)));
+  }
+  return list.map((c) => {
+    if (!c.anchor) return c;
+    const text = c.entityId ? texts.get(c.entityId) : undefined;
+    return { ...c, anchor: text === undefined ? HIDDEN_ANCHOR : anchorForText(c.anchor, text) };
+  });
+}
+
 export async function listComments(
   db: DbOrTx,
   worldId: string,
@@ -100,7 +141,21 @@ export async function listComments(
   const rows = await selectComments(db)
     .where(subjectWhere(worldId, subject))
     .orderBy(asc(comments.createdAt), asc(comments.id));
-  return rows.map(toComment);
+  return withAnchorsFor(db, rows.map(toComment), audience);
+}
+
+/** The people who can be mentioned on this entry or scene: a name and an id each, never an email. */
+export async function listMentionable(
+  db: DbOrTx,
+  worldId: string,
+  subject: Subject,
+  audience: Audience,
+): Promise<MentionablePerson[]> {
+  await assertSubject(db, worldId, subject, audience);
+  const people = await eligibleMembers(db, worldId, subject);
+  return [...people]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
 export async function createComment(
@@ -111,6 +166,9 @@ export async function createComment(
   input: z.output<typeof commentCreateSchema>,
 ): Promise<Comment> {
   await assertSubject(db, worldId, subject, actor.audience);
+  if (input.anchor && input.parentId) {
+    throw badRequest('Only the start of a thread can point at a passage');
+  }
   if (input.parentId) {
     const [parent] = await db
       .select({ id: comments.id, parentId: comments.parentId })
@@ -126,6 +184,10 @@ export async function createComment(
   if (total >= MAX_COMMENTS_PER_SUBJECT) {
     throw conflict(`There are already ${MAX_COMMENTS_PER_SUBJECT} comments here.`);
   }
+  // Mentions are checked here, never taken on trust: only people who may be told about this
+  // entry or scene stay mentions, and the rest become plain words.
+  const eligible = await eligibleMembers(db, worldId, subject);
+  const { body, ids: mentioned } = normalizeCommentMentions(input.body, eligible);
   const [row] = await db
     .insert(comments)
     .values({
@@ -134,10 +196,25 @@ export async function createComment(
       nodeId: subject.kind === 'scene' ? subject.id : null,
       parentId: input.parentId,
       authorId: actor.userId,
-      body: input.body,
+      body,
+      anchor: input.anchor,
     })
     .returning({ id: comments.id });
-  return getComment(db, worldId, row!.id);
+  const told = await notifyForComment(db, {
+    worldId,
+    commentId: row!.id,
+    actorId: actor.userId,
+    eligible,
+    mentioned,
+    parentId: input.parentId,
+  });
+  announceNotifications(worldId, told);
+  const [created] = await withAnchorsFor(
+    db,
+    [await getComment(db, worldId, row!.id)],
+    actor.audience,
+  );
+  return created!;
 }
 
 async function getRow(db: DbOrTx, worldId: string, id: string): Promise<Row> {
@@ -173,12 +250,18 @@ export async function updateComment(
   const { comment } = await getVisibleRow(db, worldId, id, actor.audience);
   const isAuthor = comment.authorId === actor.userId;
   const set: Partial<typeof comments.$inferInsert> = {};
+  let eligible = new Map<string, string>();
 
   if (input.body !== undefined) {
     // Nobody rewrites what someone else said, not even the owner; they can remove it instead.
     if (!isAuthor) throw forbidden('You can only edit your own comments');
-    if (input.body !== comment.body) {
-      set.body = input.body;
+    const subject: Subject = comment.entityId
+      ? { kind: 'entity', id: comment.entityId }
+      : { kind: 'scene', id: comment.nodeId! };
+    eligible = await eligibleMembers(db, worldId, subject);
+    const cleaned = normalizeCommentMentions(input.body, eligible).body;
+    if (cleaned !== comment.body) {
+      set.body = cleaned;
       set.editedAt = new Date();
     }
   }
@@ -197,7 +280,20 @@ export async function updateComment(
       .set(set)
       .where(and(eq(comments.id, id), eq(comments.worldId, worldId)));
   }
-  return getComment(db, worldId, id);
+  if (set.body !== undefined) {
+    // Only the people this edit adds are told; those mentioned before already were.
+    const before = new Set(mentionedUserIds(comment.body));
+    const told = await notifyNewMentions(db, {
+      worldId,
+      commentId: id,
+      actorId: actor.userId,
+      eligible,
+      added: mentionedUserIds(set.body).filter((who) => !before.has(who)),
+    });
+    announceNotifications(worldId, told);
+  }
+  const [updated] = await withAnchorsFor(db, [await getComment(db, worldId, id)], actor.audience);
+  return updated!;
 }
 
 /** The author, or a co-GM or the owner. Removing the first comment of a thread removes its replies. */
@@ -267,8 +363,9 @@ export async function listInbox(
     .groupBy(comments.parentId);
   const replyCount = new Map(counts.map((c) => [c.parentId, c.replies]));
 
-  return visible.map((row) => ({
-    comment: toComment(row),
+  const shown = await withAnchorsFor(db, visible.map(toComment), audience);
+  return visible.map((row, index) => ({
+    comment: shown[index]!,
     replyCount: replyCount.get(row.comment.id) ?? 0,
     subject: row.comment.entityId
       ? {

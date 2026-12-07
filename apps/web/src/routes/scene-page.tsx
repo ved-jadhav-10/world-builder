@@ -57,8 +57,11 @@ import { Button } from '@/components/ui/button';
 import { Input, Label, Textarea } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { ancestorTitles, useManuscriptTree } from '@/lib/manuscript-tree';
+import { CommentBubble } from '@/components/comment-bubble';
+import { CommentAnchors } from '@/lib/comment-anchors';
 import { MentionHighlight, mentionHighlightKey } from '@/lib/mention-highlight';
 import { sceneBlocks } from '@/lib/revision-text';
+import { useCommentAnchors } from '@/lib/use-comment-anchors';
 import { useDebounced } from '@/lib/use-debounced';
 import { useDates } from '@/lib/use-dates';
 import { cn } from '@/lib/utils';
@@ -286,6 +289,7 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
       }),
       Placeholder.configure({ placeholder: 'Begin the scene…' }),
       MentionHighlight,
+      CommentAnchors,
     ],
     content: (scene.body ?? undefined) as JSONContent | undefined,
     editable: canEdit,
@@ -301,6 +305,9 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
       editor.off('update', onUpdate);
     };
   }, [editor]);
+
+  // Passages the open comment threads are about get a highlight (comments are for the GM side).
+  useCommentAnchors(editor, canEdit ? { kind: 'scene', id: scene.id } : undefined);
 
   // Highlight with the current names; re-runs when entities are added or renamed.
   useEffect(() => {
@@ -583,6 +590,7 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
             <MentionHoverLayer index={indexById} onOpen={openInCodex}>
               <EditorContent editor={editor} />
             </MentionHoverLayer>
+            {canEdit ? <CommentBubble editor={editor} /> : null}
           </div>
         </div>
         {!focusMode ? (
