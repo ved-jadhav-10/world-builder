@@ -1,5 +1,7 @@
 import type { BoardDoc, BoardItem, BoardKind } from './schemas/boards';
 import type { Visibility } from './schemas/common';
+import type { RichTextDoc } from './schemas/entity';
+import { resolveSpoilerBlocks, stripSecretBlocks } from './secret-blocks';
 
 /** A board in a list. */
 export interface BoardSummary {
@@ -33,12 +35,103 @@ export interface BoardImage {
   visibility: Visibility;
 }
 
+/** The start of an entry's article, for an expanded card. Only what the viewer may read. */
+export interface EntryExcerpt {
+  entityId: string;
+  summary: string;
+  /** The first blocks of the article, cut to about {@link EXCERPT_CHARS} characters; null if it has none. */
+  body: RichTextDoc | null;
+  /** Whether the article goes on beyond what is sent. */
+  truncated: boolean;
+}
+
+/** How much of an article an expanded card carries, in characters of text. */
+export const EXCERPT_CHARS = 900;
+/** At most this many excerpts ride along with a board; the rest are asked for as cards open. */
+export const MAX_BOARD_EXCERPTS = 60;
+
 /** A board with everything needed to draw it. Entries and pictures the viewer may not see are absent. */
 export interface Board extends Omit<BoardSummary, 'itemCount' | 'previewImageIds'> {
   version: number;
   doc: BoardDoc;
   entries: Record<string, BoardEntry>;
   images: Record<string, BoardImage>;
+  /** The article starts of expanded entry cards (some may be fetched later, one by one). */
+  excerpts: Record<string, EntryExcerpt>;
+}
+
+interface DocNode {
+  type?: string;
+  text?: string;
+  content?: unknown[];
+  [key: string]: unknown;
+}
+
+const isNode = (value: unknown): value is DocNode => Boolean(value) && typeof value === 'object';
+
+/** The characters of text in a node and everything under it. */
+function textLength(node: unknown): number {
+  if (!isNode(node)) return 0;
+  if (typeof node.text === 'string') return node.text.length;
+  return Array.isArray(node.content)
+    ? node.content.reduce<number>((n, c) => n + textLength(c), 0)
+    : 0;
+}
+
+/** A copy of the node holding at most `budget` characters of text, and how much it kept. */
+function trimNode(node: DocNode, budget: number): { node: DocNode; used: number } {
+  if (typeof node.text === 'string') {
+    if (node.text.length <= budget) return { node, used: node.text.length };
+    return {
+      node: { ...node, text: `${node.text.slice(0, Math.max(0, budget)).trimEnd()}…` },
+      used: budget,
+    };
+  }
+  if (!Array.isArray(node.content)) return { node, used: 0 };
+  const content: unknown[] = [];
+  let used = 0;
+  for (const child of node.content) {
+    if (!isNode(child)) continue;
+    if (used >= budget && textLength(child) > 0) break;
+    const kept = trimNode(child, budget - used);
+    content.push(kept.node);
+    used += kept.used;
+  }
+  return { node: { ...node, content }, used };
+}
+
+/**
+ * The start of an article for an expanded card: whole blocks while they fit in the budget, and the
+ * first block that does not is cut inside. Secret blocks are always left out, and so are spoiler
+ * blocks unless `showSpoilers` (the GM's own copy), where their words stay. Pure, so it can be
+ * tested without a server.
+ */
+export function articleExcerpt(
+  body: RichTextDoc | null,
+  { showSpoilers, chars = EXCERPT_CHARS }: { showSpoilers: boolean; chars?: number },
+): { body: RichTextDoc | null; truncated: boolean } {
+  const opened = stripSecretBlocks(body);
+  const clean = resolveSpoilerBlocks(opened, () => showSpoilers);
+  if (!isNode(clean) || !Array.isArray(clean.content) || textLength(clean) === 0) {
+    return { body: null, truncated: false };
+  }
+  const blocks: unknown[] = [];
+  let used = 0;
+  let truncated = false;
+  for (const block of clean.content) {
+    const length = textLength(block);
+    if (used + length <= chars) {
+      blocks.push(block);
+      used += length;
+      continue;
+    }
+    // The block that does not fit is cut inside, unless the text before it already filled the budget.
+    const kept = trimNode(block as DocNode, Math.max(0, chars - used));
+    if (blocks.length === 0 || used < chars) blocks.push(kept.node);
+    truncated = true;
+    break;
+  }
+  return { body: { ...clean, content: blocks } as RichTextDoc, truncated };
 }
 
 interface Box {

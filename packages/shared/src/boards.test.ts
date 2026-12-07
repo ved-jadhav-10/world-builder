@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  articleExcerpt,
   boardBounds,
   boardForPlayers,
   itemsInFrame,
@@ -131,5 +132,84 @@ describe('paletteFromPixels', () => {
   it('gives fewer colours when the picture has fewer, and none for nothing', () => {
     expect(paletteFromPixels(pixels([10, [10, 10, 10, 255]]), 5)).toEqual(['#0a0a0a']);
     expect(paletteFromPixels([], 5)).toEqual([]);
+  });
+});
+
+describe('entry cards that open', () => {
+  const entry = { ...box, id: 'a', type: 'entry', entityId: E1 };
+
+  it('start closed, and keep the size to go back to', () => {
+    const parsed = boardDocSchema.parse({ items: [entry] });
+    expect(parsed.items[0]).toMatchObject({ expanded: false });
+    expect(parsed.items[0]).not.toHaveProperty('collapsedSize');
+    const open = boardDocSchema.parse({
+      items: [{ ...entry, expanded: true, w: 340, h: 380, collapsedSize: { w: 280, h: 116 } }],
+    });
+    expect(open.items[0]).toMatchObject({ expanded: true, collapsedSize: { w: 280, h: 116 } });
+    expect(
+      boardDocSchema.safeParse({ items: [{ ...entry, collapsedSize: { w: 1, h: 116 } }] }).success,
+    ).toBe(false);
+  });
+});
+
+describe('articleExcerpt', () => {
+  const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const article = (...content: object[]) => ({ type: 'doc' as const, content });
+  const text = (value: unknown) => JSON.stringify(value);
+
+  it('keeps whole blocks while they fit and says when there is more', () => {
+    const short = articleExcerpt(article(para('One.'), para('Two.')), { showSpoilers: false });
+    expect(short).toEqual({ body: article(para('One.'), para('Two.')), truncated: false });
+
+    const long = articleExcerpt(article(para('a'.repeat(60)), para('b'.repeat(60)), para('c')), {
+      showSpoilers: false,
+      chars: 100,
+    });
+    expect(long.truncated).toBe(true);
+    expect(text(long.body)).toContain('a'.repeat(60));
+    expect(text(long.body)).toContain(`${'b'.repeat(40)}…`);
+    expect(text(long.body)).not.toContain('b'.repeat(41));
+    expect(long.body!.content).toHaveLength(2);
+  });
+
+  it('cuts inside a long first block, and inside lists', () => {
+    const cut = articleExcerpt(article(para('x'.repeat(500))), { showSpoilers: false, chars: 50 });
+    expect(cut.truncated).toBe(true);
+    expect(text(cut.body)).toContain(`${'x'.repeat(50)}…`);
+
+    const list = {
+      type: 'bulletList',
+      content: ['one', 'two', 'three'].map((t) => ({ type: 'listItem', content: [para(t)] })),
+    };
+    const listed = articleExcerpt(article(list), { showSpoilers: false, chars: 5 });
+    expect(listed.truncated).toBe(true);
+    expect(text(listed.body)).toContain('one');
+    expect(text(listed.body)).toContain('tw…');
+    expect(text(listed.body)).not.toContain('three');
+  });
+
+  it('never carries a secret block, and spoiler blocks only when asked', () => {
+    const body = article(
+      para('Open.'),
+      { type: 'secretBlock', content: [para('Secretly a spy.')] },
+      { type: 'spoilerBlock', attrs: { chapterId: 'chap' }, content: [para('Dies late.')] },
+    );
+    const player = articleExcerpt(body, { showSpoilers: false });
+    expect(text(player.body)).toContain('Open.');
+    for (const leak of ['Secretly', 'Dies late', 'chap', 'spoilerBlock', 'secretBlock']) {
+      expect(text(player.body)).not.toContain(leak);
+    }
+    const gm = articleExcerpt(body, { showSpoilers: true });
+    expect(text(gm.body)).toContain('Dies late.');
+    expect(text(gm.body)).not.toContain('Secretly');
+    expect(text(gm.body)).not.toContain('chap');
+  });
+
+  it('gives nothing for an empty article or one that is only secret', () => {
+    expect(articleExcerpt(null, { showSpoilers: false })).toEqual({ body: null, truncated: false });
+    expect(articleExcerpt(article(), { showSpoilers: false }).body).toBeNull();
+    const onlySecret = article({ type: 'secretBlock', content: [para('Hidden')] });
+    expect(articleExcerpt(onlySecret, { showSpoilers: false }).body).toBeNull();
+    expect(articleExcerpt(article(para('')), { showSpoilers: false }).body).toBeNull();
   });
 });

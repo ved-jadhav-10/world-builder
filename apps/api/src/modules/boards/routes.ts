@@ -1,5 +1,10 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { boardCreateSchema, boardParamsSchema, boardUpdateSchema } from '@atlas/shared';
+import {
+  boardCreateSchema,
+  boardEntryParamsSchema,
+  boardParamsSchema,
+  boardUpdateSchema,
+} from '@atlas/shared';
 import { db } from '../../db/client';
 import {
   currentAudience,
@@ -8,7 +13,14 @@ import {
   requireAudience,
   requireRole,
 } from '../../plugins/auth-guard';
-import { createBoard, deleteBoard, getBoard, listBoards, updateBoard } from './service';
+import {
+  createBoard,
+  deleteBoard,
+  getBoard,
+  getEntryExcerpt,
+  listBoards,
+  updateBoard,
+} from './service';
 
 /**
  * Boards are the GM's to make and change. A board marked as shared can also be read by players,
@@ -33,6 +45,20 @@ export const boardRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/boards/:id', { schema: { params: boardParamsSchema } }, async (request) =>
     getBoard(db, currentWorldId(request), request.params.id, currentAudience(request)),
+  );
+
+  // The start of an entry's article, for a card that was just expanded.
+  app.get(
+    '/boards/:id/entries/:entityId/excerpt',
+    { schema: { params: boardEntryParamsSchema } },
+    async (request) =>
+      getEntryExcerpt(
+        db,
+        currentWorldId(request),
+        request.params.id,
+        request.params.entityId,
+        currentAudience(request),
+      ),
   );
 
   app.patch(

@@ -2,6 +2,8 @@ import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   MAX_BOARDS,
+  MAX_BOARD_EXCERPTS,
+  articleExcerpt,
   boardForPlayers,
   type Audience,
   type Board,
@@ -10,6 +12,8 @@ import {
   type BoardImage,
   type BoardKind,
   type BoardSummary,
+  type EntryExcerpt,
+  type RichTextDoc,
   type boardCreateSchema,
   type boardUpdateSchema,
 } from '@atlas/shared';
@@ -39,9 +43,48 @@ async function getRow(db: DbOrTx, worldId: string, id: string, audience: Audienc
 const entryIds = (doc: BoardDoc) => [
   ...new Set(doc.items.flatMap((item) => (item.type === 'entry' ? [item.entityId] : []))),
 ];
+/** The entries of cards that are open, in the order they lie on the board. */
+const expandedEntryIds = (doc: BoardDoc) => [
+  ...new Set(
+    doc.items.flatMap((item) => (item.type === 'entry' && item.expanded ? [item.entityId] : [])),
+  ),
+];
 const imageIds = (doc: BoardDoc) => [
   ...new Set(doc.items.flatMap((item) => (item.type === 'image' ? [item.imageId] : []))),
 ];
+
+/**
+ * The starts of articles for the given entries, as the audience may read them: entries they cannot
+ * see are absent, secret blocks never come through, and spoiler blocks are left out for everyone
+ * but the GM (whose copy shows their words). Fields, which can be GM-only, are not part of it.
+ */
+async function excerptsFor(
+  db: DbOrTx,
+  worldId: string,
+  ids: string[],
+  audience: Audience,
+): Promise<Record<string, EntryExcerpt>> {
+  if (ids.length === 0) return {};
+  const rows = await db
+    .select({ id: entities.id, summary: entities.summary, body: entities.body })
+    .from(entities)
+    .where(
+      and(
+        eq(entities.worldId, worldId),
+        inArray(entities.id, ids),
+        isNull(entities.deletedAt),
+        visibleTo(entities.visibility, audience),
+      ),
+    );
+  const result: Record<string, EntryExcerpt> = {};
+  for (const row of rows) {
+    const { body, truncated } = articleExcerpt(row.body as RichTextDoc | null, {
+      showSpoilers: audience === 'gm',
+    });
+    result[row.id] = { entityId: row.id, summary: row.summary, body, truncated };
+  }
+  return result;
+}
 
 /**
  * A board with the entries and pictures its cards point to, as the audience may see them. Entries
@@ -89,6 +132,16 @@ async function toBoard(db: DbOrTx, row: Row, audience: Audience): Promise<Board>
     audience === 'gm'
       ? row.doc
       : boardForPlayers(row.doc, new Set(Object.keys(entries)), new Set(Object.keys(images)));
+  // Only cards the viewer is given (a GM-only card is not on a player's board), and not all of a
+  // huge board at once: the page asks for the rest as it needs them.
+  const excerpts = await excerptsFor(
+    db,
+    row.worldId,
+    expandedEntryIds(doc)
+      .filter((id) => entries[id])
+      .slice(0, MAX_BOARD_EXCERPTS),
+    audience,
+  );
 
   return {
     id: row.id,
@@ -99,6 +152,7 @@ async function toBoard(db: DbOrTx, row: Row, audience: Audience): Promise<Board>
     doc,
     entries,
     images,
+    excerpts,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -140,6 +194,28 @@ export async function getBoard(
   audience: Audience,
 ): Promise<Board> {
   return toBoard(db, await getRow(db, worldId, id, audience), audience);
+}
+
+/**
+ * The start of the article of one card, for a card that has just been opened. The entry must be on
+ * this board in a card the viewer is given, so this cannot be used to read entries in general.
+ */
+export async function getEntryExcerpt(
+  db: DbOrTx,
+  worldId: string,
+  id: string,
+  entityId: string,
+  audience: Audience,
+): Promise<EntryExcerpt> {
+  const board = await getBoard(db, worldId, id, audience);
+  const onBoard = board.doc.items.some(
+    (item) => item.type === 'entry' && item.entityId === entityId,
+  );
+  const excerpt = onBoard
+    ? ((await excerptsFor(db, worldId, [entityId], audience))[entityId] ?? null)
+    : null;
+  if (!excerpt) throw notFound('Entry');
+  return excerpt;
 }
 
 export async function createBoard(

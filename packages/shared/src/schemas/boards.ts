@@ -41,8 +41,22 @@ const base = {
 };
 
 export const boardItemSchema = z.discriminatedUnion('type', [
-  /** A card for an entry of the world. It always shows the entry as it is now. */
-  z.object({ ...base, type: z.literal('entry'), entityId: idSchema }),
+  /**
+   * A card for an entry of the world. It always shows the entry as it is now. An expanded card
+   * also shows the start of the article; `collapsedSize` is the size to go back to.
+   */
+  z.object({
+    ...base,
+    type: z.literal('entry'),
+    entityId: idSchema,
+    expanded: z.boolean().default(false),
+    collapsedSize: z
+      .object({
+        w: z.number().finite().min(24).max(6_000),
+        h: z.number().finite().min(24).max(6_000),
+      })
+      .optional(),
+  }),
   z.object({
     ...base,
     type: z.literal('note'),
@@ -193,3 +207,9 @@ export const boardUpdateSchema = z
 export type BoardUpdateInput = z.input<typeof boardUpdateSchema>;
 
 export const boardParamsSchema = z.object({ worldId: idSchema, id: idSchema });
+
+export const boardEntryParamsSchema = z.object({
+  worldId: idSchema,
+  id: idSchema,
+  entityId: idSchema,
+});

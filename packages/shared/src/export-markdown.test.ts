@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dateToDay, DEFAULT_CALENDAR } from './calendar';
 import { safeName, worldToMarkdown } from './export-markdown';
 import { DEFAULT_RELIEF } from './heightfield';
+import type { BoardDoc } from './schemas/boards';
 import type { WorldExport } from './types';
 
 const day = (year: number, month: number, d: number) =>
@@ -590,6 +591,105 @@ describe('worldToMarkdown', () => {
       }
     }
     expect(broken).toEqual([]);
+  });
+
+  describe('boards', () => {
+    const box = { x: 0, y: 0, w: 100, h: 60 };
+    const board = (
+      id: string,
+      name: string,
+      shared: boolean,
+      items: object[],
+      links: object[] = [],
+    ) => ({
+      id,
+      name,
+      kind: 'canvas' as const,
+      shared,
+      doc: {
+        items: items.map((item) => ({ gmOnly: false, ...item })),
+        links: links.map((link) => ({ label: '', ...link })),
+      } as BoardDoc,
+      createdAt: '',
+      updatedAt: '',
+    });
+    const withBoards = (): WorldExport => ({
+      ...world(),
+      boards: [
+        board(
+          'b1',
+          'Who knows what: a plan?',
+          true,
+          [
+            { ...box, id: 'f', type: 'frame', title: 'The bar', w: 600, h: 400 },
+            { ...box, id: 'c1', type: 'entry', entityId: 'e-mira', x: 20, y: 40 },
+            { ...box, id: 'c2', type: 'entry', entityId: 'e-eel', x: 200, y: 40 },
+            { ...box, id: 'c3', type: 'entry', entityId: 'e-gone', x: 20, y: 200 },
+            { ...box, id: 'n1', type: 'note', text: 'Secret plan', gmOnly: true, x: 200, y: 200 },
+            { ...box, id: 'n2', type: 'note', text: 'Open plan', x: 900, y: 0 },
+          ],
+          [
+            { id: 'l1', from: 'c1', to: 'c2', label: 'owns' },
+            { id: 'l2', from: 'c1', to: 'c3' },
+          ],
+        ),
+        board('b2', 'GM scratch', false, [{ ...box, id: 'n', type: 'note', text: 'Scratch' }]),
+      ],
+    });
+
+    it('writes an outline per board in a Boards folder, linking entries the usual way', () => {
+      const files = byPath(worldToMarkdown(withBoards(), { imagePaths }));
+      const note = files.get('aerth/Boards/Who knows what- a plan-.md')!;
+      expect(note).toBeDefined();
+      expect(
+        note.startsWith(
+          '---\nid: "b1"\nkind: "canvas"\nshared: true\n---\n\n# Who knows what: a plan?',
+        ),
+      ).toBe(true);
+      expect(note).toContain('- Open plan');
+      expect(note).toContain('## The bar');
+      expect(note).toContain('- [[Codex/Character/Mira Vey|Mira Vey]] (Character)');
+      expect(note).toContain(
+        '- [[Codex/Location/The Gilded Eel- a tavern-|The Gilded Eel: a tavern?]] (Location)',
+      );
+      expect(note).toContain('- Secret plan *(GM only)*');
+      expect(note).toContain('## Arrows');
+      expect(note).toContain(
+        'Mira Vey]] → [[Codex/Location/The Gilded Eel- a tavern-|The Gilded Eel: a tavern?]] (owns)',
+      );
+      // The card for an entry that is not in the world is left out, and so is its arrow.
+      expect(note).not.toContain('e-gone');
+      expect(note.match(/→/g)).toHaveLength(1);
+      expect(files.get('aerth/Boards/GM scratch.md')).toContain('shared: false');
+      expect(files.get('aerth/README.md')).toContain('2 boards');
+    });
+
+    it('keeps GM-only boards, items and cards for hidden entries out of a player copy', () => {
+      const data = withBoards();
+      // Even handed the GM's full data by mistake, a player copy filters again.
+      const files = worldToMarkdown(
+        { ...data, entities: data.entities.filter((e) => e.id !== 'e-eel') },
+        { audience: 'player' },
+      );
+      const paths = files.map((f) => f.path);
+      expect(paths).toContain('aerth/Boards/Who knows what- a plan-.md');
+      expect(paths).not.toContain('aerth/Boards/GM scratch.md');
+      const all = files.map((f) => f.content).join('\n');
+      expect(all).not.toContain('Secret plan');
+      expect(all).not.toContain('Scratch');
+      expect(all).not.toContain('GM only');
+      expect(all).not.toContain('shared:');
+      const note = files.find((f) => f.path.endsWith('a plan-.md'))!.content;
+      expect(note).toContain('Open plan');
+      expect(note).not.toContain('Gilded Eel');
+      expect(note).not.toContain('→');
+      expect(files.find((f) => f.path.endsWith('README.md'))!.content).toContain('1 board');
+    });
+
+    it('writes no Boards folder when there are none', () => {
+      const paths = worldToMarkdown(world()).map((f) => f.path);
+      expect(paths.some((path) => path.includes('/Boards/'))).toBe(false);
+    });
   });
 
   it('copes with an empty world', () => {

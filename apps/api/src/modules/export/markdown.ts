@@ -38,7 +38,7 @@ export async function buildMarkdownZip(
     }
   }
 
-  for (const file of worldToMarkdown(data, { imagePaths })) {
+  for (const file of worldToMarkdown(data, { imagePaths, audience })) {
     const note =
       !includeImages && file.path === `${root}/README.md`
         ? `${file.content}\nPictures were left out because they add up to more than ${Math.round(MAX_IMAGE_BYTES_IN_ZIP / 1024 / 1024)} MB. Download them from the gallery.\n`

@@ -1,3 +1,6 @@
+import type { Audience } from './audience';
+import { boardOutline } from './board-markdown';
+import { boardForPlayers } from './boards';
 import { DEFAULT_CALENDAR, dayToDate, formatDate, formatYear } from './calendar';
 import { describeFieldValue } from './fields';
 import { richTextToMarkdown } from './markdown';
@@ -21,6 +24,12 @@ export interface MarkdownFile {
 export interface MarkdownExportOptions {
   /** Gallery image ID -> its path inside the export, for the pictures that are included. */
   imagePaths?: ReadonlyMap<string, string>;
+  /**
+   * Who the copy is for (default: the GM). The data of an audience copy is already limited to what
+   * that audience may see; for anyone but the GM the boards are checked again here, so a board
+   * that is not shared, a GM-only item or a card for a hidden entry can never reach the notes.
+   */
+  audience?: Audience;
 }
 
 // ---- Names and paths ---------------------------------------------------------------------
@@ -488,11 +497,41 @@ export function worldToMarkdown(
     );
   }
 
+  // ---- Boards ----
+  const gmCopy = (options.audience ?? 'gm') === 'gm';
+  const boardsHere = gmCopy ? data.boards : data.boards.filter((board) => board.shared);
+  const pictureIds = new Set(data.gallery.map((image) => image.id));
+  for (const board of [...boardsHere].sort(byName)) {
+    const doc = gmCopy
+      ? board.doc
+      : boardForPlayers(board.doc, new Set(entityById.keys()), pictureIds);
+    const outline = boardOutline(doc, {
+      entryPath: (id) => entityPath.get(id),
+      entryName: (id) => entityById.get(id)?.name,
+      entryType: (id) => {
+        const entity = entityById.get(id);
+        return entity ? typeById.get(entity.typeId)?.name : undefined;
+      },
+      imageEmbed: (id) => (pictureIds.has(id) ? (options.imagePaths?.get(id) ?? null) : undefined),
+      markGmOnly: gmCopy,
+    });
+    const note = frontMatter({
+      id: board.id,
+      kind: board.kind,
+      ...(gmCopy ? { shared: board.shared } : {}),
+    });
+    add(
+      `Boards/${names.unique('Boards', board.name)}.md`,
+      `${note}# ${board.name}\n\n${outline}\n`,
+    );
+  }
+
   // ---- Overview ----
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   add(
     'README.md',
     `# ${data.world.name}\n\n${data.world.description ? `${data.world.description}\n\n` : ''}Exported ${data.exportedAt.slice(0, 10)} from Atlas & Ink.\n\n## What is here\n\n- **Codex/**: ${count(data.entities.length, 'entry', 'entries')}, one note each, in a folder per type\n- **Manuscript/**: ${count(data.manuscript.filter((n) => n.kind === 'scene').length, 'scene', 'scenes')} in reading order (start with Contents)\n- **Atlas/**: ${count(data.atlas.maps.length, 'map', 'maps')} with their pins and shapes (images not included)\n- **Plot/**: ${count(data.plotBoards.length, 'plot board', 'plot boards')}, one note each, beat by beat
+- **Boards/**: ${count(boardsHere.length, 'board', 'boards')}, one outline each (frames, cards, notes and arrows)
 - **Tables/**: ${count(data.rollTables.length, 'rollable table', 'rollable tables')}\n- **Timeline.md** and **Calendar.md**\n- **world.json**: everything above in one file, for a lossless copy\n\nOpen this folder as a vault in Obsidian and the links between notes work. Each note's front-matter says who it is visible to in Atlas & Ink (\`visibility\`), so you can filter before sharing anything.\n`,
   );
   return files;

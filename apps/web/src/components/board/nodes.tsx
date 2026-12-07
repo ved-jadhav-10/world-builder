@@ -1,5 +1,7 @@
 import { Handle, NodeResizer, NodeToolbar, Position, type NodeProps } from '@xyflow/react';
 import {
+  ChevronDown,
+  ChevronUp,
   Copy,
   ExternalLink,
   Eye,
@@ -24,8 +26,10 @@ import {
   type NoteColor,
   type TextSize,
 } from '@atlas/shared';
+import { useEntryExcerpt } from '@/api/board-queries';
 import { imageUrl } from '@/api/gm-queries';
 import { EntityIcon } from '@/components/entity-icon';
+import { RichTextView } from '@/components/rich-text-view';
 import { mediaEmbedFor } from '@/lib/media-embed';
 import { cn } from '@/lib/utils';
 import { useBoardContext, type BoardNode } from './context';
@@ -224,8 +228,19 @@ function InlineText({
 
 function EntryNode({ id, data, selected }: NodeProps<BoardNode>) {
   const item = data.item as ItemOf<'entry'>;
-  const { worldId, base, entries, typeById, editable } = useBoardContext();
+  const { worldId, boardId, base, entries, excerpts, typeById, editable, setExpanded } =
+    useBoardContext();
   const entry = entries[item.entityId];
+  const expanded = Boolean(item.expanded);
+  // An article start that came with the board is used as is; a card opened since asks for its own.
+  const known = excerpts[item.entityId];
+  const asked = useEntryExcerpt(
+    worldId,
+    boardId,
+    item.entityId,
+    Boolean(entry) && expanded && !known,
+  );
+  const excerpt = known ?? asked.data;
   if (!entry) {
     return (
       <Shell id={id} item={item} selected={selected} minWidth={160} minHeight={60}>
@@ -238,13 +253,14 @@ function EntryNode({ id, data, selected }: NodeProps<BoardNode>) {
   }
   const type = typeById.get(entry.typeId);
   const href = `${base}/e/${entry.id}`;
+  const Chevron = expanded ? ChevronUp : ChevronDown;
   return (
     <Shell
       id={id}
       item={item}
       selected={selected}
-      minWidth={160}
-      minHeight={60}
+      minWidth={expanded ? 240 : 160}
+      minHeight={expanded ? 160 : 60}
       hiddenFromPlayers={!canSee('player', entry.visibility)}
       tools={
         <Link
@@ -257,38 +273,92 @@ function EntryNode({ id, data, selected }: NodeProps<BoardNode>) {
       }
     >
       <div
-        className="flex size-full gap-3 overflow-hidden rounded-lg border bg-card p-3 shadow-sm"
+        className="flex size-full flex-col overflow-hidden rounded-lg border bg-card shadow-sm"
         style={type?.color ? { borderTopColor: type.color, borderTopWidth: 3 } : undefined}
       >
-        {entry.portraitId ? (
-          <img
-            src={imageUrl(worldId, entry.portraitId, 'thumbnail')}
-            alt=""
-            draggable={false}
-            className="h-full max-h-28 w-16 shrink-0 rounded object-cover"
-          />
-        ) : null}
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <EntityIcon icon={type?.icon ?? 'file-text'} color={type?.color} className="size-3.5" />
-            <span className="truncate">{type?.name ?? 'Entry'}</span>
-          </p>
-          {editable ? (
-            <p className="truncate font-serif text-xl font-semibold leading-tight">{entry.name}</p>
-          ) : (
-            <Link
-              to={href}
-              className="nodrag block truncate font-serif text-xl font-semibold leading-tight hover:underline"
-            >
-              {entry.name}
-            </Link>
-          )}
-          {entry.summary ? (
-            <p className="mt-1 line-clamp-4 text-[13px] leading-snug text-muted-foreground">
-              {entry.summary}
+        <div className="flex shrink-0 gap-3 p-3">
+          {entry.portraitId ? (
+            <img
+              src={imageUrl(worldId, entry.portraitId, 'thumbnail')}
+              alt=""
+              draggable={false}
+              className="h-full max-h-28 w-16 shrink-0 rounded object-cover"
+            />
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <EntityIcon
+                icon={type?.icon ?? 'file-text'}
+                color={type?.color}
+                className="size-3.5"
+              />
+              <span className="truncate">{type?.name ?? 'Entry'}</span>
             </p>
+            {editable ? (
+              <p className="truncate font-serif text-xl font-semibold leading-tight">
+                {entry.name}
+              </p>
+            ) : (
+              <Link
+                to={href}
+                className="nodrag block truncate font-serif text-xl font-semibold leading-tight hover:underline"
+              >
+                {entry.name}
+              </Link>
+            )}
+            {entry.summary ? (
+              <p
+                className={cn(
+                  'mt-1 text-[13px] leading-snug text-muted-foreground',
+                  !expanded && 'line-clamp-4',
+                )}
+              >
+                {entry.summary}
+              </p>
+            ) : null}
+          </div>
+          {editable ? (
+            <button
+              type="button"
+              aria-label={expanded ? 'Show less of this entry' : 'Show more of this entry'}
+              aria-expanded={expanded}
+              title={expanded ? 'Show less' : 'Show more'}
+              onClick={() => setExpanded(id, !expanded)}
+              className="nodrag -mr-1 -mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <Chevron className="size-4" />
+            </button>
           ) : null}
         </div>
+        {expanded ? (
+          <div className="nowheel flex min-h-0 flex-1 flex-col border-t">
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+              {asked.isError && !excerpt ? (
+                <p className="text-[13px] text-muted-foreground">Could not load the article.</p>
+              ) : !excerpt ? (
+                <p className="text-[13px] text-muted-foreground">Loading…</p>
+              ) : excerpt.body ? (
+                <RichTextView
+                  doc={excerpt.body}
+                  className="prose-ink text-[13px] leading-snug [&_h2]:mt-3 [&_h2]:text-base [&_h3]:mt-3 [&_h3]:text-[15px]"
+                />
+              ) : (
+                <p className="text-[13px] text-muted-foreground">No article yet.</p>
+              )}
+            </div>
+            <div className="nodrag flex shrink-0 items-center gap-2 border-t px-3 py-1.5 text-xs">
+              <Link
+                to={href}
+                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+              >
+                <ExternalLink className="size-3.5" /> Open entry
+              </Link>
+              {excerpt?.truncated ? (
+                <span className="text-muted-foreground">The article goes on.</span>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
     </Shell>
   );

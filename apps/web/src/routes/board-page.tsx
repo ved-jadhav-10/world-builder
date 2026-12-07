@@ -23,6 +23,7 @@ import {
   Frame,
   ImagePlus,
   LayoutGrid,
+  ListPlus,
   Link2,
   LoaderCircle,
   Palette,
@@ -80,18 +81,29 @@ import { DrawLayer } from '@/components/board/draw-layer';
 import { WIDTH_LABELS, strokeColor } from '@/components/board/stroke';
 import { boardNodeTypes } from '@/components/board/node-types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { EntriesPanel } from '@/components/board/entries-panel';
 import { EntityPicker } from '@/components/entity-picker';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Input, Label } from '@/components/ui/inputs';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
+import {
+  ENTRY_DRAG_TYPE,
+  dropPositions,
+  readDraggedEntries,
+  type DraggedEntry,
+} from '@/lib/board-drop';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
 // ---- Between the saved document and what React Flow draws ---------------------------------------
 
 const newId = () => crypto.randomUUID();
+
+/** An entry card closed, and the least size it opens to. */
+const ENTRY_CARD = { w: 280, h: 116 };
+const OPEN_CARD = { w: 340, h: 380 };
 
 function toNode(item: BoardItem, selected = false): BoardNode {
   return {
@@ -188,15 +200,23 @@ const isTyping = (target: EventTarget | null) =>
 
 function AddButton({
   label,
+  active,
   onClick,
   children,
 }: {
   label: string;
+  active?: boolean;
   onClick?: () => void;
   children: ReactNode;
 }) {
   return (
-    <Button variant="ghost" size="sm" onClick={onClick} className="h-8 gap-1.5 px-2">
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn('h-8 gap-1.5 px-2', active && 'bg-accent text-accent-foreground')}
+    >
       {children}
       <span className="hidden sm:inline">{label}</span>
       <span className="sr-only sm:hidden">{label}</span>
@@ -369,6 +389,7 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
   const [labelling, setLabelling] = useState<{ id: string; label: string } | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [drawing, setDrawing] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const [pen, setPen] = useState<{ color: string; width: DrawingWidth }>({
     color: DRAWING_INK,
     width: 4,
@@ -597,6 +618,89 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       addItems([{ ...item, id: newId(), x: item.x + 28, y: item.y + 28 }]);
     },
     [nodes, addItems],
+  );
+
+  /**
+   * Makes a card for each entry. Dropped at a point they are laid out around it; added from a
+   * button, a single card goes to the nearest free spot in view and several are laid out around
+   * the middle of the view.
+   */
+  const placeEntries = useCallback(
+    (picked: DraggedEntry[], at?: { x: number; y: number }) => {
+      const fresh = picked.filter(
+        (entry, index) => picked.findIndex((e) => e.id === entry.id) === index,
+      );
+      if (fresh.length === 0) return;
+      const size = { w: ENTRY_CARD.w, h: ENTRY_CARD.h };
+      let spots: { x: number; y: number }[];
+      if (!at && fresh.length === 1) {
+        spots = [centre(size.w, size.h)];
+      } else {
+        const rect = wrapper.current?.getBoundingClientRect();
+        const middle =
+          at ??
+          flow.screenToFlowPosition({
+            x: (rect?.left ?? 0) + (rect?.width ?? 800) / 2,
+            y: (rect?.top ?? 0) + (rect?.height ?? 600) / 2,
+          });
+        spots = dropPositions(fresh.length, middle, size);
+      }
+      const added = addItems(
+        fresh.map((entry, index) => ({
+          id: newId(),
+          type: 'entry' as const,
+          entityId: entry.id,
+          expanded: false,
+          gmOnly: false,
+          ...size,
+          ...spots[index]!,
+        })),
+      );
+      if (!added) return;
+      setEntries((known) => {
+        const next = { ...known };
+        for (const entry of fresh) {
+          next[entry.id] ??= {
+            id: entry.id,
+            name: entry.name,
+            typeId: entry.typeId,
+            summary: entry.summary ?? '',
+            portraitId: null,
+            // Not known when it came from a search: the GM's marks are right after a reload.
+            visibility: entry.visibility ?? 'player',
+          };
+        }
+        return next;
+      });
+    },
+    [centre, addItems, flow],
+  );
+
+  const setExpanded = useCallback(
+    (id: string, open: boolean) =>
+      setNodes((all) =>
+        all.map((node) => {
+          if (node.id !== id || node.data.item.type !== 'entry') return node;
+          const now = toItem(node) as Extract<BoardItem, { type: 'entry' }>;
+          const next = open
+            ? {
+                ...now,
+                expanded: true,
+                collapsedSize: { w: now.w, h: now.h },
+                w: Math.max(now.w, OPEN_CARD.w),
+                h: Math.max(now.h, OPEN_CARD.h),
+              }
+            : {
+                ...now,
+                expanded: false,
+                w: now.collapsedSize?.w ?? ENTRY_CARD.w,
+                h: now.collapsedSize?.h ?? ENTRY_CARD.h,
+                collapsedSize: undefined,
+              };
+          return { ...node, width: next.w, height: next.h, data: { item: next } };
+        }),
+      ),
+    [setNodes],
   );
 
   /** A finished stroke becomes an item of its own. It is not selected, so drawing carries on. */
@@ -873,6 +977,15 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
   // ---- Dropping and pasting ----
   const onDrop = (event: DragEvent) => {
     if (!editable) return;
+    const dragged = event.dataTransfer.getData(ENTRY_DRAG_TYPE);
+    if (dragged) {
+      event.preventDefault();
+      placeEntries(
+        readDraggedEntries(dragged),
+        flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+      );
+      return;
+    }
     const files = Array.from(event.dataTransfer.files);
     const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
     if (files.length > 0) {
@@ -935,19 +1048,24 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
   const context: BoardContextValue = useMemo(
     () => ({
       worldId: world.id,
+      boardId: initial.id,
       base,
       editable,
       shared,
       entries,
       images,
+      excerpts: initial.excerpts,
       typeById,
       update,
       remove,
       duplicate,
+      setExpanded,
       pullColours: (id) => void pullColours(id),
     }),
     [
       world.id,
+      initial.id,
+      initial.excerpts,
       base,
       editable,
       shared,
@@ -957,10 +1075,18 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       update,
       remove,
       duplicate,
+      setExpanded,
       pullColours,
     ],
   );
 
+  const onBoard = useMemo(
+    () =>
+      new Set(
+        nodes.flatMap((node) => (node.data.item.type === 'entry' ? [node.data.item.entityId] : [])),
+      ),
+    [nodes],
+  );
   const pictureCount = nodes.filter((node) => node.type === 'image').length;
   // Pictures on the board that players may not see, though the item is not marked as kept back.
   const heldPictures = [
@@ -1110,7 +1236,12 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       <div
         ref={wrapper}
         className="relative min-h-0 flex-1"
-        onDragOver={(event) => editable && event.preventDefault()}
+        onDragOver={(event) => {
+          if (!editable) return;
+          event.preventDefault();
+          if (event.dataTransfer.types.includes(ENTRY_DRAG_TYPE))
+            event.dataTransfer.dropEffect = 'copy';
+        }}
         onDrop={onDrop}
       >
         <BoardContext.Provider value={context}>
@@ -1166,33 +1297,15 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
                         <span className="sr-only sm:hidden">Entry</span>
                       </Button>
                     }
-                    onSelect={(entity) => {
-                      setEntries((known) =>
-                        known[entity.id]
-                          ? known
-                          : {
-                              ...known,
-                              [entity.id]: {
-                                ...entity,
-                                summary: '',
-                                portraitId: null,
-                                visibility: 'player',
-                              },
-                            },
-                      );
-                      addItems([
-                        {
-                          id: newId(),
-                          type: 'entry',
-                          entityId: entity.id,
-                          gmOnly: false,
-                          w: 280,
-                          h: 116,
-                          ...centre(280, 116),
-                        },
-                      ]);
-                    }}
+                    onSelect={(entity) => placeEntries([entity])}
                   />
+                  <AddButton
+                    label="Entry list"
+                    active={listOpen}
+                    onClick={() => setListOpen((open) => !open)}
+                  >
+                    <ListPlus />
+                  </AddButton>
                   <AddButton
                     label="Note"
                     onClick={() =>
@@ -1354,6 +1467,14 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
             ) : null}
           </ReactFlow>
         </BoardContext.Provider>
+
+        {editable && listOpen ? (
+          <EntriesPanel
+            onAdd={(picked) => placeEntries(picked)}
+            onClose={() => setListOpen(false)}
+            onBoard={onBoard}
+          />
+        ) : null}
 
         {empty ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
