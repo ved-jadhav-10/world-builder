@@ -31,7 +31,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **More built-in types:** Religion, Language, Magic or Tech System and Glossary Term, with ready-made fields, added to new and existing worlds (M19).
 - [x] **Relationship graph and family trees**, generated from relationship data (M10). Dragging nodes (kept per browser) and aunts, uncles and cousins in the tree (M72).
 - [x] **Arc tracker** showing how a name, details and links change across chapters or scenes, powered by progressions (M26).
-- [x] **Plot board** (a grid of beats by storylines with cards) and **structure templates** (Three-Act, Save the Cat, Hero's Journey, Kishōtenketsu) (M11). Still to do: the multi-thread timeline view over in-world time [v1].
+- [x] **Plot board** (a grid of beats by storylines with cards) and **structure templates** (Three-Act, Save the Cat, Hero's Journey, Kishōtenketsu) (M11), and the **multi-thread timeline view** over in-world time (M77).
 - [x] **Faction diplomacy scores** (−100 to +100, shown as a web) (M27).
 - [x] **Version history** per entry and per scene with a word-level comparison, named versions and restore (M14). Still to do: history for chapters and other records, and partial restore [v1].
 - [x] **Comments** on entries and scenes, with replies, resolving and a comments page (M23). Still to do: notifications and mentions, comments on a passage of text [v1].

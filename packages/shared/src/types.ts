@@ -619,9 +619,19 @@ export interface PlotBoard {
     title: string;
     text: string;
     sceneId: string | null;
+    /** The linked scene's title and in-world time, so the timeline view can place the card. */
+    scene: PlotCardScene | null;
     color: string | null;
   }[];
   updatedAt: string;
+}
+
+/** What a plot card knows about its scene. `day` is null when the scene has no in-world day. */
+export interface PlotCardScene {
+  title: string;
+  day: number | null;
+  /** The scene's free-text time note, such as "the morning after the storm". */
+  dateNote: string;
 }
 
 // ---- The continuity checker ---------------------------------------------------------------------

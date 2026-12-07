@@ -88,9 +88,15 @@ export async function getBoard(db: DbOrTx, worldId: string, boardId: string): Pr
         title: plotCards.title,
         text: plotCards.text,
         sceneId: plotCards.sceneId,
+        sceneTitle: manuscriptNodes.title,
+        sceneDay: manuscriptNodes.inWorldDay,
+        sceneDateNote: manuscriptNodes.inWorldDate,
         color: plotCards.color,
       })
       .from(plotCards)
+      // Boards are the GM's own workspace (the routes enforce it), so the scene's title and
+      // time go with the card, which is what places it on the timeline view.
+      .leftJoin(manuscriptNodes, eq(manuscriptNodes.id, plotCards.sceneId))
       .where(eq(plotCards.boardId, boardId))
       .orderBy(asc(plotCards.sortOrder), asc(plotCards.createdAt), asc(plotCards.id)),
   ]);
@@ -100,7 +106,13 @@ export async function getBoard(db: DbOrTx, worldId: string, boardId: string): Pr
     templateKey: board.templateKey,
     beats,
     threads,
-    cards,
+    cards: cards.map(({ sceneTitle, sceneDay, sceneDateNote, ...card }) => ({
+      ...card,
+      scene:
+        card.sceneId && sceneTitle !== null
+          ? { title: sceneTitle, day: sceneDay, dateNote: sceneDateNote ?? '' }
+          : null,
+    })),
     updatedAt: board.updatedAt.toISOString(),
   };
 }

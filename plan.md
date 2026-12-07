@@ -886,6 +886,18 @@ All built; each has a "done" section below: **M2** Manuscript, **M3** Atlas, **M
 - **Web:** "Move to another type…" on the entry page (disabled with unsaved edits) and in the bulk bar when every picked entry is one type. A new search page `/w/:slug/search?q=&type=`, reached from "See all results" in the quick search window, has the same Select mode and bulk bar as a type's list (shared `useBulkSelection`, `SelectButton`, `BulkPanel`, `EntityRow`); players never see Select.
 - **Tests:** 22 shared (mapping), 18 API (permissions, other worlds, trashed, cap, GM-only, versions and restore, progressions, atomicity); full API suite on the branch (638).
 - **Deferred:** moving mixed types at once, map results on the search page, a bulk undo, remapping date labels (the days stay), and versions kept before M70 restored after a move (they have no type, so the new type's schema drops fields it lacks).
+- **Checked in Chrome** with M66 and M71 to M73: a refetch of the dialog's preview after a move was refused with a 400 and is now left out.
+
+## Milestone 77 (Plot board timeline view): done
+
+- **The view:** a plot board has a second view, **Grid | Timeline**, remembered per board in the browser (with the story-order toggle and the calendar choice). Each storyline is a lane; a card sits on a shared in-world time axis at the day of its linked scene, labelled in the world's calendar (negative days included). Clicking a card opens the same card dialog as the grid.
+- **Where a card's date comes from:** cards have no date of their own. The board's GET now carries each card's scene title, in-world day and date note (`scene`), so nothing new is fetched. Boards stay GM-view only, so a scene's title and date reach nobody else; players, readers and previews get 403 and their exports leave plot boards out.
+- **Layout (`packages/shared/src/plot-timeline.ts`, pure):** one column per distinct day, at least a card apart. Gaps up to about 100 days are drawn to scale; longer ones are squeezed to a fixed width with a break marker and "about 340 years later". Cards on the same day in the same lane stack in story order. Cards with no scene, or a scene with no day, wait in an **Undated** tray in their lane with the reason; none are dropped.
+- **Story order:** a toggle numbers each lane's cards by beat and draws arrows between them; a dashed amber arrow means the story steps back in time, so non-linear telling is visible.
+- **Dating:** the canvas is read-only. A card with a scene has **Set in-world date** (in its dialog and in the list), which warns that it changes the scene in the manuscript and every card linked to it, and saves through the existing scene endpoint.
+- **Navigation and access:** pan, wheel, buttons and pinch through `usePanZoom`, plus Fit. Cards are real buttons inside the SVG. **Timeline as a list** gives each lane in chronological order with its undated cards, and is the only view on phones. A world with no calendar of its own gets a note linking to the calendar settings; extra calendars add a "Write dates in" select.
+- **Verified:** 18 layout tests, 3 preference tests, 5 API tests (scene fields, following a scene's date change, a deleted scene, 403s and no leaks, another world's scene).
+- **Deferred:** dragging a card along the axis to date its scene, auto-panning to a focused card off screen, wrapping a long undated tray, the scene's word count and status on a card, an in-world "today" marker.
 
 ## Roadmap: what's left
 

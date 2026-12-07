@@ -500,3 +500,146 @@ describe('cards', () => {
     );
   });
 });
+
+describe('cards on the timeline view', () => {
+  /** A book > chapter > scene, with the scene given an in-world day and note. */
+  async function scene(
+    ctx: Pick<Awaited<ReturnType<typeof setup>>, 'api' | 'w'>,
+    title: string,
+    fields: { inWorldDay?: number | null; inWorldDate?: string } = {},
+  ) {
+    const { api, w } = ctx;
+    const book = (
+      await api.post(`${w}/manuscript/nodes`, { kind: 'book', title: `Book of ${title}` })
+    ).json<ManuscriptNode>();
+    const chapter = (
+      await api.post(`${w}/manuscript/nodes`, {
+        kind: 'chapter',
+        title: 'Ch 1',
+        parentId: book.id,
+      })
+    ).json<ManuscriptNode>();
+    const res = await api.post(`${w}/manuscript/nodes`, {
+      kind: 'scene',
+      title,
+      parentId: chapter.id,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const created = res.json<ManuscriptNode>();
+    if (Object.keys(fields).length === 0) return created;
+    // The date is set afterwards, as the scene page does.
+    const patched = await api.patch(`${w}/manuscript/nodes/${created.id}`, fields);
+    expect(patched.statusCode, patched.body).toBe(200);
+    return created;
+  }
+
+  it('carries the linked scene’s title, day and note, and null when there is no scene', async () => {
+    const ctx = await setup();
+    const { api, w, board, card, ok } = ctx;
+    const dated = await scene(ctx, 'The coronation', {
+      inWorldDay: -1200,
+      inWorldDate: 'at dawn',
+    });
+    const undated = await scene(ctx, 'A quiet night');
+    let b = await board();
+    b = await card(b, 'Crown');
+    b = await card(b, 'Night');
+    b = await card(b, 'Unwritten');
+    const [crown, night, unwritten] = b.cards;
+    await api.patch(`${w}/plot/${b.id}/cards/${crown!.id}`, { sceneId: dated.id });
+    b = await ok(await api.patch(`${w}/plot/${b.id}/cards/${night!.id}`, { sceneId: undated.id }));
+    const byTitle = (title: string) => b.cards.find((c) => c.title === title)!;
+    expect(byTitle('Crown').scene).toEqual({
+      title: 'The coronation',
+      day: -1200,
+      dateNote: 'at dawn',
+    });
+    expect(byTitle('Night').scene).toEqual({ title: 'A quiet night', day: null, dateNote: '' });
+    expect(byTitle('Unwritten')).toMatchObject({ sceneId: null, scene: null });
+    expect(unwritten).toBeDefined();
+    // The board's own GET says the same.
+    const fresh = await ok(await api.get(`${w}/plot/${b.id}`));
+    expect(fresh.cards.find((c) => c.title === 'Crown')!.scene!.day).toBe(-1200);
+  });
+
+  it('follows the scene: a new day or title shows at once, and a deleted scene drops out', async () => {
+    const ctx = await setup();
+    const { api, w, board, card, ok } = ctx;
+    const s = await scene(ctx, 'Siege', { inWorldDay: 10 });
+    let b = await card(await board(), 'Siege card');
+    b = await ok(await api.patch(`${w}/plot/${b.id}/cards/${b.cards[0]!.id}`, { sceneId: s.id }));
+    expect(b.cards[0]!.scene!.day).toBe(10);
+    await api.patch(`${w}/manuscript/nodes/${s.id}`, { inWorldDay: 0, title: 'The siege' });
+    b = await ok(await api.get(`${w}/plot/${b.id}`));
+    expect(b.cards[0]!.scene).toMatchObject({ title: 'The siege', day: 0 });
+    await api.patch(`${w}/manuscript/nodes/${s.id}`, { inWorldDay: null });
+    b = await ok(await api.get(`${w}/plot/${b.id}`));
+    expect(b.cards[0]!.scene!.day).toBeNull();
+    await api.delete(`${w}/manuscript/nodes/${s.id}`);
+    b = await ok(await api.get(`${w}/plot/${b.id}`));
+    expect(b.cards[0]).toMatchObject({ sceneId: null, scene: null });
+  });
+
+  it('answers every board change with the scene fields too', async () => {
+    const ctx = await setup();
+    const { api, w, board, card, ok } = ctx;
+    const s = await scene(ctx, 'Flight', { inWorldDay: 77 });
+    let b = await board();
+    b = await ok(
+      await api.post(`${w}/plot/${b.id}/cards`, {
+        beatId: b.beats[0]!.id,
+        threadId: b.threads[0]!.id,
+        title: 'Flight card',
+        sceneId: s.id,
+      }),
+    );
+    expect(b.cards[0]!.scene!.day).toBe(77);
+    b = await ok(
+      await api.post(`${w}/plot/${b.id}/cards/${b.cards[0]!.id}/move`, {
+        beatId: b.beats[0]!.id,
+        threadId: b.threads[0]!.id,
+        index: 0,
+      }),
+    );
+    expect(b.cards[0]!.scene!.title).toBe('Flight');
+    b = await card(b, 'Another');
+    expect(b.cards.find((c) => c.title === 'Flight card')!.scene!.day).toBe(77);
+  });
+
+  it('shows a scene’s title and date to nobody but the GM’s view', async () => {
+    const ctx = await setup();
+    const { api, w, board, card, ok, player, reader, coGm, cookie } = ctx;
+    const s = await scene(ctx, 'The hidden betrayal', { inWorldDay: 4242 });
+    let b = await card(await board(), 'Betrayal');
+    b = await ok(await api.patch(`${w}/plot/${b.id}/cards/${b.cards[0]!.id}`, { sceneId: s.id }));
+    for (const other of [player.api, reader.api]) {
+      const res = await other.get(`${w}/plot/${b.id}`);
+      expect(res.statusCode).toBe(403);
+      expect(res.body).not.toContain('The hidden betrayal');
+      expect(res.body).not.toContain('4242');
+      expect((await other.get(`${w}/plot`)).body).not.toContain('The hidden betrayal');
+    }
+    const preview = apiClient(app, cookie, { 'x-view-as': 'player' });
+    const previewed = await preview.get(`${w}/plot/${b.id}`);
+    expect(previewed.statusCode).toBe(403);
+    expect(previewed.body).not.toContain('The hidden betrayal');
+    // A co-GM sees what the GM sees.
+    const theirs = await ok(await coGm.api.get(`${w}/plot/${b.id}`));
+    expect(theirs.cards[0]!.scene).toMatchObject({ title: 'The hidden betrayal', day: 4242 });
+    // The player's own export leaves plot boards out altogether.
+    const exported = await player.api.get(`${w}/export`);
+    expect(exported.body).not.toContain('The hidden betrayal');
+  });
+
+  it('cannot read another world’s scene through a card', async () => {
+    const ctx = await setup();
+    const other = await signUpWithWorld(app, 'Elsewhere');
+    const theirs = await scene(other, 'Their secret', { inWorldDay: 9 });
+    const b = await ctx.card(await ctx.board(), 'Mine');
+    const res = await ctx.api.patch(`${ctx.w}/plot/${b.id}/cards/${b.cards[0]!.id}`, {
+      sceneId: theirs.id,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).not.toContain('Their secret');
+  });
+});

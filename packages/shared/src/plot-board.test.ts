@@ -22,6 +22,7 @@ const board = (): PlotBoard => ({
     title,
     text: '',
     sceneId: null,
+    scene: null,
     color: null,
   })),
 });

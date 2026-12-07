@@ -3,7 +3,10 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowDown,
+  CalendarClock,
   ClipboardList,
+  GanttChart,
+  LayoutGrid,
   Link2,
   Plus,
   Trash2,
@@ -28,10 +31,13 @@ import {
   usePlotBoards,
 } from '@/api/plot-queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { PlotTimeline, SceneDateDialog } from '@/components/plot-timeline';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { FieldError, Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
+import { useDates } from '@/lib/use-dates';
+import { usePlotViewPrefs } from '@/lib/plot-view-prefs';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
@@ -271,6 +277,7 @@ function CardDialog({
 }) {
   const { base } = useWorld();
   const { world } = useWorld();
+  const dates = useDates();
   const { data: nodes } = useManuscript(world.id);
   const existing = editing.kind === 'card' ? board.cards.find((c) => c.id === editing.id) : null;
   const [title, setTitle] = useState(existing?.title ?? '');
@@ -284,6 +291,7 @@ function CardDialog({
     existing?.threadId ?? (editing.kind === 'new-card' ? editing.threadId : ''),
   );
   const [error, setError] = useState<string>();
+  const [dating, setDating] = useState(false);
 
   const scenes = useMemo(() => {
     const byId = new Map((nodes ?? []).map((n) => [n.id, n]));
@@ -399,12 +407,30 @@ function CardDialog({
               ))}
             </NativeSelect>
             {sceneId ? (
-              <Link
-                to={`${base}/manuscript/s/${sceneId}`}
-                className="inline-flex items-center gap-1 text-xs underline"
-              >
-                <Link2 className="size-3" /> Open the scene
-              </Link>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <Link
+                  to={`${base}/manuscript/s/${sceneId}`}
+                  className="inline-flex items-center gap-1 text-xs underline"
+                >
+                  <Link2 className="size-3" /> Open the scene
+                </Link>
+                {existing?.sceneId === sceneId ? (
+                  <button
+                    type="button"
+                    onClick={() => setDating(true)}
+                    className="inline-flex items-center gap-1 text-xs underline"
+                  >
+                    <CalendarClock className="size-3" /> Set in-world date
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {existing ? (
+              <p className="text-xs text-muted-foreground">
+                {existing.scene?.day != null
+                  ? `Sits on the timeline at ${dates.date(existing.scene.day)}.`
+                  : 'Not on the timeline yet: link a scene that has an in-world date.'}
+              </p>
             ) : null}
           </div>
           <div className="space-y-1.5">
@@ -436,6 +462,9 @@ function CardDialog({
             </Button>
           </DialogFooter>
         </form>
+        {dating && existing ? (
+          <SceneDateDialog card={existing} onClose={() => setDating(false)} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -688,6 +717,8 @@ function Board({ board }: { board: PlotBoard }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [name, setName] = useState(board.name);
+  const [prefs, setPrefs] = usePlotViewPrefs(world.id, board.id);
+  const timeline = prefs.view === 'timeline';
 
   const dropOn = (event: DragEvent, beatId: string, threadId: string, index: number) => {
     event.preventDefault();
@@ -733,6 +764,24 @@ function Board({ board }: { board: PlotBoard }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <div role="group" aria-label="View" className="inline-flex rounded-lg border p-0.5">
+            {(
+              [
+                ['grid', 'Grid', LayoutGrid],
+                ['timeline', 'Timeline', GanttChart],
+              ] as const
+            ).map(([view, label, Icon]) => (
+              <Button
+                key={view}
+                variant={prefs.view === view ? 'default' : 'ghost'}
+                size="sm"
+                aria-pressed={prefs.view === view}
+                onClick={() => setPrefs({ view })}
+              >
+                <Icon /> {label}
+              </Button>
+            ))}
+          </div>
           <Button variant="outline" onClick={() => setEditing({ kind: 'new-beat' })}>
             <Plus /> Beat
           </Button>
@@ -757,7 +806,18 @@ function Board({ board }: { board: PlotBoard }) {
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border bg-card">
+      {timeline ? (
+        <PlotTimeline
+          board={board}
+          storyOrder={prefs.storyOrder}
+          onStoryOrder={(storyOrder) => setPrefs({ storyOrder })}
+          calendarId={prefs.calendarId}
+          onCalendarId={(calendarId) => setPrefs({ calendarId })}
+          onOpenCard={(id) => setEditing({ kind: 'card', id })}
+        />
+      ) : null}
+
+      <div className={cn('overflow-x-auto rounded-xl border bg-card', timeline && 'hidden')}>
         <div
           className="grid min-w-max"
           style={{ gridTemplateColumns: columns }}
@@ -799,7 +859,7 @@ function Board({ board }: { board: PlotBoard }) {
           ))}
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className={cn('text-xs text-muted-foreground', timeline && 'hidden')}>
         Drag a card to another cell to move it, or open it to change its beat and storyline. Click a
         beat or storyline to rename, reorder or delete it.
       </p>

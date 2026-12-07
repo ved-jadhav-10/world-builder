@@ -12,6 +12,7 @@ import {
   type PlotThreadInput,
 } from '@atlas/shared';
 import { api } from './client';
+import { useUpdateNode } from './manuscript-queries';
 
 export const plotKeys = {
   list: (worldId: string) => ['plot', worldId] as const,
@@ -133,4 +134,19 @@ export function usePlotActions(worldId: string, boardId: string) {
       onSuccess: keep,
     }),
   };
+}
+
+/**
+ * Sets the in-world day of a card's scene, which is what places the card on the timeline view.
+ * It edits the manuscript, so the board (which carries the scene's day) and the timeline read
+ * again afterwards.
+ */
+export function useSetSceneDate(worldId: string) {
+  const qc = useQueryClient();
+  const update = useUpdateNode(worldId);
+  return useMutation({
+    mutationFn: ({ sceneId, day }: { sceneId: string; day: number | null }) =>
+      update.mutateAsync({ id: sceneId, inWorldDay: day }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: plotKeys.list(worldId) }),
+  });
 }

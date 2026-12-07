@@ -310,6 +310,7 @@ function world(): WorldExport {
             title: 'Mira counts ships',
             text: 'Her routine.\nThe missing ship.',
             sceneId: null,
+            scene: null,
             color: null,
           },
           {
@@ -319,6 +320,7 @@ function world(): WorldExport {
             title: 'A stranger',
             text: '',
             sceneId: 'a-scene-that-was-deleted',
+            scene: null,
             color: null,
           },
         ],
