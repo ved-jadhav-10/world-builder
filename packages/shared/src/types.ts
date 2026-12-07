@@ -14,6 +14,7 @@ import type { WordCheck } from './word-check';
 import type { ProgressionChanges } from './schemas/progression';
 import type { Role, Visibility } from './schemas/common';
 import type { RevisionKind } from './schemas/revisions';
+import type { DocSegment, PartChange } from './revision-merge';
 import type { FieldDefinition } from './schemas/entity-type';
 import type { EntitySort, RichTextDoc } from './schemas/entity';
 import type { InviteRole } from './schemas/member';
@@ -683,8 +684,75 @@ export interface SceneRevisionContent {
   body: RichTextDoc | null;
 }
 
+/** A chapter has no text of its own: its title and synopsis are what its version keeps. */
+export interface ChapterRevisionContent {
+  title: string;
+  summary: string;
+}
+
 export interface RevisionDetail<Content> extends RevisionSummary {
   content: Content;
+}
+
+/**
+ * A version set against what is there now, for picking parts to bring back. `base` identifies the
+ * current text it was made against and goes back with the pick.
+ */
+export interface RevisionComparison {
+  base: string;
+  /** The body, as unchanged runs and numbered changes (the numbers a pick refers to). */
+  segments: DocSegment[];
+  /** Titles, names, fields and dates that differ, one value each. */
+  parts: PartChange[];
+  /** False when the version is of another entry type, so its fields cannot come back. */
+  sameType: boolean;
+}
+
+/** One entry in a chapter's timeline: a saved version of the chapter itself or of a scene in it. */
+export interface ChapterHistoryEntry {
+  /** The version's id. */
+  id: string;
+  kind: RevisionKind;
+  label: string;
+  createdAt: string;
+  author: string | null;
+  nodeId: string;
+  nodeKind: 'chapter' | 'scene';
+  /** What the scene or chapter is called now, and what it was called then. */
+  nodeTitle: string;
+  title: string;
+  words: number;
+}
+
+/** A scene that differs from how it read at a point in the chapter's history. */
+export interface ChapterSceneComparison {
+  sceneId: string;
+  /** The scene's title now. */
+  title: string;
+  /** The version of it in force at that point, and when that was made. */
+  versionId: string;
+  versionAt: string;
+  comparison: RevisionComparison;
+}
+
+/** The chapter as it read at a point in time, against now. */
+export interface ChapterComparison {
+  at: string;
+  /** The chapter's own title and summary then, when they differ. */
+  chapter: { versionId: string; comparison: RevisionComparison } | null;
+  /** Only the scenes that differ, in the order they are in now. */
+  scenes: ChapterSceneComparison[];
+  /** Scenes that read the same as now (or have never been changed). */
+  unchanged: number;
+  /** Scenes that did not exist yet at that point. A restore leaves them alone. */
+  createdLater: { id: string; title: string }[];
+}
+
+/** What bringing back a chapter (or parts of it) did. */
+export interface ChapterRestoreResult {
+  restoredScenes: Scene[];
+  chapterRestored: boolean;
+  createdLater: { id: string; title: string }[];
 }
 
 export interface WritingSprint {

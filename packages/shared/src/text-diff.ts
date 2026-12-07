@@ -19,7 +19,7 @@ export interface DiffBlock {
 }
 
 /** Longest common subsequence of two lists, as the matched index pairs in order. */
-function commonPairs<T>(a: readonly T[], b: readonly T[]): [number, number][] {
+export function commonPairs<T>(a: readonly T[], b: readonly T[]): [number, number][] {
   // Lines that start or end the same need no table.
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;

@@ -303,7 +303,7 @@ describe('version history of scenes', () => {
     expect(after.some((v) => v.kind === 'restore')).toBe(true);
   });
 
-  it('records a changed title and summary, but not a chapter’s', async () => {
+  it('records a changed title and summary of a scene, and keeps a chapter’s apart', async () => {
     const { scene, api, w, history, chapter } = await setup();
     const s = await scene('Docks');
     await api.patch(`${w}/manuscript/nodes/${s.id}`, { title: 'The Docks at Dawn' });

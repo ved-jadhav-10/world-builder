@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   Entity,
   EntityRevisionContent,
+  RevisionComparison,
   RevisionDetail,
+  RevisionPartsInput,
   RevisionSummary,
   Scene,
   SceneRevisionContent,
@@ -92,6 +94,45 @@ export function useRestoreRevision(worldId: string, subject: HistorySubject, id:
       else qc.setQueryData(manuscriptKeys.scene(worldId, id), restored);
       void qc.invalidateQueries({ queryKey: revisionKeys.list(worldId, subject, id), exact: true });
       // Names, mentions and word counts around it may have changed.
+      void qc.invalidateQueries({ queryKey: keys.entities(worldId) });
+      void qc.invalidateQueries({ queryKey: manuscriptKeys.tree(worldId), exact: true });
+      void qc.invalidateQueries({ queryKey: ['appearances', worldId] });
+    },
+  });
+}
+
+/** The version set against what is there now, change by change, for picking parts. */
+export const useRevisionComparison = (
+  worldId: string,
+  subject: HistorySubject,
+  id: string,
+  revisionId: string | null,
+  enabled: boolean,
+) =>
+  useQuery({
+    queryKey: [...revisionKeys.one(worldId, subject, id, revisionId ?? ''), 'compare'] as const,
+    queryFn: () =>
+      api<RevisionComparison>('GET', `${basePath(worldId, subject, id)}/${revisionId}/compare`),
+    enabled: enabled && revisionId !== null,
+    // What it is compared with is the text as it is now, which keeps changing.
+    staleTime: 0,
+    gcTime: 0,
+  });
+
+/** Brings back picked passages and values of a version; the answer is the entry or scene now. */
+export function useRestoreParts(worldId: string, subject: HistorySubject, id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ revisionId, pick }: { revisionId: string; pick: RevisionPartsInput }) =>
+      api<Entity | Scene>(
+        'POST',
+        `${basePath(worldId, subject, id)}/${revisionId}/restore-parts`,
+        pick,
+      ),
+    onSuccess: (restored) => {
+      if (subject === 'entity') qc.setQueryData(keys.entity(worldId, id), restored);
+      else qc.setQueryData(manuscriptKeys.scene(worldId, id), restored);
+      void qc.invalidateQueries({ queryKey: revisionKeys.list(worldId, subject, id), exact: true });
       void qc.invalidateQueries({ queryKey: keys.entities(worldId) });
       void qc.invalidateQueries({ queryKey: manuscriptKeys.tree(worldId), exact: true });
       void qc.invalidateQueries({ queryKey: ['appearances', worldId] });

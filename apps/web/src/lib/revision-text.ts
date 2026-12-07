@@ -5,7 +5,7 @@ import {
   type SceneRevisionContent,
 } from '@atlas/shared';
 
-const formatValue = (value: unknown): string => {
+export const formatValue = (value: unknown): string => {
   if (value === null || value === undefined || value === '') return '';
   if (Array.isArray(value)) return value.map(formatValue).filter(Boolean).join(', ');
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
@@ -33,4 +33,31 @@ export function sceneBlocks(content: SceneRevisionContent) {
   const blocks = [`Title: ${content.title}`];
   if (content.summary) blocks.push(`Summary: ${content.summary}`);
   return [...blocks, ...richTextBlocks(content.body)];
+}
+
+const PLAIN_LABELS: Record<string, string> = {
+  name: 'Name',
+  aliases: 'Also known as',
+  summary: 'Summary',
+  title: 'Title',
+  startDay: 'Starts',
+  endDay: 'Ends',
+};
+
+/** What a single value that can be brought back is called: "Rank", "Summary". */
+export function partLabel(key: string, type?: EntityType): string {
+  if (key === 'startDay') return type?.startLabel ?? PLAIN_LABELS.startDay!;
+  if (key === 'endDay') return type?.endLabel ?? PLAIN_LABELS.endDay!;
+  if (key.startsWith('field:')) {
+    const field = key.slice('field:'.length);
+    return type?.fieldSchema.find((f) => f.key === field)?.label ?? field;
+  }
+  return PLAIN_LABELS[key] ?? key;
+}
+
+/** A value that can be brought back, as the writer reads it. */
+export function partValue(key: string, value: unknown): string {
+  if (value === null || value === undefined || value === '') return 'empty';
+  if ((key === 'startDay' || key === 'endDay') && typeof value === 'number') return `day ${value}`;
+  return formatValue(value) || 'empty';
 }

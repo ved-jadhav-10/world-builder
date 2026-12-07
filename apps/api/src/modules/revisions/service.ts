@@ -10,6 +10,7 @@ import {
   richTextBlocks,
   type Entity,
   type entityUpdateSchema,
+  type ChapterRevisionContent,
   type EntityRevisionContent,
   type RevisionDetail,
   type RevisionKind,
@@ -24,19 +25,19 @@ import { badRequest, notFound } from '../../errors';
 import { getEntityRow, updateEntity } from '../entities/service';
 import { saveSceneBody, updateNode } from '../manuscript/service';
 
-/** What has a history: an entry, or a scene of the manuscript. */
+/** What has a history: an entry, a scene of the manuscript, or a chapter's title and synopsis. */
 export interface Subject {
-  kind: 'entity' | 'scene';
+  kind: 'entity' | 'scene' | 'chapter';
   id: string;
 }
 
-interface Snapshot {
+export interface Snapshot {
   content: Record<string, unknown>;
   title: string;
   words: number;
 }
 
-const subjectWhere = (worldId: string, subject: Subject): SQL | undefined =>
+export const subjectWhere = (worldId: string, subject: Subject): SQL | undefined =>
   and(
     eq(revisions.worldId, worldId),
     subject.kind === 'entity'
@@ -44,11 +45,11 @@ const subjectWhere = (worldId: string, subject: Subject): SQL | undefined =>
       : eq(revisions.nodeId, subject.id),
   );
 
-const hashOf = (content: unknown) =>
+export const hashOf = (content: unknown) =>
   createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 32);
 
 /** The history belongs to a live thing; a missing entry or scene is a 404. */
-async function snapshot(db: DbOrTx, worldId: string, subject: Subject): Promise<Snapshot> {
+export async function snapshot(db: DbOrTx, worldId: string, subject: Subject): Promise<Snapshot> {
   if (subject.kind === 'entity') {
     const [row] = await db
       .select()
@@ -78,15 +79,15 @@ async function snapshot(db: DbOrTx, worldId: string, subject: Subject): Promise<
       and(
         eq(manuscriptNodes.id, subject.id),
         eq(manuscriptNodes.worldId, worldId),
-        eq(manuscriptNodes.kind, 'scene'),
+        eq(manuscriptNodes.kind, subject.kind),
       ),
     );
-  if (!row) throw notFound('Scene');
-  const content: SceneRevisionContent = {
-    title: row.title,
-    summary: row.summary,
-    body: row.body ?? null,
-  };
+  if (!row) throw notFound(subject.kind === 'chapter' ? 'Chapter' : 'Scene');
+  // A chapter has no text of its own: its title and synopsis are what its versions keep.
+  const content: SceneRevisionContent | ChapterRevisionContent =
+    subject.kind === 'chapter'
+      ? { title: row.title, summary: row.summary }
+      : { title: row.title, summary: row.summary, body: row.body ?? null };
   return {
     content: content as unknown as Record<string, unknown>,
     title: row.title,
@@ -94,7 +95,7 @@ async function snapshot(db: DbOrTx, worldId: string, subject: Subject): Promise<
   };
 }
 
-async function latestRevision(db: DbOrTx, worldId: string, subject: Subject) {
+export async function latestRevision(db: DbOrTx, worldId: string, subject: Subject) {
   const [row] = await db
     .select({
       id: revisions.id,
@@ -111,7 +112,7 @@ async function latestRevision(db: DbOrTx, worldId: string, subject: Subject) {
   return row;
 }
 
-async function insertRevision(
+export async function insertRevision(
   db: DbOrTx,
   worldId: string,
   subject: Subject,
@@ -123,7 +124,7 @@ async function insertRevision(
   await db.insert(revisions).values({
     worldId,
     entityId: subject.kind === 'entity' ? subject.id : null,
-    nodeId: subject.kind === 'scene' ? subject.id : null,
+    nodeId: subject.kind === 'entity' ? null : subject.id,
     kind,
     label,
     content: snap.content,
@@ -131,11 +132,13 @@ async function insertRevision(
     title: snap.title,
     words: snap.words,
     createdBy: userId,
+    // Not the transaction's start, so versions made in one go stay in the order they were made.
+    createdAt: sql`clock_timestamp()`,
   });
 }
 
 /** Deletes the oldest versions of a kind past its cap. */
-async function prune(
+export async function prune(
   db: DbOrTx,
   worldId: string,
   subject: Subject,
@@ -309,32 +312,36 @@ export async function deleteRevision(
 }
 
 /** Keeps what is there now, unless it already is the newest version, before it is overwritten. */
-async function keepCurrent(db: DbOrTx, worldId: string, subject: Subject, userId: string) {
+export async function keepCurrent(
+  db: DbOrTx,
+  worldId: string,
+  subject: Subject,
+  userId: string,
+  label = 'Before restoring an older version',
+) {
   const snap = await snapshot(db, worldId, subject);
   const latest = await latestRevision(db, worldId, subject);
   if (latest?.contentHash === hashOf(snap.content)) return;
-  await insertRevision(
-    db,
-    worldId,
-    subject,
-    'restore',
-    'Before restoring an older version',
-    snap,
-    userId,
-  );
+  await insertRevision(db, worldId, subject, 'restore', label, snap, userId);
 }
 
 /**
  * Records what a restore produced. It is its own kind of version, so the next edit starts a
  * version of its own rather than being folded into (and overwriting) the one before.
  */
-async function keepRestored(db: DbOrTx, worldId: string, subject: Subject, userId: string) {
+export async function keepRestored(
+  db: DbOrTx,
+  worldId: string,
+  subject: Subject,
+  userId: string,
+  label = 'Restored an older version',
+) {
   await insertRevision(
     db,
     worldId,
     subject,
     'restore',
-    'Restored an older version',
+    label,
     await snapshot(db, worldId, subject),
     userId,
   );
@@ -448,11 +455,15 @@ export async function restoreSceneRevision(
   await keepRestored(db, worldId, subject, userId);
 }
 
-/** Whether a manuscript node is a scene; only scenes have a history. */
-export async function isScene(db: DbOrTx, worldId: string, nodeId: string): Promise<boolean> {
+/** What kind of history a manuscript node has: scenes and chapters do, books and parts do not. */
+export async function historyKindOf(
+  db: DbOrTx,
+  worldId: string,
+  nodeId: string,
+): Promise<'scene' | 'chapter' | null> {
   const [row] = await db
     .select({ kind: manuscriptNodes.kind })
     .from(manuscriptNodes)
     .where(and(eq(manuscriptNodes.id, nodeId), eq(manuscriptNodes.worldId, worldId)));
-  return row?.kind === 'scene';
+  return row?.kind === 'scene' || row?.kind === 'chapter' ? row.kind : null;
 }

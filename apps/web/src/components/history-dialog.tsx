@@ -1,11 +1,11 @@
-import { History, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { History, ListChecks, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import {
   diffBlocks,
   hasChanges,
-  type DiffBlock,
   type EntityRevisionContent,
+  type EntityType,
   type RevisionSummary,
   type SceneRevisionContent,
 } from '@atlas/shared';
@@ -13,16 +13,20 @@ import { errorMessage } from '@/api/client';
 import {
   useCreateRevision,
   useDeleteRevision,
+  useRestoreParts,
   useRestoreRevision,
   useRevision,
+  useRevisionComparison,
   useRevisions,
   type HistorySubject,
 } from '@/api/revision-queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { DiffView, PartsPanel } from '@/components/history-parts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/inputs';
 import { EmptyState, Spinner } from '@/components/ui/misc';
+import { partLabel, partValue } from '@/lib/revision-text';
 import { cn, timeAgo } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
@@ -37,71 +41,6 @@ const KIND_LABEL: Record<RevisionSummary['kind'], string> = {
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** Long runs of unchanged paragraphs fold into one line, keeping one for context each side. */
-type Shown = { block: DiffBlock } | { folded: number };
-function fold(blocks: DiffBlock[]): Shown[] {
-  const out: Shown[] = [];
-  let i = 0;
-  while (i < blocks.length) {
-    if (blocks[i]!.op !== 'same') {
-      out.push({ block: blocks[i]! });
-      i++;
-      continue;
-    }
-    let end = i;
-    while (end < blocks.length && blocks[end]!.op === 'same') end++;
-    const before = i === 0 ? 0 : 1;
-    const after = end === blocks.length ? 0 : 1;
-    const hidden = end - i - before - after;
-    if (hidden < 2) {
-      for (let k = i; k < end; k++) out.push({ block: blocks[k]! });
-    } else {
-      for (let k = i; k < i + before; k++) out.push({ block: blocks[k]! });
-      out.push({ folded: hidden });
-      for (let k = end - after; k < end; k++) out.push({ block: blocks[k]! });
-    }
-    i = end;
-  }
-  return out;
-}
-
-function DiffView({ blocks }: { blocks: DiffBlock[] }) {
-  const shown = useMemo(() => fold(blocks), [blocks]);
-  return (
-    <div className="space-y-2 text-sm leading-relaxed">
-      {shown.map((item, index) =>
-        'folded' in item ? (
-          <p key={index} className="text-xs italic text-muted-foreground">
-            … {item.folded} unchanged {item.folded === 1 ? 'paragraph' : 'paragraphs'}
-          </p>
-        ) : (
-          <p key={index} className={cn(item.block.op === 'same' && 'text-muted-foreground')}>
-            {item.block.parts.map((part, i) =>
-              part.op === 'add' ? (
-                <ins
-                  key={i}
-                  className="rounded-sm bg-emerald-100 text-emerald-900 no-underline dark:bg-emerald-950 dark:text-emerald-200"
-                >
-                  {part.text}
-                </ins>
-              ) : part.op === 'del' ? (
-                <del
-                  key={i}
-                  className="rounded-sm bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200"
-                >
-                  {part.text}
-                </del>
-              ) : (
-                <span key={i}>{part.text}</span>
-              ),
-            )}
-          </p>
-        ),
-      )}
-    </div>
-  );
-}
-
 /**
  * The "History" button and its dialog: the saved versions of an entry or a scene, a comparison
  * of any one with what is there now, naming a version, and bringing an old one back.
@@ -115,6 +54,7 @@ export function HistoryDialog({
   blocksOf,
   onRestored,
   note,
+  entityType,
 }: {
   subject: HistorySubject;
   id: string;
@@ -129,22 +69,28 @@ export function HistoryDialog({
   onRestored: (restored: unknown) => void;
   /** A line shown under the title, such as a warning about unsaved edits. */
   note?: ReactNode;
+  /** The entry's type, so single values read as "Rank" rather than a key. */
+  entityType?: EntityType;
 }) {
   const { world } = useWorld();
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [now, setNow] = useState<string[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
+  // Choosing single passages and values to bring back, instead of comparing the whole text.
+  const [choosing, setChoosing] = useState(false);
   const [label, setLabel] = useState('');
   const list = useRevisions(world.id, subject, id, open && ready);
   const create = useCreateRevision(world.id, subject, id);
   const remove = useDeleteRevision(world.id, subject, id);
   const restore = useRestoreRevision(world.id, subject, id);
+  const restoreParts = useRestoreParts(world.id, subject, id);
 
   const versions = list.data ?? [];
   const selectedId = picked ?? versions[0]?.id ?? null;
   const selected = versions.find((v) => v.id === selectedId);
   const detail = useRevision(world.id, subject, id, selectedId);
+  const comparison = useRevisionComparison(world.id, subject, id, selectedId, open && choosing);
 
   const blocks = useMemo(
     () => (detail.data ? diffBlocks(now, blocksOf(detail.data.content)) : null),
@@ -156,6 +102,7 @@ export function HistoryDialog({
     if (!next) {
       setReady(false);
       setPicked(null);
+      setChoosing(false);
       return;
     }
     try {
@@ -186,6 +133,18 @@ export function HistoryDialog({
     try {
       const restored = await restore.mutateAsync(selected.id);
       toast.success('Version restored');
+      onRestored(restored);
+      void onOpenChange(false);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
+  async function doRestoreParts(pick: { base: string; hunks: number[]; parts: string[] }) {
+    if (!selected) return;
+    try {
+      const restored = await restoreParts.mutateAsync({ revisionId: selected.id, pick });
+      toast.success('Brought back what you ticked');
       onRestored(restored);
       void onOpenChange(false);
     } catch (error) {
@@ -235,7 +194,10 @@ export function HistoryDialog({
                 <li key={version.id}>
                   <button
                     type="button"
-                    onClick={() => setPicked(version.id)}
+                    onClick={() => {
+                      setPicked(version.id);
+                      setChoosing(false);
+                    }}
                     aria-current={version.id === selectedId}
                     className={cn(
                       'w-full rounded-md border px-3 py-2 text-left text-sm',
@@ -269,7 +231,16 @@ export function HistoryDialog({
                       {selected.author ? ` by ${selected.author}` : ''}
                     </p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant={choosing ? 'default' : 'outline'}
+                      size="sm"
+                      aria-pressed={choosing}
+                      onClick={() => setChoosing((on) => !on)}
+                    >
+                      <ListChecks />{' '}
+                      {choosing ? 'Back to the comparison' : 'Pick parts to bring back'}
+                    </Button>
                     <ConfirmDialog
                       trigger={
                         <Button variant="ghost" size="sm" className="text-destructive">
@@ -300,7 +271,25 @@ export function HistoryDialog({
               ) : null}
 
               <div className="max-h-[45dvh] overflow-y-auto rounded-lg border bg-card p-4">
-                {detail.isPending || !blocks ? (
+                {choosing ? (
+                  <PartsPanel
+                    // A fresh pick for each version.
+                    key={selectedId}
+                    comparison={comparison.data}
+                    pending={restoreParts.isPending}
+                    label={(key) => partLabel(key, entityType)}
+                    value={partValue}
+                    onApply={doRestoreParts}
+                    extra={
+                      comparison.data && !comparison.data.sameType ? (
+                        <p className="text-xs text-amber-700 dark:text-amber-400">
+                          This version is from another type of entry, so only its text and name can
+                          come back, not its fields.
+                        </p>
+                      ) : null
+                    }
+                  />
+                ) : detail.isPending || !blocks ? (
                   <div className="flex justify-center py-6">
                     <Spinner />
                   </div>

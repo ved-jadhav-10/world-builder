@@ -187,7 +187,7 @@ function branches(worldId: string, viewer: ActivityViewer): Branch[] {
       role: NULL_TEXT,
       from: sql`${revisions} join ${manuscriptNodes} on ${manuscriptNodes.id} = ${revisions.nodeId}
         left join ${user} on ${user.id} = ${revisions.createdBy}`,
-      where: sql`${revisions.worldId} = ${worldId} and ${isEdit}`,
+      where: sql`${revisions.worldId} = ${worldId} and ${manuscriptNodes.kind} = 'scene' and ${isEdit}`,
     });
     out.push({
       id: idOf('map_created', maps.id),

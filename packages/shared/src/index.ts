@@ -38,6 +38,7 @@ export * from './continuity';
 export * from './schemas/continuity';
 export * from './map-tools';
 export * from './text-diff';
+export * from './revision-merge';
 export * from './schemas/revisions';
 export * from './writing-stats';
 export * from './schemas/writing';

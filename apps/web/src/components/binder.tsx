@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Ellipsis,
   FolderInput,
+  History,
   Pencil,
   Plus,
   Trash2,
@@ -21,6 +22,7 @@ import {
 } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import { useCreateNode, useDeleteNode, useMoveNode, useUpdateNode } from '@/api/manuscript-queries';
+import { ChapterHistoryDialog } from '@/components/chapter-history-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import {
@@ -66,6 +68,7 @@ export function Binder({ onNavigate }: { onNavigate?: () => void }) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ManuscriptNode | null>(null);
   const [moving, setMoving] = useState<ManuscriptNode | null>(null);
+  const [historyOf, setHistoryOf] = useState<ManuscriptNode | null>(null);
   // Drag and drop: what is being dragged, and where it would land if dropped now.
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; position: DropPosition } | null>(null);
@@ -332,6 +335,11 @@ export function Binder({ onNavigate }: { onNavigate?: () => void }) {
                       <FolderInput /> Move to…
                     </DropdownMenuItem>
                   ) : null}
+                  {node.kind === 'chapter' ? (
+                    <DropdownMenuItem onSelect={() => setHistoryOf(node)}>
+                      <History /> History
+                    </DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem destructive onSelect={() => setDeleting(node)}>
                     <Trash2 /> Delete
@@ -387,6 +395,7 @@ export function Binder({ onNavigate }: { onNavigate?: () => void }) {
           }
         }}
       />
+      <ChapterHistoryDialog chapter={historyOf} onClose={() => setHistoryOf(null)} />
       <MoveNodeDialog
         node={moving}
         tree={tree}

@@ -26,7 +26,7 @@ import {
   saveSceneBody,
   updateNode,
 } from './service';
-import { afterEdit, beforeEdit, isScene } from '../revisions/service';
+import { afterEdit, beforeEdit, historyKindOf } from '../revisions/service';
 import { recordWords, sceneWordCount } from '../writing/service';
 
 export const manuscriptRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -53,14 +53,16 @@ export const manuscriptRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request) => {
       const worldId = currentWorldId(request);
       const { id } = request.params;
-      // Only a scene's title and summary have a history, and only when they are being changed.
-      const tracked =
-        (request.body.title !== undefined || request.body.summary !== undefined) &&
-        (await isScene(db, worldId, id));
-      const subject = { kind: 'scene', id } as const;
-      if (tracked) await beforeEdit(db, worldId, subject);
+      // A scene's or a chapter's title and summary have a history, and only when they are being
+      // changed. Books and parts have none.
+      const kind =
+        request.body.title !== undefined || request.body.summary !== undefined
+          ? await historyKindOf(db, worldId, id)
+          : null;
+      const subject = kind ? ({ kind, id } as const) : null;
+      if (subject) await beforeEdit(db, worldId, subject);
       const updated = await updateNode(db, worldId, id, request.body);
-      if (tracked) await afterEdit(db, worldId, subject, currentUser(request).id);
+      if (subject) await afterEdit(db, worldId, subject, currentUser(request).id);
       return updated;
     },
   );

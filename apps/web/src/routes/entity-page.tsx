@@ -361,6 +361,7 @@ function EntityEditor({
             }
             currentBlocks={() => entityBlocks(entity, type)}
             blocksOf={historyBlocks}
+            entityType={type}
             note={
               isDirty
                 ? 'You have unsaved edits. They are not part of this comparison, and restoring a version replaces them.'

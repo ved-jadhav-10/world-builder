@@ -37,6 +37,7 @@ import {
 import { errorMessage } from '@/api/client';
 import {
   useMentionIndex,
+  useRestoreEpoch,
   useSaveSceneBody,
   useScene,
   useUpdateNode,
@@ -72,6 +73,8 @@ export function ScenePage() {
   const [restored, setRestored] = useState(0);
   const { world } = useWorld();
   const query = useScene(world.id, sceneId);
+  // Bumped when the chapter this scene is in is restored from the contents.
+  const epoch = useRestoreEpoch(world.id);
 
   if (query.isPending) return <PageSpinner />;
   if (query.isError) {
@@ -79,7 +82,7 @@ export function ScenePage() {
   }
   return (
     <SceneWorkspace
-      key={`${query.data.id}:${restored}`}
+      key={`${query.data.id}:${restored}:${epoch}`}
       scene={query.data}
       onRestored={() => setRestored((n) => n + 1)}
     />

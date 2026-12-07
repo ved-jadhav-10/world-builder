@@ -15,6 +15,8 @@ import { api } from './client';
 export const manuscriptKeys = {
   tree: (worldId: string) => ['manuscript', worldId] as const,
   scene: (worldId: string, id: string) => ['manuscript', worldId, 'scene', id] as const,
+  /** Counts chapter restores, so an open scene starts again from the restored text. */
+  restoreEpoch: (worldId: string) => ['manuscript', worldId, 'restore-epoch'] as const,
   mentionIndex: (worldId: string) => ['mention-index', worldId] as const,
   appearances: (worldId: string, entityId: string) => ['appearances', worldId, entityId] as const,
 };
@@ -36,6 +38,14 @@ export const useScene = (worldId: string, sceneId: string) =>
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
+
+export const useRestoreEpoch = (worldId: string) =>
+  useQuery({
+    queryKey: manuscriptKeys.restoreEpoch(worldId),
+    queryFn: () => 0,
+    initialData: 0,
+    staleTime: Infinity,
+  }).data;
 
 export const useMentionIndex = (worldId: string) =>
   useQuery({
