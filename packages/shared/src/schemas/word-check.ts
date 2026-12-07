@@ -9,3 +9,10 @@ export const wordCheckQuerySchema = z.object({
   watch: z.string().trim().max(400).default(''),
 });
 export type WordCheckQuery = z.input<typeof wordCheckQuerySchema>;
+
+/** The words to mark while writing one scene: the scene to be written, and the writer's watch list. */
+export const wordHighlightsQuerySchema = z.object({
+  nodeId: idSchema,
+  watch: z.string().trim().max(400).default(''),
+});
+export type WordHighlightsQuery = z.input<typeof wordHighlightsQuerySchema>;

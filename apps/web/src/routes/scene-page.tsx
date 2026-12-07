@@ -23,7 +23,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
   buildMentionMatcher,
@@ -51,6 +51,7 @@ import { HandoutsPanel } from '@/components/handouts-panel';
 import { LinksField } from '@/components/field-lists';
 import { HistoryDialog } from '@/components/history-dialog';
 import { MentionHoverLayer } from '@/components/mention-hover-layer';
+import { WordHighlightControl } from '@/components/word-highlight-control';
 import { WritingChip } from '@/components/writing-chip';
 import { Toolbar } from '@/components/rich-text-editor';
 import { Button } from '@/components/ui/button';
@@ -63,6 +64,7 @@ import { MentionHighlight, mentionHighlightKey } from '@/lib/mention-highlight';
 import { sceneBlocks } from '@/lib/revision-text';
 import { useCommentAnchors } from '@/lib/use-comment-anchors';
 import { useDebounced } from '@/lib/use-debounced';
+import { WordHighlight } from '@/lib/word-highlight';
 import { useDates } from '@/lib/use-dates';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
@@ -217,6 +219,8 @@ function SceneSoundtrack({
 
 function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () => void }) {
   const { world, canEdit, base } = useWorld();
+  // The Word check's breakdown links here with the word to find.
+  const focusWord = useSearchParams()[0].get('word');
   const dates = useDates();
   const { tree } = useManuscriptTree();
   const { data: index = [] } = useMentionIndex(world.id);
@@ -290,6 +294,7 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
       Placeholder.configure({ placeholder: 'Begin the scene…' }),
       MentionHighlight,
       CommentAnchors,
+      WordHighlight,
     ],
     content: (scene.body ?? undefined) as JSONContent | undefined,
     editable: canEdit,
@@ -376,6 +381,12 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
             <span className="mr-2 text-xs tabular-nums text-muted-foreground">
               {words.toLocaleString()} {words === 1 ? 'word' : 'words'}
             </span>
+            <WordHighlightControl
+              editor={editor}
+              sceneId={scene.id}
+              names={index}
+              focusWord={focusWord}
+            />
             {canEdit ? <WritingChip /> : null}
             {canEdit ? <SaveIndicator status={status} /> : null}
             <Button

@@ -99,6 +99,31 @@ export function tokenize(text: string): string[] {
   return (text.match(WORD_PATTERN) ?? []).map((word) => word.toLowerCase().replace(/’/g, "'"));
 }
 
+export interface WordSpan {
+  /** The word as `tokenize` would give it. */
+  word: string;
+  /** Where it sits in the text, as string offsets. */
+  start: number;
+  end: number;
+}
+
+/** The same words as `tokenize`, with where each one starts and ends in the text. */
+export function tokenizeWithOffsets(text: string): WordSpan[] {
+  const spans: WordSpan[] = [];
+  for (const match of text.matchAll(WORD_PATTERN)) {
+    const start = match.index;
+    spans.push({
+      word: match[0].toLowerCase().replace(/’/g, "'"),
+      start,
+      end: start + match[0].length,
+    });
+  }
+  return spans;
+}
+
+/** Small words ("the", "and") that no word list counts. */
+export const isStopWord = (word: string) => STOP_WORDS.has(word);
+
 const perThousand = (count: number, total: number) =>
   total === 0 ? 0 : Math.round((count / total) * 10_000) / 10;
 
@@ -108,7 +133,8 @@ const rank = (counts: Map<string, number>, total: number, limit: number): WordCo
     .slice(0, limit)
     .map(([word, count]) => ({ word, count, perThousand: perThousand(count, total) }));
 
-const isAdverb = (word: string) =>
+/** A word ending in "ly" that is probably an adverb (not family, early and the like). */
+export const isAdverb = (word: string) =>
   word.length > 3 && word.endsWith('ly') && !NOT_ADVERBS.has(word) && !CRUTCHES.has(word);
 
 /** Words from names and aliases, lower-cased, so a character's name is not an "overused word". */

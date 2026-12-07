@@ -50,6 +50,7 @@ export * from './schemas/templates';
 export * from './comments';
 export * from './schemas/comments';
 export * from './word-check';
+export * from './word-highlights';
 export * from './schemas/word-check';
 export * from './manuscript-move';
 export * from './todo-due';

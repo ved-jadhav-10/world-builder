@@ -220,6 +220,63 @@
   cursor: help;
 }
 
+/*
+ * Words the Word check flags, marked while writing. Each kind has its own colour and its own line
+ * style (wavy, solid, dashed, dotted, double, overline), so colour is never the only clue.
+ */
+:root {
+  --wc-avoid: oklch(0.55 0.21 27);
+  --wc-watched: oklch(0.5 0.2 295);
+  --wc-crutch: oklch(0.58 0.15 65);
+  --wc-overused: oklch(0.52 0.17 255);
+  --wc-adverb: oklch(0.52 0.11 185);
+  --wc-repeat: oklch(0.55 0.19 350);
+}
+:root[data-theme='dark'] {
+  --wc-avoid: oklch(0.74 0.16 25);
+  --wc-watched: oklch(0.76 0.14 295);
+  --wc-crutch: oklch(0.82 0.14 82);
+  --wc-overused: oklch(0.77 0.12 250);
+  --wc-adverb: oklch(0.8 0.1 185);
+  --wc-repeat: oklch(0.78 0.14 350);
+}
+.wc-hl {
+  --wc: var(--wc-overused);
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--wc) 13%, transparent);
+  text-decoration-line: underline;
+  text-decoration-color: var(--wc);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  cursor: help;
+}
+.wc-hl-avoid {
+  --wc: var(--wc-avoid);
+  text-decoration-style: wavy;
+}
+.wc-hl-watched {
+  --wc: var(--wc-watched);
+  text-decoration-style: solid;
+}
+.wc-hl-crutch {
+  --wc: var(--wc-crutch);
+  text-decoration-style: dashed;
+}
+.wc-hl-overused {
+  --wc: var(--wc-overused);
+  text-decoration-style: dotted;
+}
+.wc-hl-adverb {
+  --wc: var(--wc-adverb);
+  text-decoration-style: double;
+}
+.wc-hl-repeat {
+  --wc: var(--wc-repeat);
+  text-decoration-line: overline;
+  text-decoration-style: solid;
+  text-decoration-thickness: 2px;
+}
+
 /* Manuscript prose reads like a book page */
 .prose-manuscript {
   @apply font-serif text-[19px] leading-[1.75];

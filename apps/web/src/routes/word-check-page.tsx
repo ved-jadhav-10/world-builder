@@ -3,20 +3,12 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { LONG_SENTENCE_WORDS, MAX_WATCHED_WORDS, type WordCount } from '@atlas/shared';
 import { useWordCheck } from '@/api/word-check-queries';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
+import { WordBreakdown } from '@/components/word-breakdown';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { useDebounced } from '@/lib/use-debounced';
+import { readWatch, writeWatch } from '@/lib/word-check-prefs';
 import { useWorld } from '@/lib/world-context';
-
-const WATCH_KEY = 'atlas.wordcheck.watch';
-
-function readWatch(): string {
-  try {
-    return localStorage.getItem(WATCH_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -28,15 +20,33 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   );
 }
 
-/** A list of words with a bar for how often each is used. */
-function WordBars({ words, empty }: { words: WordCount[]; empty: string }) {
+/**
+ * A list of words with a bar for how often each is used. A word is a button: it shows which
+ * scenes use that word in the breakdown below.
+ */
+function WordBars({
+  words,
+  empty,
+  onPick,
+}: {
+  words: WordCount[];
+  empty: string;
+  onPick: (word: string) => void;
+}) {
   if (words.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>;
   const max = Math.max(...words.map((w) => w.count));
   return (
     <ul className="space-y-1">
       {words.map((w) => (
         <li key={w.word} className="grid grid-cols-[7rem_1fr_auto] items-center gap-3 text-sm">
-          <span className="truncate font-medium">{w.word}</span>
+          <button
+            type="button"
+            onClick={() => onPick(w.word)}
+            title="See which scenes use this word"
+            className="truncate rounded text-left font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {w.word}
+          </button>
           <span className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
             <span
               className="block h-full rounded-full bg-primary/70"
@@ -72,6 +82,7 @@ export function WordCheckPage() {
   const [watchText, setWatchText] = useState(readWatch);
   const watch = useDebounced(watchText.trim(), 400);
   const { data, isPending } = useWordCheck(world.id, nodeId, watch);
+  const [picked, setPicked] = useState('');
 
   // Everything in the manuscript in reading order, indented by depth, for choosing what to check.
   const options = useMemo(() => {
@@ -91,11 +102,13 @@ export function WordCheckPage() {
 
   function onWatch(value: string) {
     setWatchText(value);
-    try {
-      localStorage.setItem(WATCH_KEY, value);
-    } catch {
-      // Without storage the list is just not remembered.
-    }
+    writeWatch(value);
+  }
+
+  // Choosing a word in a list fills in the breakdown below and takes the reader to it.
+  function pick(word: string) {
+    setPicked(word);
+    document.getElementById('wc-breakdown')?.scrollIntoView({ block: 'start' });
   }
 
   if (isPending) return <PageSpinner />;
@@ -170,6 +183,7 @@ export function WordCheckPage() {
           {watch ? (
             <Section title="Words you are watching" hint="Counted wherever they appear.">
               <WordBars
+                onPick={pick}
                 words={check.watched.filter((w) => w.count > 0)}
                 empty="None of those words appear here."
               />
@@ -183,7 +197,11 @@ export function WordCheckPage() {
             title="Most used words"
             hint="Words used three or more times, not counting small words or names."
           >
-            <WordBars words={check.topWords} empty="No word is used three or more times." />
+            <WordBars
+              onPick={pick}
+              words={check.topWords}
+              empty="No word is used three or more times."
+            />
           </Section>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -191,13 +209,17 @@ export function WordCheckPage() {
               title="Crutch words"
               hint="Words that often pad or soften a sentence. Cut the ones that are not earning their place."
             >
-              <WordBars words={check.crutchWords} empty="None of the usual crutch words." />
+              <WordBars
+                onPick={pick}
+                words={check.crutchWords}
+                empty="None of the usual crutch words."
+              />
             </Section>
             <Section
               title="Adverbs"
               hint={`${check.adverbs.total} in all. Strong verbs often do the job alone.`}
             >
-              <WordBars words={check.adverbs.top} empty="No adverbs ending in -ly." />
+              <WordBars onPick={pick} words={check.adverbs.top} empty="No adverbs ending in -ly." />
             </Section>
           </div>
 
@@ -217,6 +239,8 @@ export function WordCheckPage() {
               </ul>
             )}
           </Section>
+
+          <WordBreakdown nodeId={nodeId} watch={watch} picked={picked} onPick={setPicked} />
         </div>
       )}
     </div>
