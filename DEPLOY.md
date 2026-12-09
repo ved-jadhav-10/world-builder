@@ -35,6 +35,21 @@ atlas.example.com {
 }
 ```
 
+Live co-editing of scenes and entries uses a websocket at `/api/collab`. Caddy forwards
+websocket upgrades without any extra setting. With nginx, add these lines to the location that
+proxies the app, and keep the read timeout well above a minute (the app pings every 20 seconds):
+
+```
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection "upgrade";
+proxy_read_timeout 300s;
+```
+
+The websocket must arrive on the same address as `PUBLIC_URL` (the app refuses a different
+Origin). If the proxy blocks upgrades, nothing breaks: editors fall back to the older autosave
+and see "Live editing paused".
+
 Check it: `curl https://atlas.example.com/api/health` should answer `{"ok":true}`, and the address
 in a browser should show the front page.
 
@@ -83,6 +98,9 @@ gunzip -c atlas-2026-11-14.sql.gz | docker compose -f docker-compose.prod.yml ex
 - **One app container.** Map tiling runs inside it, one map at a time, and rate-limit counters
   live in its memory. Running several copies needs a shared job queue and a shared counter store
   first (see "Known limits" in [plan.md](plan.md)).
+- **Live co-editing lives in one process.** Open documents are held in the app's memory, so
+  several app copies would split the people editing one scene into separate rooms. There is no
+  offline editing: a dropped connection pauses typing, then falls back to autosave.
 - **Files on local disk.** Fine for one machine with backups. Object storage (Cloudflare R2 or S3)
   is the next step and is not built yet.
 - **No server-side rendering.** Search engines see little of the front page or the public wikis

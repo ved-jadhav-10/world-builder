@@ -1018,6 +1018,19 @@ Four leftovers found when M74, M75 and M76 were checked in Chrome.
 - **Verified:** shared tests (921), web tests (228) and API tests (variables, book, world copy, generators, tables); full API suite on the branch (859). Not tried in a browser yet.
 - **Limits:** search does not find conditional text; renaming a variable does not rewrite the conditions that use it; the book has no pictures other than the cover and no connections; a secret block in a GM book is not marked as secret.
 
+## Milestone 84 (Real-time co-editing): done
+
+Two people editing the same scene or the same entry article see each other's changes as they type, with named coloured carets, a list of who is here and a connection status. Built on Yjs, Hocuspocus (server and provider) and the TipTap collaboration extensions. The saved JSON body is still the source of truth.
+
+- **Rooms:** `scene:<id>` and `entity:<id>`, served as a websocket at `/api/collab`. A shared converter (`collab-doc.ts`) turns the saved JSON into the shared document and back without the editor; web tests hold it to the real editor schema, including the "Show only when…" block from M85.
+- **Who may connect:** only people who can edit over the normal API (the owner and co-GMs). Players, commenters, readers, non-members, signed-out users and documents of other worlds are all refused the same way and learn nothing. The upgrade checks the origin, needs a session and allows 8 sockets a person; names and colours come from the session, so they cannot be faked.
+- **Saving:** 1.5 s after the last change (at most 5 s while people keep typing) and when the last person leaves, through the same code as a normal save, credited to the last editor, so revisions, word counts, writing stats and activity work as before. Nothing is saved when nothing changed. The history dialogs ask for a save first.
+- **Changes made some other way:** after any write to the world, and every 30 s, a saved body that differs from the live one replaces it without saving again, so restores, imports and moves reach open editors. Deleting the scene or entry, or losing the right to edit, closes the connection.
+- **In the browser:** connecting, live, reconnecting, paused. After 6 s without connecting, 20 s dropped or a refusal, the page goes back to the normal autosave (with the M83 "changed somewhere else" banner) until it is reloaded. People who can only read never connect.
+- **Deploying:** DEPLOY.md explains the websocket (Caddy needs nothing; nginx needs the upgrade headers). The dev server proxies it.
+- **Verified:** 30 API tests with real websocket clients (roles, refusals that leak nothing, saving, outside writes, closing), converter tests in shared and web, the phase tests; full suites after merging with M85 and M86. Not tried in a browser yet.
+- **Limits:** one server process (documents live in memory); no offline editing; a restore or import while someone is typing replaces their unsaved live text; a tab that fell back to autosave can still overwrite others' text when it saves.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

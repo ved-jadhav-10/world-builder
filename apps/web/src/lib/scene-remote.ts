@@ -1,4 +1,4 @@
-import { canonicalJson, type RichTextDoc } from '@atlas/shared';
+import { canonicalJson, normalizeRichText, type RichTextDoc } from '@atlas/shared';
 
 /**
  * What an open scene editor should do when the scene it holds is fetched again and reads
@@ -10,8 +10,9 @@ import { canonicalJson, type RichTextDoc } from '@atlas/shared';
  * - `ask`: the text changed elsewhere and this tab has unsaved or unsent edits. Never overwrite
  *   them silently, and never save over the other version silently either: the writer chooses.
  *
- * Bodies are compared as canonical JSON, so the order of keys the database hands back does not
- * count as a change.
+ * Bodies are compared as canonical JSON of their normal form, so the order of keys the database
+ * hands back, an attribute that is null or missing, and a document that holds one empty paragraph
+ * instead of nothing do not count as a change.
  */
 export type RemoteChange = 'same' | 'reload' | 'ask';
 
@@ -20,9 +21,9 @@ export function remoteChange(
   incoming: RichTextDoc | null,
   hasLocalEdits: boolean,
 ): RemoteChange {
-  if (canonicalJson(incoming) === known) return 'same';
+  if (bodyKey(incoming) === known) return 'same';
   return hasLocalEdits ? 'ask' : 'reload';
 }
 
 /** The form `remoteChange` compares against: what this tab loaded or last saved. */
-export const bodyKey = (body: RichTextDoc | null): string => canonicalJson(body);
+export const bodyKey = (body: RichTextDoc | null): string => canonicalJson(normalizeRichText(body));

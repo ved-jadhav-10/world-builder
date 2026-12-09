@@ -93,7 +93,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 
 ## G. Collaboration and platform
 
-- [ ] **Real-time co-editing** (Yjs with Hocuspocus), live editing indicators [v2]. (An activity feed came in M63.)
+- [x] **Real-time co-editing** (Yjs with Hocuspocus), live editing indicators [v2]. (An activity feed came in M63.) Done in M84 for scenes and entry articles, owners and co-GMs; one server process only.
 - [ ] **Offline drafting** (y-indexeddb, cached tiles) [v2]; a Tauri **desktop app** [v3].
 - [x] **Boards: a canvas and mood boards** (M52): entry cards, notes, pictures, frames, colour swatches, playable links and labelled arrows, shown to players without what is hidden from them. Built on React Flow (MIT). Freehand drawing came in M69. Expanding cards, dragging entries from an entry list and boards in the Markdown export came in M82. Still to do: version history and comments on boards, Pinterest and Unsplash import [v2].
 - [x] **Audio:** soundtrack links (Spotify, YouTube, Tabletop Audio or any web address) on locations, characters and sessions (M42), and a built-in **ambience player** with six scenes of generated music and weather (M48). Linked tracks on YouTube, Spotify and SoundCloud play inside the app (M50). Links on manuscript scenes came in M62.

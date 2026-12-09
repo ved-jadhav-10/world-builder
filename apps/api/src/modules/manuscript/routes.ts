@@ -23,11 +23,10 @@ import {
   listTree,
   mentionIndex,
   moveNode,
-  saveSceneBody,
   updateNode,
 } from './service';
 import { afterEdit, beforeEdit, historyKindOf } from '../revisions/service';
-import { recordWords, sceneWordCount } from '../writing/service';
+import { saveSceneBodyAs } from './body-save';
 
 export const manuscriptRoutes: FastifyPluginAsyncZod = async (app) => {
   // The manuscript is the author's own workspace, so only the GM's view reads it.
@@ -97,19 +96,15 @@ export const manuscriptRoutes: FastifyPluginAsyncZod = async (app) => {
       onRequest: requireRole('editor'),
       schema: { params: worldItemParamsSchema, body: sceneBodySchema },
     },
-    async (request) => {
-      const worldId = currentWorldId(request);
-      const subject = { kind: 'scene', id: request.params.id } as const;
-      await beforeEdit(db, worldId, subject);
-      const words = await sceneWordCount(db, worldId, request.params.id);
-      const saved = await saveSceneBody(db, worldId, request.params.id, request.body.body);
-      // Counting the day's words must never get in the way of saving the text.
-      await recordWords(db, worldId, currentUser(request).id, saved.wordCount - words).catch(
-        (error: unknown) => request.log.warn({ err: error }, 'Could not record words written'),
-      );
-      await afterEdit(db, worldId, subject, currentUser(request).id);
-      return saved;
-    },
+    async (request) =>
+      saveSceneBodyAs(
+        db,
+        currentWorldId(request),
+        request.params.id,
+        currentUser(request).id,
+        request.body.body,
+        (error) => request.log.warn({ err: error }, 'Could not record words written'),
+      ),
   );
 
   app.get('/mention-index', gmOnly, async (request) => mentionIndex(db, currentWorldId(request)));

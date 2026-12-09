@@ -7,7 +7,9 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import {
   buildFieldValuesSchema,
+  canonicalJson,
   chapterLabel,
+  normalizeRichText,
   wikiChapters,
   visibilitySchema,
   type Entity,
@@ -49,6 +51,7 @@ import { entityBlocks } from '@/lib/revision-text';
 import { useCanComment } from '@/lib/use-can-comment';
 import { timeAgo } from '@/lib/utils';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
+import { useLiveEditing } from '@/lib/use-live-editing';
 import { openPopout } from '@/lib/popout';
 import { VISIBILITY_LABELS } from '@/lib/visibility-labels';
 import { useWorld } from '@/lib/world-context';
@@ -276,6 +279,28 @@ function EntityEditor({
   const { isDirty, isSubmitting, errors } = form.formState;
   // Bumped after a restore, so the notes editor reloads its text.
   const [editorKey, setEditorKey] = useState(0);
+
+  // The notes are edited together with other people while this page is open: the text is in a
+  // shared document that the server saves, and the form keeps the other fields. If live editing
+  // cannot be had (or is ended), the notes go back to being a field of the form, with what was
+  // typed so far, and are saved with the rest.
+  const [livePaused, setLivePaused] = useState(false);
+  const live = useLiveEditing(
+    canEdit && !livePaused ? `entity:${entity.id}` : null,
+    ({ draft }) => {
+      const mine = form.getValues('body') as RichTextDoc | null;
+      const changed =
+        canonicalJson(normalizeRichText(draft)) !== canonicalJson(normalizeRichText(mine));
+      if (changed) form.setValue('body', draft, { shouldDirty: true });
+      setLivePaused(true);
+      setEditorKey((key) => key + 1);
+      toast.warning(
+        changed
+          ? 'Live editing paused. Your notes are kept here: save to keep them, or reload to rejoin.'
+          : 'Live editing paused. Reload the page to rejoin.',
+      );
+    },
+  );
   const historyBlocks = useCallback(
     (content: unknown) => entityBlocks(content as EntityRevisionContent, type),
     [type],
@@ -283,7 +308,12 @@ function EntityEditor({
 
   const save = form.handleSubmit(async (values) => {
     try {
-      const saved = await updateEntity.mutateAsync(values as EntityUpdateInput);
+      // The notes are saved by the live document while it is in use; sending the form's older
+      // copy with the other fields would write over what has been typed since.
+      const { body: _liveBody, ...withoutBody } = values;
+      const saved = await updateEntity.mutateAsync(
+        (live.active ? withoutBody : values) as EntityUpdateInput,
+      );
       form.reset(toFormValues(saved, type));
       toast.success('Saved');
     } catch (error) {
@@ -376,7 +406,10 @@ function EntityEditor({
                 <History className="size-3.5" /> History
               </button>
             }
-            currentBlocks={() => entityBlocks(entity, type)}
+            prepare={live.active ? live.saveNow : undefined}
+            currentBlocks={() =>
+              entityBlocks(live.active ? { ...entity, body: live.body() } : entity, type)
+            }
             blocksOf={historyBlocks}
             entityType={type}
             note={
@@ -516,6 +549,7 @@ function EntityEditor({
                     value={field.value}
                     onChange={field.onChange}
                     editable={canEdit}
+                    live={live}
                     commentSubject={canComment ? { kind: 'entity', id: entity.id } : undefined}
                     features={{
                       secret: audience === 'gm',

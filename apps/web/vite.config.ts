@@ -32,6 +32,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     // Same-origin API calls: session cookies work without CORS.
-    proxy: { '/api': `http://localhost:${apiPort}` },
+    // `ws` carries live editing (/api/collab) through the same address.
+    proxy: { '/api': { target: `http://localhost:${apiPort}`, ws: true } },
   },
 });

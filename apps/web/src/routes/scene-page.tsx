@@ -50,6 +50,7 @@ import { CommentsDialog } from '@/components/comments-dialog';
 import { HandoutsPanel } from '@/components/handouts-panel';
 import { LinksField } from '@/components/field-lists';
 import { HistoryDialog } from '@/components/history-dialog';
+import { LivePresence } from '@/components/live-presence';
 import { MentionHoverLayer } from '@/components/mention-hover-layer';
 import { WordHighlightControl } from '@/components/word-highlight-control';
 import { WritingChip } from '@/components/writing-chip';
@@ -63,7 +64,11 @@ import { CommentAnchors } from '@/lib/comment-anchors';
 import { MentionHighlight, mentionHighlightKey } from '@/lib/mention-highlight';
 import { sceneBlocks } from '@/lib/revision-text';
 import { useCommentAnchors } from '@/lib/use-comment-anchors';
+import { liveExtensions } from '@/lib/live-extensions';
+import { canTypeLive, liveLabel } from '@/lib/live-phase';
 import { useDebounced } from '@/lib/use-debounced';
+import { useLiveEditing, type LiveEditing, type LivePausedInfo } from '@/lib/use-live-editing';
+import { useSession } from '@/lib/auth-client';
 import { WordHighlight } from '@/lib/word-highlight';
 import { useDates } from '@/lib/use-dates';
 import { cn } from '@/lib/utils';
@@ -77,20 +82,43 @@ export function ScenePage() {
   const { sceneId = '' } = useParams();
   // Bumped after a version is restored, so the editor starts again from the restored text.
   const [restored, setRestored] = useState(0);
-  const { world } = useWorld();
+  const { world, canEdit } = useWorld();
   const query = useScene(world.id, sceneId);
   // Bumped when the chapter this scene is in is restored from the contents.
   const epoch = useRestoreEpoch(world.id);
+
+  // Writers edit the scene together with anyone else who has it open (see use-live-editing.ts).
+  // If that cannot be had, or the server ends it, the page goes back to saving by itself, as it
+  // always has, with what this tab holds: `rest` is that text and what the server last agreed on.
+  // It lasts until the page is reloaded.
+  const [rest, setRest] = useState<{ sceneId: string; info: LivePausedInfo | null }>();
+  const resting = rest?.sceneId === sceneId ? rest : undefined;
+  const refetch = query.refetch;
+  const live = useLiveEditing(canEdit && !resting ? `scene:${sceneId}` : null, (info) => {
+    // Fetch what the server has now first, so the writer's text is weighed against it.
+    void refetch().then(() => setRest({ sceneId, info }));
+  });
 
   if (query.isPending) return <PageSpinner />;
   if (query.isError) {
     return <EmptyState title="Scene not found">It may have been deleted.</EmptyState>;
   }
+  // The shared text is being set up, or live editing was just given up and its replacement is.
+  if ((live.wanted && !live.session) || (live.phase === 'paused' && !resting)) {
+    return <PageSpinner />;
+  }
   return (
     <SceneWorkspace
-      key={`${query.data.id}:${restored}:${epoch}`}
+      key={`${query.data.id}:${restored}:${epoch}:${resting ? 'rest' : 'live'}`}
       scene={query.data}
-      onRestored={() => setRestored((n) => n + 1)}
+      live={live}
+      restDraft={resting?.info ?? null}
+      paused={Boolean(resting)}
+      onRestored={() => {
+        // Whatever was held from the live session is replaced by what was just loaded or restored.
+        setRest((current) => (current?.sceneId === sceneId ? { sceneId, info: null } : current));
+        setRestored((n) => n + 1);
+      }}
     />
   );
 }
@@ -111,6 +139,27 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
       {icon}
       {label}
     </span>
+  );
+}
+
+/** What the header says about saving: the live connection while it is in use, else the save. */
+function SavingNote({
+  live,
+  paused,
+  status,
+}: {
+  live: LiveEditing;
+  paused: boolean;
+  status: SaveStatus;
+}) {
+  if (live.active) return <LivePresence live={live} />;
+  return (
+    <>
+      <SaveIndicator status={status} />
+      {paused ? (
+        <span className="text-xs text-amber-700 dark:text-amber-300">{liveLabel('paused')}</span>
+      ) : null}
+    </>
   );
 }
 
@@ -218,8 +267,25 @@ function SceneSoundtrack({
   );
 }
 
-function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () => void }) {
+function SceneWorkspace({
+  scene,
+  live,
+  restDraft,
+  paused,
+  onRestored,
+}: {
+  scene: Scene;
+  live: LiveEditing;
+  /** Set when live editing was given up: the text this tab has, and what the server had agreed. */
+  restDraft: LivePausedInfo | null;
+  /** Live editing was given up on this page, so saving is the old way until it is reloaded. */
+  paused: boolean;
+  onRestored: () => void;
+}) {
   const { world, canEdit, base } = useWorld();
+  const { data: auth } = useSession();
+  // Bound to the shared document: the text is not loaded from the scene, the server saves it.
+  const shared = live.active ? live.session : null;
   // The Word check's breakdown links here with the word to find.
   const focusWord = useSearchParams()[0].get('word');
   const dates = useDates();
@@ -228,7 +294,6 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
   const saveBody = useSaveSceneBody(world.id, scene.id);
   const updateNode = useUpdateNode(world.id);
 
-  const [status, setStatus] = useState<SaveStatus>('saved');
   const [words, setWords] = useState(scene.wordCount);
   const [focusMode, setFocusMode] = useState(false);
   const [codexOpen, setCodexOpen] = useState(false);
@@ -247,12 +312,18 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
 
   // ---- Autosave ---------------------------------------------------------------
   // Saves run one at a time, in order; the latest document always wins.
-  const latestDoc = useRef<RichTextDoc | null>(scene.body);
-  const dirty = useRef(false);
+  // After live editing is given up, the text this tab has is the one to save (and the server's
+  // last text, which it was based on, is what a change elsewhere is weighed against).
+  const startBody = restDraft ? restDraft.draft : scene.body;
+  const startKnown = restDraft && restDraft.base !== undefined ? restDraft.base : scene.body;
+  const latestDoc = useRef<RichTextDoc | null>(startBody);
+  const [startsDirty] = useState(() => bodyKey(startBody) !== bodyKey(startKnown));
+  const dirty = useRef(startsDirty);
+  const [status, setStatus] = useState<SaveStatus>(startsDirty ? 'pending' : 'saved');
   const timer = useRef<number | undefined>(undefined);
   const queue = useRef<Promise<void>>(Promise.resolve());
   // The text this tab loaded or last saved, to tell a change made elsewhere from our own save.
-  const known = useRef(bodyKey(scene.body));
+  const known = useRef(bodyKey(startKnown));
   const sending = useRef(0);
   // The scene was changed elsewhere while this tab had unsaved text: nothing is saved until the
   // writer chooses, so neither version is overwritten without a say.
@@ -295,29 +366,44 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
   const onDocChange = useEffectEvent((editor: Editor) => {
     latestDoc.current = editor.isEmpty ? null : (editor.getJSON() as RichTextDoc);
     setWords(countWords(editor.getText({ blockSeparator: '\n' })));
+    // With the shared document the server saves; only the word count and the text (for the
+    // history comparison) are kept up to date here.
+    if (shared) return;
     dirty.current = true;
     setStatus('pending');
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void flush(), AUTOSAVE_DELAY_MS);
   });
 
-  const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: { levels: [2, 3] },
-        link: { openOnClick: false, autolink: true },
-      }),
-      Placeholder.configure({ placeholder: 'Begin the scene…' }),
-      MentionHighlight,
-      CommentAnchors,
-      WordHighlight,
-    ],
-    content: (scene.body ?? undefined) as JSONContent | undefined,
-    editable: canEdit,
-    editorProps: {
-      attributes: { class: 'prose-ink prose-manuscript min-h-[55vh] px-6 py-8 sm:px-12' },
+  const canTypeNow = canEdit && (!shared || canTypeLive(live.phase as 'live'));
+  const editor = useEditor(
+    {
+      extensions: [
+        StarterKit.configure({
+          heading: { levels: [2, 3] },
+          link: { openOnClick: false, autolink: true },
+          // The shared document keeps each person's own undo history.
+          ...(shared ? { undoRedo: false as const } : {}),
+        }),
+        Placeholder.configure({ placeholder: 'Begin the scene…' }),
+        MentionHighlight,
+        CommentAnchors,
+        WordHighlight,
+        ...(shared ? liveExtensions(shared, auth?.user.name ?? 'Someone') : []),
+      ],
+      // The shared text arrives from the server; otherwise the scene (or, after live editing was
+      // given up, what this tab had) is loaded.
+      content: shared ? undefined : ((startBody ?? undefined) as JSONContent | undefined),
+      editable: canTypeNow,
+      editorProps: {
+        attributes: { class: 'prose-ink prose-manuscript min-h-[55vh] px-6 py-8 sm:px-12' },
+      },
     },
-  });
+    [shared],
+  );
+  useEffect(() => {
+    if (!editor.isDestroyed && editor.isEditable !== canTypeNow) editor.setEditable(canTypeNow);
+  }, [editor, canTypeNow]);
 
   useEffect(() => {
     const onUpdate = ({ editor: e }: { editor: Editor }) => onDocChange(e);
@@ -332,6 +418,8 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
   // text now differs from what this tab loaded or saved: with nothing unsaved here, start again
   // from it; with unsaved text, keep the writer's text, stop saving, and ask which to keep.
   const checkRemote = useEffectEvent(() => {
+    // With the shared document, a change made elsewhere arrives in the editor itself.
+    if (shared) return;
     const change = remoteChange(known.current, scene.body, dirty.current || sending.current > 0);
     if (change === 'reload') onRestored();
     else if (change === 'ask') {
@@ -340,6 +428,11 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
     }
   });
   useEffect(() => checkRemote(), [scene.body]);
+  // Text carried over from live editing is saved the usual way, unless the scene was changed
+  // elsewhere meanwhile (then the writer is asked first, as above).
+  useEffect(() => {
+    if (dirty.current) timer.current = window.setTimeout(() => void flush(), 0);
+  }, []);
 
   /** Drops the unsaved text here and shows the other version. */
   const loadTheirs = () => {
@@ -376,10 +469,14 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
     }
     if (event.key === 'Escape' && focusMode) setFocusMode(false);
   });
+  // Text not saved yet: typed here and waiting for its turn, or not yet sent to the server.
+  const hasUnsavedText = useEffectEvent(
+    () => dirty.current || Boolean(shared?.provider.hasUnsyncedChanges),
+  );
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => onKeyDown(e);
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirty.current) e.preventDefault();
+      if (hasUnsavedText()) e.preventDefault();
     };
     window.addEventListener('keydown', keydown);
     window.addEventListener('beforeunload', beforeUnload);
@@ -437,7 +534,7 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
               focusWord={focusWord}
             />
             {canEdit ? <WritingChip /> : null}
-            {canEdit ? <SaveIndicator status={status} /> : null}
+            {canEdit ? <SavingNote live={live} paused={paused} status={status} /> : null}
             <Button
               variant={codexOpen ? 'outline' : 'ghost'}
               size="icon-sm"
@@ -470,7 +567,7 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
                     <span className="sr-only">Version history</span>
                   </Button>
                 }
-                prepare={() => flushRef.current()}
+                prepare={() => (shared ? live.saveNow() : flushRef.current())}
                 currentBlocks={() =>
                   sceneBlocks({
                     title: title.trim() || scene.title,
@@ -658,7 +755,7 @@ function SceneWorkspace({ scene, onRestored }: { scene: Scene; onRestored: () =>
               <span className="ml-auto text-xs tabular-nums text-muted-foreground">
                 {words.toLocaleString()} words
               </span>
-              {canEdit ? <SaveIndicator status={status} /> : null}
+              {canEdit ? <SavingNote live={live} paused={paused} status={status} /> : null}
               <Button variant="ghost" size="sm" onClick={() => setFocusMode(false)}>
                 <Minimize2 /> Exit <kbd className="text-[11px] opacity-60">Esc</kbd>
               </Button>

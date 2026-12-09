@@ -26,7 +26,7 @@ import {
   Undo2,
   type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { RichTextDoc } from '@atlas/shared';
 import { useMaps } from '@/api/atlas-queries';
 import type { CommentSubject } from '@/api/comment-queries';
@@ -40,9 +40,14 @@ import {
   TimelineEmbed,
 } from '@/components/rich-text-extensions';
 import { CommentBubble } from '@/components/comment-bubble';
+import { LivePresence } from '@/components/live-presence';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { NativeSelect } from '@/components/ui/inputs';
 import { CommentAnchors } from '@/lib/comment-anchors';
+import { useSession } from '@/lib/auth-client';
+import { liveExtensions } from '@/lib/live-extensions';
+import { canTypeLive } from '@/lib/live-phase';
+import type { LiveEditing } from '@/lib/use-live-editing';
 import { useCommentAnchors } from '@/lib/use-comment-anchors';
 import { useWorld } from '@/lib/world-context';
 import { cn } from '@/lib/utils';
@@ -328,7 +333,11 @@ export function Toolbar({ editor, features }: { editor: Editor; features?: LoreF
   );
 }
 
-/** TipTap editor whose value is ProseMirror JSON (null when empty). */
+/**
+ * TipTap editor whose value is ProseMirror JSON (null when empty). With `live` (the article of an
+ * entry, edited together with other people) the text lives in the shared document instead: it is
+ * not read from `value`, `onChange` is not called, and the server saves it.
+ */
 export function RichTextEditor({
   value,
   onChange,
@@ -336,6 +345,7 @@ export function RichTextEditor({
   placeholder = 'Write freely…',
   features,
   commentSubject,
+  live,
 }: {
   value: RichTextDoc | null;
   onChange: (value: RichTextDoc | null) => void;
@@ -344,37 +354,97 @@ export function RichTextEditor({
   features?: LoreFeatures;
   /** Where comments on passages of this text live; leave out where nobody can comment. */
   commentSubject?: CommentSubject;
+  live?: LiveEditing;
 }) {
-  const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: { levels: [2, 3] },
-        link: { openOnClick: false, autolink: true },
-      }),
-      Placeholder.configure({ placeholder }),
-      // The nodes are always known so articles that hold them still open; the buttons that add
-      // them only appear where the page asks for them.
-      SecretBlock,
-      SpoilerBlock,
-      ConditionalBlock,
-      MapEmbed,
-      TimelineEmbed,
-      TableRollEmbed,
-      ...(commentSubject ? [CommentAnchors] : []),
-    ],
-    content: (value ?? undefined) as JSONContent | undefined,
-    editable,
-    editorProps: { attributes: { class: 'prose-ink min-h-48 px-4 py-3' } },
-    onUpdate: ({ editor: e }) => onChange(e.isEmpty ? null : (e.getJSON() as RichTextDoc)),
-  });
+  // The shared document is set up a moment after the page shows; the editor is made with it.
+  if (live?.active && !live.session) {
+    return (
+      <div className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">
+        Connecting…
+      </div>
+    );
+  }
+  return (
+    <RichTextEditorBody
+      value={value}
+      onChange={onChange}
+      editable={editable}
+      placeholder={placeholder}
+      features={features}
+      commentSubject={commentSubject}
+      live={live}
+    />
+  );
+}
+
+function RichTextEditorBody({
+  value,
+  onChange,
+  editable,
+  placeholder,
+  features,
+  commentSubject,
+  live,
+}: {
+  value: RichTextDoc | null;
+  onChange: (value: RichTextDoc | null) => void;
+  editable: boolean;
+  placeholder: string;
+  features?: LoreFeatures;
+  commentSubject?: CommentSubject;
+  live?: LiveEditing;
+}) {
+  const { data: auth } = useSession();
+  const shared = live?.active ? live.session : null;
+  const canType = editable && (!shared || canTypeLive(live!.phase as 'live'));
+  const editor = useEditor(
+    {
+      extensions: [
+        StarterKit.configure({
+          heading: { levels: [2, 3] },
+          link: { openOnClick: false, autolink: true },
+          // The shared document keeps each person's own undo history.
+          ...(shared ? { undoRedo: false as const } : {}),
+        }),
+        Placeholder.configure({ placeholder }),
+        // The nodes are always known so articles that hold them still open; the buttons that add
+        // them only appear where the page asks for them.
+        SecretBlock,
+        SpoilerBlock,
+        ConditionalBlock,
+        MapEmbed,
+        TimelineEmbed,
+        TableRollEmbed,
+        ...(commentSubject ? [CommentAnchors] : []),
+        ...(shared ? liveExtensions(shared, auth?.user.name ?? 'Someone') : []),
+      ],
+      content: shared ? undefined : ((value ?? undefined) as JSONContent | undefined),
+      editable: canType,
+      editorProps: { attributes: { class: 'prose-ink min-h-48 px-4 py-3' } },
+      onUpdate: ({ editor: e }) => {
+        if (!shared) onChange(e.isEmpty ? null : (e.getJSON() as RichTextDoc));
+      },
+    },
+    [shared],
+  );
+  useEffect(() => {
+    if (!editor.isDestroyed && editor.isEditable !== canType) editor.setEditable(canType);
+  }, [editor, canType]);
 
   useCommentAnchors(editor, commentSubject);
 
   return (
-    <div className="rounded-lg border bg-card focus-within:ring-2 focus-within:ring-ring">
-      {editable ? <Toolbar editor={editor} features={features} /> : null}
-      <EditorContent editor={editor} />
-      {commentSubject ? <CommentBubble editor={editor} /> : null}
+    <div>
+      {live?.wanted && editable ? (
+        <div className="mb-1.5 flex justify-end">
+          <LivePresence live={live} />
+        </div>
+      ) : null}
+      <div className="rounded-lg border bg-card focus-within:ring-2 focus-within:ring-ring">
+        {editable ? <Toolbar editor={editor} features={features} /> : null}
+        <EditorContent editor={editor} />
+        {commentSubject ? <CommentBubble editor={editor} /> : null}
+      </div>
     </div>
   );
 }

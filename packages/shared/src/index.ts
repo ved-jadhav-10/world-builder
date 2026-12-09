@@ -99,3 +99,4 @@ export * from './conditional-blocks';
 export * from './schemas/variables';
 export * from './schemas/book';
 export * from './book-legal';
+export * from './collab-doc';

@@ -58,6 +58,7 @@ import {
 import { publishActivityDebounced } from './lib/world-events';
 import { requireSession, requireWorldMember } from './plugins/auth-guard';
 import { authRoutes } from './plugins/auth-routes';
+import { createCollab } from './modules/collab/collab';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -86,6 +87,11 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
       return;
     if (reply.statusCode < 200 || reply.statusCode >= 300 || !request.world) return;
     if (request.routeOptions.config.noActivity) return;
+    // People editing a scene or an entry live see a change made some other way (a restore, an
+    // import) once it is committed; see modules/collab.
+    void app.collab.afterWorldWrite(request.world.id).catch((error: unknown) => {
+      request.log.warn({ err: error }, 'Could not update live documents');
+    });
     for (const scope of scopesToAnnounce(notesOf.get(request))) {
       publishActivityDebounced(request.world.id, undefined, scope);
     }
@@ -167,6 +173,9 @@ export async function buildApp(
     }
     return reply.status(404).send({ error: 'Not Found', message: 'Route not found' });
   });
+  // Live co-editing of scene and entry text over a web socket at /api/collab.
+  app.decorate('collab', createCollab(app));
+  app.addHook('preClose', async () => app.collab.close());
   app.decorateRequest('user', null);
   app.decorateRequest('world', null);
 
