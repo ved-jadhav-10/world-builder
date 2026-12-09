@@ -327,6 +327,10 @@ function SceneWorkspace({
   // The text this tab loaded or last saved, to tell a change made elsewhere from our own save.
   const known = useRef(bodyKey(startKnown));
   const sending = useRef(0);
+  // Texts this tab has replaced with a save that has not finished. The scene may be read again
+  // meanwhile and still hold one of them: that is the text our own save is replacing, not a change
+  // made elsewhere.
+  const superseded = useRef(new Set<string>());
   // The scene was changed elsewhere while this tab had unsaved text: nothing is saved until the
   // writer chooses, so neither version is overwritten without a say.
   const [changedElsewhere, setChangedElsewhere] = useState(false);
@@ -339,7 +343,9 @@ function SceneWorkspace({
     const doc = latestDoc.current;
     setStatus('saving');
     sending.current += 1;
-    known.current = bodyKey(doc);
+    const next = bodyKey(doc);
+    if (next !== known.current) superseded.current.add(known.current);
+    known.current = next;
     queue.current = queue.current.then(async () => {
       try {
         await saveBody.mutateAsync(doc, {
@@ -348,9 +354,11 @@ function SceneWorkspace({
           },
         });
         sending.current -= 1;
+        if (sending.current === 0) superseded.current.clear();
         setStatus(dirty.current ? 'pending' : 'saved');
       } catch (error) {
         sending.current -= 1;
+        if (sending.current === 0) superseded.current.clear();
         dirty.current = true;
         setStatus('error');
         toast.error(`Scene not saved: ${errorMessage(error)}`);
@@ -422,7 +430,12 @@ function SceneWorkspace({
   const checkRemote = useEffectEvent(() => {
     // With the shared document, a change made elsewhere arrives in the editor itself.
     if (shared) return;
-    const change = remoteChange(known.current, scene.body, dirty.current || sending.current > 0);
+    const change = remoteChange(
+      known.current,
+      scene.body,
+      dirty.current || sending.current > 0,
+      sending.current > 0 ? superseded.current : undefined,
+    );
     if (change === 'reload') onRestored();
     else if (change === 'ask') {
       held.current = true;
