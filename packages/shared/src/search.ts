@@ -1,3 +1,4 @@
+import { stripConditionalBlocks } from './conditional-blocks';
 import { stripSecretBlocks } from './secret-blocks';
 
 /** Postgres caps a tsvector at 1 MB; stay well under it. */
@@ -52,8 +53,10 @@ export function deriveSearchText(
     entity.name,
     ...entity.aliases,
     entity.summary,
-    // Secret blocks are the GM's alone, so their words are not searchable by anyone.
-    richTextToPlainText(stripSecretBlocks(entity.body)),
+    // Secret blocks are the GM's alone, so their words are not searchable by anyone. Search text
+    // is the same for every audience and cannot know the variables, so the words of a "show only
+    // when" block are left out too.
+    richTextToPlainText(stripConditionalBlocks(stripSecretBlocks(entity.body))),
     ...fieldText,
   ]
     .filter(Boolean)

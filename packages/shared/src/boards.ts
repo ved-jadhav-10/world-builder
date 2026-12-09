@@ -1,6 +1,8 @@
 import type { BoardDoc, BoardItem, BoardKind } from './schemas/boards';
 import type { Visibility } from './schemas/common';
 import type { RichTextDoc } from './schemas/entity';
+import { resolveConditionalBlocks } from './conditional-blocks';
+import type { VariableValues } from './conditions';
 import { resolveSpoilerBlocks, stripSecretBlocks } from './secret-blocks';
 
 /** A board in a list. */
@@ -102,15 +104,22 @@ function trimNode(node: DocNode, budget: number): { node: DocNode; used: number 
 
 /**
  * The start of an article for an expanded card: whole blocks while they fit in the budget, and the
- * first block that does not is cut inside. Secret blocks are always left out, and so are spoiler
+ * first block that does not is cut inside. Secret blocks are always left out, and so are "show
+ * only when" blocks whose condition does not hold (or all of them without `variables`), and so are spoiler
  * blocks unless `showSpoilers` (the GM's own copy), where their words stay. Pure, so it can be
  * tested without a server.
  */
 export function articleExcerpt(
   body: RichTextDoc | null,
-  { showSpoilers, chars = EXCERPT_CHARS }: { showSpoilers: boolean; chars?: number },
+  {
+    showSpoilers,
+    chars = EXCERPT_CHARS,
+    variables = null,
+  }: { showSpoilers: boolean; chars?: number; variables?: VariableValues | null },
 ): { body: RichTextDoc | null; truncated: boolean } {
-  const opened = stripSecretBlocks(body);
+  // "Show only when" blocks are judged by the variables for everyone, the GM included; without
+  // them every such block is left out.
+  const opened = resolveConditionalBlocks(stripSecretBlocks(body), variables);
   const clean = resolveSpoilerBlocks(opened, () => showSpoilers);
   if (!isNode(clean) || !Array.isArray(clean.content) || textLength(clean) === 0) {
     return { body: null, truncated: false };

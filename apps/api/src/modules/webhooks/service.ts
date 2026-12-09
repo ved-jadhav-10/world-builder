@@ -29,6 +29,7 @@ import { openSecret, sealSecret } from '../../lib/secret-box';
 import { getEntityRow } from '../entities/service';
 import { getEntityTypeRow } from '../entity-types/service';
 import { fullPath } from '../gallery/files';
+import { loadVariableValues } from '../variables/service';
 
 /*
  * Posting to Discord. Settings are the GM's; what gets posted is always built as the player
@@ -356,6 +357,7 @@ export async function postEntryToDiscord(
         name: fresh.name,
         summary: fresh.summary,
         body: fresh.body,
+        variables: await loadVariableValues(db, worldId),
         fields: fresh.fields,
         fieldSchema: type.fieldSchema,
       }),

@@ -18,6 +18,7 @@ import {
   List,
   Lock,
   Map as MapIcon,
+  Variable,
   ListOrdered,
   Quote,
   Redo2,
@@ -31,6 +32,7 @@ import { useMaps } from '@/api/atlas-queries';
 import type { CommentSubject } from '@/api/comment-queries';
 import { useTables } from '@/api/table-queries';
 import {
+  ConditionalBlock,
   MapEmbed,
   SecretBlock,
   SpoilerBlock,
@@ -82,6 +84,8 @@ export interface LoreFeatures {
   secret?: boolean;
   /** A block the reader wiki shows only after a chapter (GM only: it needs the manuscript). */
   spoiler?: boolean;
+  /** A block shown only while a condition over the world's variables holds (GM only). */
+  conditional?: boolean;
   embeds?: boolean;
   /** A rollable table the GM can roll from the article (GM only: players cannot roll). */
   tables?: boolean;
@@ -223,6 +227,7 @@ export function Toolbar({ editor, features }: { editor: Editor; features?: LoreF
       quote: e.isActive('blockquote'),
       secret: e.isActive('secretBlock'),
       spoiler: e.isActive('spoilerBlock'),
+      conditional: e.isActive('conditionalBlock'),
       canUndo: e.can().undo(),
       canRedo: e.can().redo(),
     }),
@@ -296,6 +301,14 @@ export function Toolbar({ editor, features }: { editor: Editor; features?: LoreF
           onClick={() => chain().toggleWrap('spoilerBlock').run()}
         />
       ) : null}
+      {features?.conditional ? (
+        <ToolbarButton
+          icon={Variable}
+          label="Show only when: a part that appears only while a condition on the world's variables holds"
+          active={state.conditional}
+          onClick={() => chain().toggleWrap('conditionalBlock').run()}
+        />
+      ) : null}
       {features?.embeds ? <EmbedMenu editor={editor} /> : null}
       {features?.tables ? <TableRollMenu editor={editor} /> : null}
       <span className="ml-auto" />
@@ -343,6 +356,7 @@ export function RichTextEditor({
       // them only appear where the page asks for them.
       SecretBlock,
       SpoilerBlock,
+      ConditionalBlock,
       MapEmbed,
       TimelineEmbed,
       TableRollEmbed,

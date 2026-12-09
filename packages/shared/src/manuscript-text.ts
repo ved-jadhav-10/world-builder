@@ -105,6 +105,16 @@ function walk(nodes: Node[] | undefined, out: ManuscriptBlock[], quote: boolean,
       case 'horizontalRule':
         out.push({ kind: 'rule' });
         break;
+      case 'conditionalBlock': {
+        // Only the GM's own copy still holds these; it keeps them, labelled with the condition.
+        const condition = String(node.attrs?.condition ?? '').trim();
+        out.push({
+          kind: 'paragraph',
+          runs: [{ text: `[Shown only when ${condition}]`, italic: true }],
+        });
+        walk(node.content, out, quote, depth);
+        break;
+      }
       default:
         // An unknown wrapper: look inside it rather than losing the text.
         if (node.content) walk(node.content, out, quote, depth);

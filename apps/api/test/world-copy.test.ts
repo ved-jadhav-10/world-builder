@@ -10,6 +10,7 @@ import {
   type AtlasMap,
   type Entity,
   type EntityIndexItem,
+  type WorldVariable,
   type ManuscriptNode,
   type MapFeature,
   type RollTable,
@@ -59,6 +60,7 @@ const COPIED = [
   'tags',
   'calendars',
   'extra_calendars',
+  'world_variables',
   'entry_templates',
   'plot_boards',
   'plot_beats',
@@ -194,6 +196,14 @@ async function buildSource(): Promise<Source> {
   const odo = entities['Odo Karr']!;
   const types = (await api.get(`${w}/entity-types`)).json<{ id: string; key: string }[]>();
   const typeId = (key: string) => types.find((t) => t.key === key)!.id;
+
+  // Variables belong to the shape of the world, so both modes carry them.
+  for (const variable of [
+    { name: 'war_started', kind: 'yes_no', value: 'yes', note: 'The border fell' },
+    { name: 'year', kind: 'number', value: '3' },
+  ]) {
+    expect((await api.post(`${w}/variables`, variable)).statusCode).toBe(201);
+  }
 
   // A nested map that is really tiled, with a pin that opens it.
   const form = multipartForm(
@@ -764,6 +774,24 @@ describe('starting a world from one of your own', () => {
     expect((await copy(source.api, second.id, 'everything')).statusCode).toBe(404);
   });
 
+  it('copies the variables with new ids, so conditional text works in the copy', async () => {
+    const { api, world } = source;
+    const read = async (worldId: string) =>
+      (await api.get(`/worlds/${worldId}/variables`)).json<{ variables: WorldVariable[] }>()
+        .variables;
+    const before = await read(world.id);
+    const after = await read(everything.world.id);
+    expect(after.map((v) => [v.name, v.kind, v.value, v.note])).toEqual(
+      before.map((v) => [v.name, v.kind, v.value, v.note]),
+    );
+    expect(after.map((v) => v.name)).toEqual(['war_started', 'year']);
+    for (const variable of after) expect(before.map((v) => v.id)).not.toContain(variable.id);
+    // Changing a variable in the copy leaves the original alone.
+    await api.patch(`/worlds/${everything.world.id}/variables/${after[1]!.id}`, { value: '9' });
+    expect((await read(world.id)).map((v) => v.value)).toEqual(before.map((v) => v.value));
+    await api.patch(`/worlds/${everything.world.id}/variables/${after[1]!.id}`, { value: '3' });
+  });
+
   it('structure only copies the shape and nothing else', async () => {
     const res = await copy(source.api, source.world.id, 'structure', 'Shape only');
     expect(res.statusCode, res.body).toBe(201);
@@ -793,6 +821,7 @@ describe('starting a world from one of your own', () => {
       'entry_templates',
       'calendars',
       'extra_calendars',
+      'world_variables',
       'plot_boards',
       'plot_beats',
       'plot_threads',
@@ -809,6 +838,7 @@ describe('starting a world from one of your own', () => {
           'entry_templates',
           'calendars',
           'extra_calendars',
+          'world_variables',
           'plot_boards',
           'plot_beats',
           'plot_threads',

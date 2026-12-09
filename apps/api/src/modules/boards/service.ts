@@ -5,6 +5,7 @@ import {
   MAX_BOARD_EXCERPTS,
   articleExcerpt,
   boardForPlayers,
+  hasConditionalBlocks,
   type Audience,
   type Board,
   type BoardDoc,
@@ -21,6 +22,7 @@ import type { DbOrTx } from '../../db/client';
 import { boards, entities } from '../../db/schema';
 import { conflict, notFound } from '../../errors';
 import { visibleTo } from '../../lib/visibility';
+import { loadVariableValues } from '../variables/service';
 import { portraitsFor, visibleImagesById } from '../gallery/service';
 
 type Row = typeof boards.$inferSelect;
@@ -77,9 +79,14 @@ async function excerptsFor(
       ),
     );
   const result: Record<string, EntryExcerpt> = {};
+  // "Show only when" blocks are judged by the world's variables, for the GM's copy too.
+  const variables = rows.some((row) => hasConditionalBlocks(row.body))
+    ? await loadVariableValues(db, worldId)
+    : null;
   for (const row of rows) {
     const { body, truncated } = articleExcerpt(row.body as RichTextDoc | null, {
       showSpoilers: audience === 'gm',
+      variables,
     });
     result[row.id] = { entityId: row.id, summary: row.summary, body, truncated };
   }

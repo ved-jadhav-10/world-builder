@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { fieldSchemaFor, fieldValuesFor, redactWareLinks } from './fields';
 import { canSee, PREVIEW_AUDIENCES, type Audience } from './audience';
 import { boardForPlayers } from './boards';
-import { stripSecretBlocks, unwrapSpoilerBlocks } from './secret-blocks';
+import { bodyForAudience } from './conditional-blocks';
+import type { VariableValues } from './conditions';
 import type { WorldExport } from './types';
 
 /** `?audience=` on the JSON and Markdown exports; left out means the GM's own full copy. */
@@ -16,12 +17,17 @@ export const audienceExportQuerySchema = z.object({
  *
  * What goes: entries, maps, pictures, tables, handouts and progressions the audience may not
  * see; secret blocks inside the notes the audience may, and fields marked GM-only (their values
- * and their names); links to entries they may not see; the
+ * and their names); links to entries they may not see; "show only when" blocks, judged by
+ * `variables` (with none given every such block goes); the
  * map details of a fogged map (a player is only ever shown what the GM uncovered); GM notes on
  * map features. The manuscript, plot boards, to-dos, templates, comments and faction scores are
  * the author's own workspace and are always left out.
  */
-export function redactWorldExport(data: WorldExport, audience: Audience): WorldExport {
+export function redactWorldExport(
+  data: WorldExport,
+  audience: Audience,
+  variables: VariableValues | null = null,
+): WorldExport {
   if (audience === 'gm') return data;
 
   const schemaByType = new Map(data.entityTypes.map((type) => [type.id, type.fieldSchema]));
@@ -31,7 +37,7 @@ export function redactWorldExport(data: WorldExport, audience: Audience): WorldE
     const fieldSchema = schemaByType.get(entity.typeId) ?? [];
     return {
       ...entity,
-      body: unwrapSpoilerBlocks(stripSecretBlocks(entity.body)),
+      body: bodyForAudience(entity.body, variables),
       // A ware linked to an entry this audience cannot see keeps its name but loses the link.
       fields: redactWareLinks(
         fieldSchema,

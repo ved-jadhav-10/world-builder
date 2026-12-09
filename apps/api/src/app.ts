@@ -19,6 +19,7 @@ import { eventRoutes } from './modules/events/routes';
 import { handoutRoutes } from './modules/handouts/routes';
 import { wikiRoutes, wikiSettingsRoutes } from './modules/wiki/routes';
 import { webhookRoutes } from './modules/webhooks/routes';
+import { variableRoutes } from './modules/variables/routes';
 import { wordCheckRoutes } from './modules/word-check/routes';
 import { commentRoutes } from './modules/comments/routes';
 import { notificationRoutes } from './modules/notifications/routes';
@@ -126,6 +127,7 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(importRoutes);
   await app.register(activityRoutes);
   await app.register(webhookRoutes);
+  await app.register(variableRoutes);
 };
 
 export async function buildApp(

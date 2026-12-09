@@ -8,7 +8,9 @@ import {
   HIDDEN_ANCHOR,
   MAX_COMMENTS_PER_SUBJECT,
   mentionedUserIds,
+  hasConditionalBlocks,
   normalizeCommentMentions,
+  resolveConditionalBlocks,
   stripSecretBlocks,
   type Audience,
   type Comment,
@@ -24,6 +26,7 @@ import { comments, entities, manuscriptNodes } from '../../db/schema';
 import { badRequest, conflict, forbidden, notFound } from '../../errors';
 import { noteTeamChange } from '../../lib/activity-scope';
 import { visibleTo } from '../../lib/visibility';
+import { loadVariableValues } from '../variables/service';
 import {
   announceNotifications,
   eligibleMembers,
@@ -113,7 +116,7 @@ async function assertSubject(db: DbOrTx, worldId: string, subject: Subject, audi
 /**
  * The comments with each passage anchor as this audience may have it. The GM side gets them as
  * written. Anyone else gets the quote only if it is in the article as they are sent it (secret
- * blocks taken out), with the surrounding words taken from that text too; otherwise the words are
+ * blocks taken out and conditional ones judged by the variables), with the surrounding words taken from that text too; otherwise the words are
  * left out and the thread reads as a removed passage. A passage that sits in a secret block is
  * therefore never quoted to people who cannot read it.
  */
@@ -125,10 +128,22 @@ async function withAnchorsFor(db: DbOrTx, list: Comment[], audience: Audience): 
   const texts = new Map<string, string>();
   if (entityIds.length > 0) {
     const rows = await db
-      .select({ id: entities.id, body: entities.body })
+      .select({ id: entities.id, worldId: entities.worldId, body: entities.body })
       .from(entities)
       .where(inArray(entities.id, entityIds));
-    for (const row of rows) texts.set(row.id, anchorText(stripSecretBlocks(row.body)));
+    // "Show only when" blocks are judged by the world's variables, as in the article they are sent.
+    const variables = new Map<string, Awaited<ReturnType<typeof loadVariableValues>>>();
+    for (const row of rows) {
+      if (hasConditionalBlocks(row.body) && !variables.has(row.worldId)) {
+        variables.set(row.worldId, await loadVariableValues(db, row.worldId));
+      }
+      texts.set(
+        row.id,
+        anchorText(
+          resolveConditionalBlocks(stripSecretBlocks(row.body), variables.get(row.worldId) ?? null),
+        ),
+      );
+    }
   }
   return list.map((c) => {
     if (!c.anchor) return c;

@@ -1,6 +1,8 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import {
   audienceExportQuerySchema,
+  bookSettingsSchema,
   epubExportQuerySchema,
   manuscriptExportQuerySchema,
   scriptExportQuerySchema,
@@ -8,6 +10,7 @@ import {
 import { db } from '../../db/client';
 import { limits } from '../../lib/rate-limits';
 import { currentUser, currentWorldId, requireRole } from '../../plugins/auth-guard';
+import { buildBookPdf } from './book-pdf';
 import { buildManuscriptDocx } from './docx';
 import { buildManuscriptEpub } from './epub';
 import { buildMarkdownZip } from './markdown';
@@ -154,6 +157,44 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
           'content-disposition',
           `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
         )
+        .send(data);
+    },
+  );
+
+  // The chosen entries as a printable book ("Publish as a book"). It is a POST because the choices
+  // (a list of entries, the licences) are a document, not a query. `?preview=true` answers inline
+  // so the page can show it; either way the audience is settled on the server, so a book "as
+  // players see it" holds only what the player export would. Skipped entries are counted in
+  // `x-book-skipped`.
+  app.post(
+    '/export/book.pdf',
+    {
+      onRequest: requireRole('editor'),
+      config: limits.export,
+      schema: {
+        body: bookSettingsSchema,
+        querystring: z.object({ preview: z.stringbool().optional() }),
+      },
+    },
+    async (request, reply) => {
+      const settings = {
+        ...request.body,
+        author: request.body.author || currentUser(request).name,
+      };
+      const { filename, data, skipped, entries } = await buildBookPdf(
+        db,
+        currentWorldId(request),
+        settings,
+      );
+      const disposition = request.query.preview ? 'inline' : 'attachment';
+      return reply
+        .header('content-type', 'application/pdf')
+        .header(
+          'content-disposition',
+          `${disposition}; filename="book.pdf"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        )
+        .header('x-book-skipped', String(skipped))
+        .header('x-book-entries', String(entries))
         .send(data);
     },
   );

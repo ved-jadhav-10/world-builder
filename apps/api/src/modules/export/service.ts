@@ -25,17 +25,22 @@ import { exportBoards } from '../boards/service';
 import { listWorldProgressions } from '../progressions/service';
 import { listAllBoards } from '../plot/service';
 import { listAllTables } from '../tables/service';
+import { loadVariableValues } from '../variables/service';
 
 /**
  * Everything in a world as one JSON document. Trashed entities are left out. For an audience other
- * than the GM, only what that audience can see (see `redactWorldExport`).
+ * than the GM, only what that audience can see (see `redactWorldExport`); the GM's copy keeps
+ * conditional blocks, labelled with their condition.
  */
 export async function exportWorld(
   db: DbOrTx,
   worldId: string,
   audience: Audience = 'gm',
 ): Promise<WorldExport> {
-  return redactWorldExport(await exportEverything(db, worldId), audience);
+  const data = await exportEverything(db, worldId);
+  if (audience === 'gm') return data;
+  // "Show only when" blocks are judged by the world's variables, which are never in the export.
+  return redactWorldExport(data, audience, await loadVariableValues(db, worldId));
 }
 
 async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExport> {

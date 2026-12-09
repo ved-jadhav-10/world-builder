@@ -1,6 +1,7 @@
 import { mergeAttributes, Node, ReactNodeViewRenderer } from '@tiptap/react';
-import { SECRET_BLOCK_NODE, SPOILER_BLOCK_NODE } from '@atlas/shared';
+import { CONDITIONAL_BLOCK_NODE, SECRET_BLOCK_NODE, SPOILER_BLOCK_NODE } from '@atlas/shared';
 import {
+  ConditionalBlockView,
   MapEmbedView,
   SpoilerBlockView,
   TableRollEmbedView,
@@ -44,6 +45,35 @@ export const SpoilerBlock = Node.create({
     0,
   ],
   addNodeView: () => ReactNodeViewRenderer(SpoilerBlockView),
+});
+
+/**
+ * A part of an article shown only while a condition over the world's variables holds. The GM sees
+ * the block with its condition; everyone else is sent the article with the block already decided
+ * by the server (gone, or just its content), so neither the condition nor the variables reach them.
+ */
+export const ConditionalBlock = Node.create({
+  name: CONDITIONAL_BLOCK_NODE,
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  addAttributes: () => ({
+    condition: {
+      default: '',
+      parseHTML: (element) => element.getAttribute('data-condition') ?? '',
+      renderHTML: (attributes) => ({ 'data-condition': String(attributes.condition ?? '') }),
+    },
+  }),
+  parseHTML: () => [{ tag: 'div[data-conditional-block]' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'div',
+    mergeAttributes(HTMLAttributes, {
+      'data-conditional-block': 'true',
+      class: 'conditional-block',
+    }),
+    0,
+  ],
+  addNodeView: () => ReactNodeViewRenderer(ConditionalBlockView),
 });
 
 /** A map shown inside an article as a picture that opens the map. */

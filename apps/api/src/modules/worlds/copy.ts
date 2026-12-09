@@ -39,6 +39,7 @@ import {
   tags,
   todos,
   worldMembers,
+  worldVariables,
   worlds,
 } from '../../db/schema';
 import { forbidden, notFound } from '../../errors';
@@ -197,7 +198,7 @@ export interface CopyOptions {
  * Makes a new world, owned by `userId`, out of one the same person owns.
  *
  * Always copied: the shape of the world (types and their fields, link kinds, calendars, tags, entry
- * templates, style guide entries, and the beats and storylines of plot boards). With "everything"
+ * templates, the world's variables, style guide entries, and the beats and storylines of plot boards). With "everything"
  * also the contents: entries, links, the manuscript, maps with their image and tile files, pictures,
  * changes over time, handouts, boards, rollable tables, to-dos, timelines and dates.
  *
@@ -292,6 +293,17 @@ export async function copyWorld(
         tx,
         extraCalendars,
         extra.map((c) => ({ ...c, id: randomUUID(), worldId: newWorldId })),
+      );
+      // Variables are part of the shape: articles that were copied read them. Nothing in a
+      // variable points at another row, so there is nothing to move onto new ids.
+      const variableRows = await tx
+        .select()
+        .from(worldVariables)
+        .where(eq(worldVariables.worldId, source.id));
+      await insertRows(
+        tx,
+        worldVariables,
+        variableRows.map((v) => ({ ...v, id: randomUUID(), worldId: newWorldId })),
       );
 
       // Every entry and scene gets its new id up front, so documents can point at any of them.

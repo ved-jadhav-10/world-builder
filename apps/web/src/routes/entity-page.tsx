@@ -520,6 +520,7 @@ function EntityEditor({
                     features={{
                       secret: audience === 'gm',
                       spoiler: audience === 'gm',
+                      conditional: audience === 'gm',
                       embeds: true,
                       tables: audience === 'gm',
                     }}

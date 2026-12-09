@@ -71,7 +71,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **Entry-aware generators** on the rollable tables: rows pick entries by type, tag and field, ask questions and reuse the answers, make culture-based names trained on a table or on your entries, ready-made encounter, tavern and NPC tables, and Save as entry (M86). Still to do: players rolling shared tables themselves, and trying a row without logging it.
 - [x] **Initiative and HP tracker** with conditions (M39), and a **loot and treasure tracker** and a **party XP and downtime tracker**, all GM-screen widgets (M46). Still to do: session scheduling [v2, or integrate].
 - [ ] **System packs** (optional, never in the core): an encounter builder, a custom stat-block builder, system-styled sheets, an opt-in SRD 5.2 compendium with automatic attribution, ORC for Pathfinder, Daggerheart only after legal review [v2].
-- [ ] **Homebrew publisher** (Markdown to rulebook-style pages and PDF) with a **licence attribution helper**, and **world variables** (flags such as `war_started = true` for conditional text) [v2].
+- [x] **Homebrew publisher** (Markdown to rulebook-style pages and PDF) with a **licence attribution helper**, and **world variables** (flags such as `war_started = true` for conditional text) [v2]. Done in M85; entry pictures and connections are not in the book yet, and the CC wording is not yet checked.
 
 ## E. Players, readers and membership
 

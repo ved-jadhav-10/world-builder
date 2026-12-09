@@ -22,8 +22,8 @@ import {
   type bulkEntitySchema,
   type Entity,
   type EntityIndexItem,
-  stripSecretBlocks,
-  unwrapSpoilerBlocks,
+  bodyForAudience,
+  hasConditionalBlocks,
   type entityCreateSchema,
   type entityListQuerySchema,
   type EntitySummary,
@@ -40,6 +40,7 @@ import { visibleTo } from '../../lib/visibility';
 import { getEntityTypeRow } from '../entity-types/service';
 import { removeImageFiles } from '../gallery/files';
 import { rebuildSceneMentions } from '../manuscript/mentions';
+import { loadVariableValues } from '../variables/service';
 import { withVisibleWareLinks } from './ware-links';
 
 type EntityRow = typeof entities.$inferSelect;
@@ -126,13 +127,17 @@ export async function getEntity(
   const row = await getEntityRow(db, worldId, entityId, audience);
   const entity = toEntity(row, await tagsFor(db, row.id));
   if (audience === 'gm') return entity;
-  // Secret blocks and GM-only fields are the GM's: everyone else is sent the entry without them.
+  // Secret blocks and GM-only fields are the GM's: everyone else is sent the entry without them,
+  // and "show only when" blocks already judged by the world's variables.
   const type = await getEntityTypeRow(db, worldId, row.typeId);
   return {
     ...entity,
     // Where an entry is held back until would point into the author's manuscript.
     revealNodeId: null,
-    body: unwrapSpoilerBlocks(stripSecretBlocks(entity.body)),
+    body: bodyForAudience(
+      entity.body,
+      hasConditionalBlocks(entity.body) ? await loadVariableValues(db, worldId) : null,
+    ),
     fields: await withVisibleWareLinks(
       db,
       worldId,

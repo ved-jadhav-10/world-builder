@@ -137,6 +137,8 @@ export const router = createBrowserRouter([
               },
               { path: 'settings/currencies', lazy: () => import('@/routes/currencies-page') },
               { path: 'settings/people', lazy: () => import('@/routes/people-page') },
+              { path: 'settings/variables', lazy: () => import('@/routes/variables-page') },
+              { path: 'settings/book', lazy: () => import('@/routes/book-page') },
               {
                 path: 'manuscript',
                 lazy: () => import('@/routes/manuscript-layout'),

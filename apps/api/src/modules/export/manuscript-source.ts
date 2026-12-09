@@ -1,9 +1,16 @@
 import { eq } from 'drizzle-orm';
-import { stripSecretBlocks, type ManuscriptNode, type RichTextDoc } from '@atlas/shared';
+import {
+  hasConditionalBlocks,
+  resolveConditionalBlocks,
+  stripSecretBlocks,
+  type ManuscriptNode,
+  type RichTextDoc,
+} from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
 import { worlds } from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
 import { getSceneBodies, listTree } from '../manuscript/service';
+import { loadVariableValues } from '../variables/service';
 
 export interface ManuscriptSource {
   worldName: string;
@@ -16,7 +23,7 @@ export interface ManuscriptSource {
 
 /**
  * What a manuscript export needs, in one place: the books to write out and their text. With
- * `leaveOutSecrets` (a copy for beta readers) secret blocks are taken out of every scene, so no
+ * `leaveOutSecrets` (a copy for beta readers) secret blocks are taken out of every scene and conditional blocks are settled by the variables, so no
  * exporter can write them into a file.
  */
 export async function loadManuscriptSource(
@@ -29,8 +36,18 @@ export async function loadManuscriptSource(
   if (!world) throw notFound('World');
   const tree = await listTree(db, worldId);
   const allBodies = await getSceneBodies(db, worldId);
+  // A copy for beta readers also settles "show only when" blocks, the way players would see them.
+  const variables =
+    leaveOutSecrets && [...allBodies.values()].some(hasConditionalBlocks)
+      ? await loadVariableValues(db, worldId)
+      : null;
   const bodies = leaveOutSecrets
-    ? new Map([...allBodies].map(([id, body]) => [id, stripSecretBlocks(body)]))
+    ? new Map(
+        [...allBodies].map(([id, body]) => [
+          id,
+          resolveConditionalBlocks(stripSecretBlocks(body), variables),
+        ]),
+      )
     : allBodies;
   const children = new Map<string | null, ManuscriptNode[]>();
   for (const node of tree) {

@@ -1,15 +1,24 @@
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { CalendarRange, Dices, EyeOff, Map as MapIcon } from 'lucide-react';
+import { CalendarRange, Dices, EyeOff, Map as MapIcon, Variable } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { chapterLabel, spoilerChapterId, wikiChapters, type RollLogEntry } from '@atlas/shared';
+import {
+  chapterLabel,
+  conditionOf,
+  spoilerChapterId,
+  wikiChapters,
+  type RollLogEntry,
+} from '@atlas/shared';
 import { useMap } from '@/api/atlas-queries';
 import { useTables } from '@/api/table-queries';
+import { useVariables } from '@/api/variable-queries';
 import { useTimeline } from '@/api/timeline-queries';
 import { useAskingRoll } from '@/components/use-asking-roll';
 import { RollResult } from '@/components/roll-panel';
 import { Button } from '@/components/ui/button';
-import { NativeSelect } from '@/components/ui/inputs';
+import { Input, NativeSelect } from '@/components/ui/inputs';
+import { conditionState, unknownNote, valuesFromVariables } from '@/lib/conditions-ui';
+import { cn } from '@/lib/utils';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { useDates } from '@/lib/use-dates';
 import { useWorld } from '@/lib/world-context';
@@ -66,6 +75,73 @@ function SpoilerBlockEditView({ node, updateAttributes }: NodeViewProps) {
           ))}
           {chapterId && !chosen ? <option value={chapterId}>A chapter that is gone</option> : null}
         </NativeSelect>
+      </div>
+      <NodeViewContent />
+    </NodeViewWrapper>
+  );
+}
+
+/**
+ * A "Show only when…" block. The GM sees its condition (and can edit it), and whether it shows
+ * right now with the variables as they are. Anyone else never has one: the server has already
+ * taken it out or replaced it with its content, so this only draws for someone who can edit.
+ */
+export function ConditionalBlockView(props: NodeViewProps) {
+  if (!props.editor.isEditable) {
+    return (
+      <NodeViewWrapper>
+        <NodeViewContent />
+      </NodeViewWrapper>
+    );
+  }
+  return <ConditionalBlockEditView {...props} />;
+}
+
+function ConditionalBlockEditView({ node, updateAttributes }: NodeViewProps) {
+  const { world } = useWorld();
+  const { data } = useVariables(world.id);
+  const values = useMemo(() => valuesFromVariables(data?.variables), [data]);
+  const condition = conditionOf(node);
+  // Until the variables arrive nothing can be judged, so say nothing rather than call it unknown.
+  const state = conditionState(condition, data ? values : new Map());
+  const warning = data ? unknownNote(state.unknown) : '';
+  return (
+    <NodeViewWrapper
+      className={cn('conditional-block', state.tone === 'hidden' && 'conditional-block-off')}
+    >
+      <div className="mb-1.5 space-y-1" contentEditable={false}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-primary">
+            <Variable className="size-3.5" /> Show only when
+          </span>
+          <Input
+            aria-label="Condition"
+            className="h-7 min-w-48 flex-1 font-mono text-xs"
+            value={condition}
+            maxLength={300}
+            spellCheck={false}
+            placeholder="war_started and year >= 3"
+            onChange={(event) => updateAttributes({ condition: event.target.value })}
+          />
+          {data ? (
+            <span
+              className={cn(
+                'rounded px-1.5 py-0.5 text-xs',
+                state.tone === 'shows' &&
+                  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                state.tone === 'hidden' && 'bg-muted text-muted-foreground',
+                (state.tone === 'error' || state.tone === 'empty') &&
+                  'bg-destructive/10 text-destructive',
+              )}
+            >
+              {state.tone === 'shows' || state.tone === 'hidden' ? state.label : 'Not working'}
+            </span>
+          ) : null}
+        </div>
+        {state.tone === 'error' || state.tone === 'empty' ? (
+          <p className="text-xs text-destructive">{state.label}</p>
+        ) : null}
+        {warning ? <p className="text-xs text-amber-700 dark:text-amber-300">{warning}</p> : null}
       </div>
       <NodeViewContent />
     </NodeViewWrapper>

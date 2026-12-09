@@ -52,6 +52,14 @@ const KEYS: Record<string, (worldId: string) => Refetch[]> = {
   handouts: (worldId) => [{ key: ['handouts', worldId] }],
   rolls: (worldId) => [{ key: ['rolls', worldId] }],
   activity: (worldId) => [{ key: ['activity', worldId] }],
+  // A world variable changed: text that depends on it reads differently now. The GM's variable
+  // list and every open article, board card and list of entries ask again; what each person gets
+  // is still decided by the server for them. The hint carries no name or value.
+  variables: (worldId) => [
+    { key: ['variables', worldId] },
+    { key: ['entities', worldId] },
+    { key: ['boards', worldId] },
+  ],
   // Sent only to the people a comment mentioned or answered, never to the rest of the world.
   notifications: (worldId) => [{ key: ['notifications', worldId] }],
   // A restore from history changed scenes (the GM side only hears this). Open scenes ask again,

@@ -1,7 +1,8 @@
 import { describeFieldValue, fieldSchemaFor, fieldValuesFor } from './fields';
 import { richTextToMarkdown } from './markdown';
 import type { FieldDefinition } from './schemas/entity-type';
-import { stripSecretBlocks, unwrapSpoilerBlocks } from './secret-blocks';
+import { bodyForAudience } from './conditional-blocks';
+import type { VariableValues } from './conditions';
 import type { RichTextDoc } from './schemas/entity';
 
 /*
@@ -228,7 +229,7 @@ const ENTRY_MAX_FIELDS = 10;
 /**
  * An entry posted to the channel, such as a session recap, as the player audience reads it. This
  * works from the entry as stored and does the redaction itself, so it cannot be handed more than
- * a player may see: secret blocks are removed, spoiler blocks lose their chapter ids, GM-only
+ * a player may see: secret blocks are removed, conditional blocks are judged by the variables, spoiler blocks lose their chapter ids, GM-only
  * fields vanish with their names, and tables to roll on mean nothing outside the app.
  */
 export function entryMessage(input: {
@@ -237,10 +238,12 @@ export function entryMessage(input: {
   name: string;
   summary: string;
   body: unknown;
+  /** The world's variables, to judge "show only when" blocks by; without them those are left out. */
+  variables?: VariableValues | null;
   fields: Record<string, unknown>;
   fieldSchema: readonly FieldDefinition[];
 }): DiscordMessage {
-  const body = unwrapSpoilerBlocks(stripSecretBlocks(input.body)) as RichTextDoc | null;
+  const body = bodyForAudience(input.body, input.variables ?? null) as RichTextDoc | null;
   const article = richTextToMarkdown(body);
   const summary = input.summary.trim();
   const description = [

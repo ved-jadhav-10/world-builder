@@ -27,7 +27,7 @@ const PAPER = { letter: 'LETTER', a4: 'A4' } as const;
 const INCH = 72;
 
 /** Gathers the PDF as it is written; it resolves once `doc.end()` is called. */
-function collect(doc: Doc): Promise<Buffer> {
+export function collect(doc: Doc): Promise<Buffer> {
   const chunks: Buffer[] = [];
   return new Promise((resolve, reject) => {
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -36,7 +36,7 @@ function collect(doc: Doc): Promise<Buffer> {
   });
 }
 
-const fontFor = (run: Run, family: 'Times' | 'Helvetica') => {
+export const fontFor = (run: Run, family: 'Times' | 'Helvetica') => {
   if (run.code) return 'Courier';
   const style =
     run.bold && run.italic ? 'BoldOblique' : run.bold ? 'Bold' : run.italic ? 'Oblique' : '';

@@ -129,6 +129,17 @@ function block(node: Node): string | null {
         .split('\n')
         .map((line) => (line === '' ? '>' : `> ${line}`))
         .join('\n');
+    case 'conditionalBlock': {
+      // The GM's copy keeps the block, labelled with its condition; other audiences never get it.
+      const condition = String(node.attrs?.condition ?? '')
+        .trim()
+        .replace(/`/g, "'");
+      return [`**Shown only when** \`${condition}\``, ...blocks(node.content)]
+        .join('\n\n')
+        .split('\n')
+        .map((line) => (line === '' ? '>' : `> ${line}`))
+        .join('\n');
+    }
     case 'mapEmbed':
       return '*[An embedded map]*';
     case 'timelineEmbed':

@@ -196,6 +196,13 @@
   content: 'Secret: only you can see this';
   @apply mb-1 block text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300;
 }
+/* Parts of an article shown only while a condition over the world's variables holds (the GM's view) */
+.prose-ink .conditional-block {
+  @apply relative rounded-md border border-dashed border-emerald-600/50 bg-emerald-500/5 px-4 py-3;
+}
+.prose-ink .conditional-block-off {
+  @apply border-muted-foreground/40 bg-muted/30;
+}
 /* Parts of an article the reader wiki shows only after a chapter (a plain block to anyone reading) */
 .prose-ink .spoiler-block {
   @apply relative rounded-md border border-dashed border-primary/50 bg-primary/5 px-4 py-3;

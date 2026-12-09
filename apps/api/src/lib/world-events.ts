@@ -23,6 +23,8 @@ export const WORLD_EVENT_TYPES = [
   'activity',
   'notifications',
   'manuscript',
+  // A world variable changed: pages that show text decided by variables ask for it again.
+  'variables',
 ] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 

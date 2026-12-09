@@ -25,6 +25,7 @@ import {
   MAP_STATUSES,
   NODE_KINDS,
   REVISION_KINDS,
+  VARIABLE_KINDS,
   ROLES,
   VISIBILITIES,
   type BoardDoc,
@@ -1124,4 +1125,27 @@ export const readerProgress = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.worldId] })],
+);
+
+/**
+ * A world's variables: flags, numbers and words the GM sets (`war_started` = yes, `year` = 3) that
+ * "show only when" blocks in articles read. Names are unique within a world whatever the case.
+ * GM-only: no endpoint sends a variable, or its value, to anyone else. The value is kept as text
+ * ("true"/"false", a number, or the words) and read by `kind`.
+ */
+export const worldVariables = pgTable(
+  'world_variables',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: VARIABLE_KINDS }).notNull(),
+    value: text('value').notNull(),
+    note: text('note').notNull().default(''),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('world_variables_world_name_uq').on(t.worldId, sql`lower(${t.name})`)],
 );

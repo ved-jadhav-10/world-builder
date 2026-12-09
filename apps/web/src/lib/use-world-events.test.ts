@@ -17,6 +17,22 @@ function cacheWith(keys: (readonly unknown[])[]) {
 }
 
 describe('what each live hint asks for again', () => {
+  it('asks for the variables, entries and boards on a variables hint', () => {
+    const { qc, stale } = cacheWith([
+      ['variables', W],
+      ['entities', W, 'one', 'e1'],
+      ['boards', W, 'b1'],
+      ['handouts', W],
+      ['entities', 'another-world', 'one', 'e1'],
+    ]);
+    refresh(qc, W, 'variables');
+    expect(stale(['variables', W])).toBe(true);
+    expect(stale(['entities', W, 'one', 'e1'])).toBe(true);
+    expect(stale(['boards', W, 'b1'])).toBe(true);
+    expect(stale(['handouts', W])).toBe(false);
+    expect(stale(['entities', 'another-world', 'one', 'e1'])).toBe(false);
+  });
+
   it('asks for the open notification list and the unread count on a notifications hint', () => {
     const { qc, stale } = cacheWith([
       [...notificationKey(W), 'pages'],

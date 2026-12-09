@@ -288,6 +288,13 @@
       "when": 1797008132058,
       "tag": "0040_reader_progress",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797094532058,
+      "tag": "0041_world_variables",
+      "breakpoints": true
     }
   ]
 }

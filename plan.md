@@ -1006,6 +1006,18 @@ Four leftovers found when M74, M75 and M76 were checked in Chrome.
 - **Verified:** shared tests (parsing, seeded names, variables through chains, limits, examples), API tests (GM, co-GM, player, commenter, reader, non-member, signed out and previews; hidden entries, hidden fields and hidden names through `entry:` and `name: entries`; private against shared rolls and the log; save as entry; examples), web tests of the helpers; full API suite on the branch (846), shared 885, web 215. Not tried in a browser yet.
 - **Deferred:** players rolling shared tables themselves, questions found only through a table chosen by a variable, entries picked by a computed field, saving a roll as a handout, trying a row in the editor without logging. A shared roll keeps a picked entry's name in the log even if that entry is hidden later (its link then 404s).
 
+## Milestone 85 (World variables, conditional text and a book publisher): done
+
+- **Variables:** a new Settings page, World variables (`/settings/variables`), for the owner and co-GMs only (others get 403 or 404). A variable has a name (letters, digits and underscores, unique ignoring case, reserved words refused), a kind (yes/no, number or text) and a value; a world holds at most 200.
+- **Show only when…:** a new block in the editor holds text that appears only when its condition is true, such as `war_started` or `year >= 1200 and not king_dead`. Conditions are parsed by `conditions.ts` (no eval); a variable that does not exist counts as false.
+- **Worked out on the server, with the secrets:** players, readers, commenters and previews get the text already resolved in entries, the wiki, the JSON, Markdown and story-bible exports, manuscript exports that leave out secrets, comment anchors, board excerpts and Discord. The GM sees every block, labelled "Shown only when …". Search text leaves out conditional words.
+- **Live:** changing a variable sends a `variables` hint to every member, so open pages refresh.
+- **World copy:** copying a world copies its variables.
+- **Publish as a book:** a new Settings page, Book (`/settings/book`), for editors, makes a PDF of the world (`POST /worlds/:id/export/book.pdf`, with a preview; export rate limit). Rulebook (two columns) or plain style, A4 or Letter, written for the GM or for the players, with contents, page numbers, a chapter per type, running headers, PDF bookmarks and a Legal page. Choices are remembered in the browser.
+- **Licence helper:** the Legal page can carry the SRD 5.2.1 or SRD 5.1 attribution (copied from the Wizards PDFs), the ORC notice (from the published licence text), or a CC BY / CC BY-SA line (paraphrased, not yet checked against the licence), and warns when non-SRD material is named.
+- **Verified:** shared tests (921), web tests (228) and API tests (variables, book, world copy, generators, tables); full API suite on the branch (859). Not tried in a browser yet.
+- **Limits:** search does not find conditional text; renaming a variable does not rewrite the conditions that use it; the book has no pictures other than the cover and no connections; a secret block in a GM book is not marked as secret.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

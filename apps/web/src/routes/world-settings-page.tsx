@@ -1,4 +1,4 @@
-import { CalendarDays, Coins, Download, FileText, Users } from 'lucide-react';
+import { BookOpen, CalendarDays, Coins, Download, FileText, Users, Variable } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -131,6 +131,21 @@ export function WorldSettingsPage() {
         </section>
       ) : null}
 
+      {canEdit ? (
+        <section className="space-y-3 rounded-xl border bg-card p-5">
+          <h2 className="font-semibold">Variables</h2>
+          <p className="text-sm text-muted-foreground">
+            Flags and numbers like <code>war_started</code>, so a part of an article can show only
+            when its condition holds. Only you see them.
+          </p>
+          <Button asChild variant="outline">
+            <Link to={`${base}/settings/variables`}>
+              <Variable /> Manage variables
+            </Link>
+          </Button>
+        </section>
+      ) : null}
+
       <WikiSettingsCard />
 
       <DiscordSettingsCard />
@@ -175,6 +190,13 @@ export function WorldSettingsPage() {
           >
             <FileText /> Story bible (PDF)
           </Button>
+          {canEdit ? (
+            <Button asChild variant="outline">
+              <Link to={`${base}/settings/book`}>
+                <BookOpen /> Publish as a book
+              </Link>
+            </Button>
+          ) : null}
           <ManuscriptExportDialog
             trigger={
               <Button variant="outline">

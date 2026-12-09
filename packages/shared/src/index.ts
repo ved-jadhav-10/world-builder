@@ -94,3 +94,8 @@ export * from './generators';
 export * from './name-generator';
 export * from './table-examples';
 export * from './roll-entry';
+export * from './conditions';
+export * from './conditional-blocks';
+export * from './schemas/variables';
+export * from './schemas/book';
+export * from './book-legal';

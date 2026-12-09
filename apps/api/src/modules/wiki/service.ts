@@ -8,6 +8,7 @@ import {
   describeFieldValue,
   fieldSchemaFor,
   fieldValuesFor,
+  hasConditionalBlocks,
   isActiveAt,
   isRevealedToReader,
   isSpoilerRevealed,
@@ -15,6 +16,7 @@ import {
   readerPoint,
   READER_START,
   redactWareLinks,
+  resolveConditionalBlocks,
   resolveSpoilerBlocks,
   stripSecretBlocks,
   toStoryPoint,
@@ -51,6 +53,7 @@ import { env } from '../../env';
 import { badRequest, notFound } from '../../errors';
 import { getCalendar } from '../calendar/service';
 import { listTree } from '../manuscript/service';
+import { loadVariableValues } from '../variables/service';
 
 /*
  * The reader wiki's server side. Everything a visitor sees is what the "public" audience sees,
@@ -440,8 +443,14 @@ export async function wikiEntry(
     fields,
     // Secret blocks go for everyone; a spoiler block stays only if the reader has reached its
     // chapter, and then only its content is sent, never the node or the chapter it waited for.
-    body: resolveSpoilerBlocks(stripSecretBlocks(entry.row.body), (chapterId) =>
-      isSpoilerRevealed(chapterId, book.reader, book.chapters, book.scenes),
+    // Conditional blocks are judged by the world's variables: a false one is gone, a true one is
+    // unwrapped, so neither the condition nor a hidden branch reaches the page.
+    body: resolveSpoilerBlocks(
+      resolveConditionalBlocks(
+        stripSecretBlocks(entry.row.body),
+        hasConditionalBlocks(entry.row.body) ? await loadVariableValues(db, world.id) : null,
+      ),
+      (chapterId) => isSpoilerRevealed(chapterId, book.reader, book.chapters, book.scenes),
     ),
     links,
     images: pictures,
