@@ -100,3 +100,5 @@ export * from './schemas/variables';
 export * from './schemas/book';
 export * from './book-legal';
 export * from './collab-doc';
+export * from './foundry-html';
+export * from './foundry';

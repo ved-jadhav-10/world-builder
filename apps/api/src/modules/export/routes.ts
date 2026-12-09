@@ -13,6 +13,7 @@ import { currentUser, currentWorldId, requireRole } from '../../plugins/auth-gua
 import { buildBookPdf } from './book-pdf';
 import { buildManuscriptDocx } from './docx';
 import { buildManuscriptEpub } from './epub';
+import { buildFoundryExport } from './foundry';
 import { buildMarkdownZip } from './markdown';
 import { buildManuscriptPdf, buildStoryBiblePdf } from './pdf';
 import { buildScriptExport } from './script';
@@ -61,6 +62,28 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
         .send(Buffer.from(data));
     },
   );
+  // The world as a Foundry VTT module: a zip with journal, scene and table packs and the pictures.
+  // It is streamed from a work folder, so a big world is never held in memory whole.
+  app.get(
+    '/export/foundry',
+    {
+      onRequest: requireRole('editor'),
+      config: limits.export,
+      schema: { querystring: audienceExportQuerySchema },
+    },
+    async (request, reply) => {
+      const { filename, stream } = await buildFoundryExport(
+        db,
+        currentWorldId(request),
+        request.query.audience,
+      );
+      return reply
+        .header('content-type', 'application/zip')
+        .header('content-disposition', `attachment; filename="${filename}"`)
+        .send(stream);
+    },
+  );
+
   // The manuscript as a Word document. It holds every scene, GM-only ones included.
   app.get(
     '/export/manuscript.docx',

@@ -104,7 +104,8 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 
 - [ ] **Importers** [v1]. Markdown notes and Obsidian vaults import as entries with their links (M51); Notion exports and Word or Google Docs documents too, with properties going into the type's fields (M53); Kanka campaign exports too (M56). Still to do, building first whichever the research's interviews say users most want to leave: World Anvil (needs a real export file), Campfire, Scrivener, Homebrewery. (vvd already imports from World Anvil, Obsidian, Notion, Google Docs and Word.)
 - [x] **Discord webhooks** (handouts shown, shared rolls, and entries or session recaps posted by the GM) (M64); a **Discord bot** for lore lookups and table rolls [v2].
-- [ ] **VTT exports:** Foundry journal and actor packs, an Owlbear extension, Roll20 handouts [v2].
+- [x] **Foundry VTT module** (journal entries, scenes with pins as notes, rollable tables; GM and audience copies) (M87).
+- [ ] **VTT exports, still open:** Foundry actor packs, an Owlbear extension, Roll20 handouts [v2].
 - [ ] **Link to D&D Beyond or Demiplane** character sheets, read-only [v3].
 - [ ] **Game-dev export and write API** (JSON per type for Unity, Unreal and Godot) [v2]; branching dialogue editor, play mode, Ink and Yarn export, localization view, voice-over management, a visual-novel template [v3].
 - [ ] **Opt-in AI, bring your own key only** [v3]: per-entry context controls, generation prompts, chapter-to-codex summaries, an AI continuity finder, semantic search.

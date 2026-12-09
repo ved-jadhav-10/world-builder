@@ -550,6 +550,13 @@ export const downloadMarkdownExport = (world: World, audience: ExportAudience = 
     `${world.slug}-markdown${audienceSuffix(audience)}-${today()}.zip`,
   );
 
+/** Downloads the world as a Foundry VTT module (a zip to unzip into Foundry's modules folder). */
+export const downloadFoundryExport = (world: World, audience: ExportAudience = 'gm') =>
+  download(
+    `/worlds/${world.id}/export/foundry${audienceQuery(audience)}`,
+    `${world.slug}-foundry${audienceSuffix(audience)}-${today()}.zip`,
+  );
+
 /** Downloads a map as a Universal VTT file for tabletop apps. */
 export const downloadMapVtt = (world: World, map: { id: string; name: string }, grid: number) =>
   download(

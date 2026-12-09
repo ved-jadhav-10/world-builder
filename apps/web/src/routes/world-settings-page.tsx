@@ -6,6 +6,7 @@ import { errorMessage } from '@/api/client';
 import type { World } from '@atlas/shared';
 import {
   downloadExport,
+  downloadFoundryExport,
   downloadMarkdownExport,
   downloadStoryBible,
   type ExportAudience,
@@ -197,6 +198,13 @@ export function WorldSettingsPage() {
               </Link>
             </Button>
           ) : null}
+          <Button
+            variant="outline"
+            onClick={() => onExport(downloadFoundryExport)}
+            disabled={exporting}
+          >
+            <Download /> Foundry VTT module (zip)
+          </Button>
           <ManuscriptExportDialog
             trigger={
               <Button variant="outline">
@@ -212,6 +220,13 @@ export function WorldSettingsPage() {
           manuscript, no GM notes). The story bible follows the same choice. The manuscript exports
           are always your own scenes; use "Leave out secret blocks and notes" in their dialog for a
           beta-reader copy.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          The Foundry VTT module brings your entries and handouts in as journal entries, your maps
+          as scenes with their pins as map notes, and your rollable tables as Foundry tables. Unzip
+          it into Foundry's modules folder and switch it on in your world; the readme inside says
+          how. Characters come in as journal entries, not actors. Pick Players for a copy you can
+          give to your table.
         </p>
       </section>
 
