@@ -6,6 +6,14 @@ export const MAX_ROW_TEXT = 500;
 export const MAX_ROW_WEIGHT = 10_000;
 /** Chained tables (`{{Other table}}`) are followed this deep, then left as plain text. */
 export const MAX_CHAIN_DEPTH = 4;
+/** A roll works out at most this many dice and `{{…}}` pieces, however tables chain. */
+export const MAX_INLINE_TOKENS = 100;
+/** A rolled result is cut to this many characters. */
+export const MAX_RESULT_LENGTH = 2000;
+/** A question offers at most this many choices. */
+export const MAX_ASK_CHOICES = 50;
+export const MAX_ANSWERS = 20;
+export const MAX_ANSWER_LENGTH = 200;
 /** The log keeps this many rolls per world; older ones are dropped as new ones arrive. */
 export const ROLL_LOG_LIMIT = 500;
 
@@ -45,7 +53,14 @@ export const diceRollSchema = z.object({
 });
 export type DiceRollInput = z.input<typeof diceRollSchema>;
 
-export const tableRollSchema = z.object({ visibility: rollVisibilitySchema.default('gm') });
+export const tableRollSchema = z.object({
+  visibility: rollVisibilitySchema.default('gm'),
+  /** Answers to the table's questions (`{{ask: …}}`), by question. */
+  answers: z
+    .record(z.string().max(80), z.string().max(MAX_ANSWER_LENGTH))
+    .refine((answers) => Object.keys(answers).length <= MAX_ANSWERS, 'Too many answers')
+    .default({}),
+});
 export type TableRollInput = z.input<typeof tableRollSchema>;
 
 export const rollLogQuerySchema = z.object({
@@ -53,3 +68,17 @@ export const rollLogQuerySchema = z.object({
 });
 
 export const tableParamsSchema = z.object({ worldId: idSchema, id: idSchema });
+
+/** Turns a roll from the log into a new entry of the chosen type. */
+export const rollToEntrySchema = z.object({
+  typeId: idSchema,
+  name: z.string().trim().min(1, 'Give the entry a name').max(200),
+});
+export type RollToEntryInput = z.input<typeof rollToEntrySchema>;
+
+export const rollParamsSchema = z.object({ worldId: idSchema, rollId: idSchema });
+
+export const exampleParamsSchema = z.object({
+  worldId: idSchema,
+  key: z.string().trim().min(1).max(60),
+});

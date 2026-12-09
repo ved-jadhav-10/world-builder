@@ -1,15 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   DiceRollInput,
+  Entity,
   RollLogEntry,
   RollTable,
   RollTableCreateInput,
   RollTableSummary,
   RollTableUpdateInput,
+  RollToEntryInput,
+  TableQuestion,
   TableRollInput,
 } from '@atlas/shared';
 import { useLiveInterval } from '@/lib/use-world-events';
 import { api } from './client';
+import { invalidateWorldContent } from './queries';
 
 export const tableKeys = {
   all: (worldId: string) => ['tables', worldId] as const,
@@ -97,5 +101,54 @@ export function useClearRolls(worldId: string) {
   return useMutation({
     mutationFn: () => api<void>('DELETE', `/worlds/${worldId}/rolls`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: tableKeys.rolls(worldId) }),
+  });
+}
+
+/** What a table asks before it is rolled, fetched when the GM presses Roll. */
+export function useFetchQuestions(worldId: string) {
+  const qc = useQueryClient();
+  return (tableId: string) =>
+    qc.fetchQuery({
+      queryKey: [...tableKeys.one(worldId, tableId), 'questions'],
+      queryFn: () => api<TableQuestion[]>('GET', `/worlds/${worldId}/tables/${tableId}/questions`),
+      // The table may have been edited since the last time: always ask the server.
+      staleTime: 0,
+    });
+}
+
+/** A table roll from the log becomes a new entry of the chosen type. */
+export function useSaveRollAsEntry(worldId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ rollId, ...input }: RollToEntryInput & { rollId: string }) =>
+      api<Entity>('POST', `/worlds/${worldId}/rolls/${rollId}/entry`, input),
+    onSuccess: () => invalidateWorldContent(qc, worldId),
+  });
+}
+
+export interface TableExampleSummary {
+  key: string;
+  title: string;
+  summary: string;
+  tables: string[];
+}
+
+export const useTableExamples = (worldId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: [...tableKeys.all(worldId), 'examples'],
+    queryFn: () => api<TableExampleSummary[]>('GET', `/worlds/${worldId}/tables/examples`),
+    enabled,
+    staleTime: Infinity,
+  });
+
+export function useAddTableExample(worldId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) =>
+      api<{ created: RollTableSummary[]; reused: string[] }>(
+        'POST',
+        `/worlds/${worldId}/tables/examples/${key}`,
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: tableKeys.all(worldId), exact: true }),
   });
 }

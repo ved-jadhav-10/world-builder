@@ -1,9 +1,11 @@
 import { Dices, Eye, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import {
   formatRange,
   parseDice,
+  resultParts,
   type DiceResult,
   type InlineRoll,
   type RollLogEntry,
@@ -12,9 +14,11 @@ import {
 import { errorMessage } from '@/api/client';
 import { useClearRolls, useRollDice, useRolls } from '@/api/table-queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { SaveAsEntryButton } from '@/components/roll-actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/inputs';
 import { Spinner } from '@/components/ui/misc';
+import { entryLink } from '@/lib/roll-helpers';
 import { cn, timeAgo } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
@@ -65,6 +69,22 @@ function InlineRolls({ inline }: { inline: InlineRoll[] }) {
             <>
               {roll.result.tableName} (rolled {roll.result.roll}): {roll.result.result}
             </>
+          ) : roll.kind === 'entry' ? (
+            <>
+              {roll.source} → {roll.entry.name}
+            </>
+          ) : roll.kind === 'name' ? (
+            <>
+              {roll.source} → new name {roll.name}
+            </>
+          ) : roll.kind === 'ask' ? (
+            <>
+              {roll.name}: {roll.answer}
+            </>
+          ) : roll.kind === 'none' ? (
+            <>
+              {roll.source}: {roll.reason}
+            </>
           ) : (
             <span className="text-destructive">
               {roll.source}: {roll.reason}
@@ -76,8 +96,37 @@ function InlineRolls({ inline }: { inline: InlineRoll[] }) {
   );
 }
 
-/** A roll as the table sees it: what was rolled, the dice, and the answer. */
-export function RollResult({ entry, big = false }: { entry: RollLogEntry; big?: boolean }) {
+/** The result's words, with each entry the roll picked as a link to it. */
+function ResultText({ result }: { result: TableRollResult }) {
+  const { base } = useWorld();
+  return (
+    <>
+      {resultParts(result).map((part, index) =>
+        'text' in part ? (
+          <span key={index}>{part.text}</span>
+        ) : (
+          <Link key={index} to={entryLink(base, part.entry.id)} className="text-primary underline">
+            {part.entry.name}
+          </Link>
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * A roll as the table sees it: what was rolled, the dice, and the answer. `canSave` adds the
+ * GM's "Save as entry" under a table roll.
+ */
+export function RollResult({
+  entry,
+  big = false,
+  canSave = false,
+}: {
+  entry: RollLogEntry;
+  big?: boolean;
+  canSave?: boolean;
+}) {
   if (entry.kind === 'dice') {
     const dice = entry.detail as DiceResult;
     return (
@@ -101,10 +150,20 @@ export function RollResult({ entry, big = false }: { entry: RollLogEntry; big?: 
       <p className="text-xs text-muted-foreground">
         {table.tableName} · rolled {table.roll} of {table.total} (row {formatRange(table.range)})
       </p>
-      <p className={cn('mt-0.5 leading-snug', big ? 'text-lg font-medium' : 'font-medium')}>
-        {table.result}
+      <p
+        className={cn(
+          'mt-0.5 whitespace-pre-line leading-snug',
+          big ? 'text-lg font-medium' : 'font-medium',
+        )}
+      >
+        <ResultText result={table} />
       </p>
       <InlineRolls inline={table.inline} />
+      {canSave ? (
+        <div className="mt-1.5 -ml-2.5">
+          <SaveAsEntryButton entry={entry} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -233,7 +292,7 @@ export function RollPanel({
                   index === 0 && 'border-primary/40',
                 )}
               >
-                <RollResult entry={entry} big={index === 0} />
+                <RollResult entry={entry} big={index === 0} canSave={isGm} />
                 <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
                   {entry.rolledBy?.name ?? 'Someone'} · {timeAgo(entry.createdAt)}
                   {isGm && entry.visibility === 'player' ? (

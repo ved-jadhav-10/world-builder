@@ -1,7 +1,11 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
+  TABLE_EXAMPLES,
   diceRollSchema,
+  exampleParamsSchema,
   rollLogQuerySchema,
+  rollParamsSchema,
+  rollToEntrySchema,
   rollTableCreateSchema,
   rollTableUpdateSchema,
   tableParamsSchema,
@@ -21,14 +25,17 @@ import {
   requireRole,
 } from '../../plugins/auth-guard';
 import {
+  addTableExample,
   clearRolls,
   createTable,
   deleteTable,
   getTable,
+  getTableQuestions,
   listRolls,
   listTables,
   rollDiceExpression,
   rollTableById,
+  saveRollAsEntry,
   updateTable,
 } from './service';
 
@@ -44,6 +51,38 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/tables/:id', { schema: { params: tableParamsSchema } }, async (request) =>
     getTable(db, currentWorldId(request), request.params.id, currentAudience(request)),
+  );
+
+  // The ready-made tables: a short list for the GM, and one click to add one.
+  app.get(
+    '/tables/examples',
+    { onRequest: [requireRole('editor'), requireAudience('gm')] },
+    async () =>
+      TABLE_EXAMPLES.map((example) => ({
+        key: example.key,
+        title: example.title,
+        summary: example.summary,
+        tables: example.tables.map((table) => table.name),
+      })),
+  );
+
+  app.post(
+    '/tables/examples/:key',
+    {
+      onRequest: [requireRole('editor'), requireAudience('gm')],
+      schema: { params: exampleParamsSchema },
+    },
+    async (request, reply) =>
+      reply
+        .status(201)
+        .send(
+          await addTableExample(
+            db,
+            currentWorldId(request),
+            currentUser(request).id,
+            request.params.key,
+          ),
+        ),
   );
 
   app.post(
@@ -73,6 +112,16 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
       await deleteTable(db, currentWorldId(request), request.params.id);
       return reply.status(204).send();
     },
+  );
+
+  // What a table asks before it is rolled (its ask: tokens), with the choices it offers.
+  app.get(
+    '/tables/:id/questions',
+    {
+      onRequest: [requireRole('editor'), requireAudience('gm')],
+      schema: { params: tableParamsSchema },
+    },
+    async (request) => getTableQuestions(db, currentWorldId(request), request.params.id),
   );
 
   // Rolling is the GM's. The result goes in the log, and the GM chooses whether the table sees it.
@@ -116,6 +165,27 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/rolls', { schema: { querystring: rollLogQuerySchema } }, async (request) =>
     listRolls(db, currentWorldId(request), currentAudience(request), request.query.limit),
+  );
+
+  // A table roll becomes a new entry (GM-only, like every new entry). Only the GM's own view.
+  app.post(
+    '/rolls/:rollId/entry',
+    {
+      onRequest: [requireRole('editor'), requireAudience('gm')],
+      schema: { params: rollParamsSchema, body: rollToEntrySchema },
+    },
+    async (request, reply) =>
+      reply
+        .status(201)
+        .send(
+          await saveRollAsEntry(
+            db,
+            currentWorldId(request),
+            currentUser(request).id,
+            request.params.rollId,
+            request.body,
+          ),
+        ),
   );
 
   app.delete(

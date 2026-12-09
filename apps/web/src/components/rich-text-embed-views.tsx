@@ -2,12 +2,11 @@ import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/re
 import { CalendarRange, Dices, EyeOff, Map as MapIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { toast } from 'sonner';
 import { chapterLabel, spoilerChapterId, wikiChapters, type RollLogEntry } from '@atlas/shared';
 import { useMap } from '@/api/atlas-queries';
-import { errorMessage } from '@/api/client';
-import { useRollTable, useTables } from '@/api/table-queries';
+import { useTables } from '@/api/table-queries';
 import { useTimeline } from '@/api/timeline-queries';
+import { useAskingRoll } from '@/components/use-asking-roll';
 import { RollResult } from '@/components/roll-panel';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/inputs';
@@ -134,7 +133,7 @@ export function TableRollEmbedView({ node }: NodeViewProps) {
 function TableRoller({ tableId }: { tableId: string }) {
   const { world, base } = useWorld();
   const { data: tables, isPending } = useTables(world.id);
-  const rollTable = useRollTable(world.id);
+  const asking = useAskingRoll(world.id);
   const [last, setLast] = useState<RollLogEntry | null>(null);
   const [share, setShare] = useState(false);
   const table = tables?.find((t) => t.id === tableId);
@@ -149,15 +148,12 @@ function TableRoller({ tableId }: { tableId: string }) {
   }
 
   const roll = () =>
-    rollTable.mutate(
-      { tableId: table.id, visibility: share ? 'player' : 'gm' },
-      { onSuccess: setLast, onError: (e) => toast.error(errorMessage(e)) },
-    );
+    asking.roll({ tableId: table.id, visibility: share ? 'player' : 'gm', onRolled: setLast });
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <Button size="sm" onClick={roll} disabled={rollTable.isPending || table.rowCount < 1}>
+        <Button size="sm" onClick={roll} disabled={asking.isPending || table.rowCount < 1}>
           <Dices /> Roll
         </Button>
         <Link
@@ -182,9 +178,10 @@ function TableRoller({ tableId }: { tableId: string }) {
       ) : null}
       {last ? (
         <div className="rounded-lg border bg-muted/40 p-3 text-sm" aria-live="polite">
-          <RollResult entry={last} />
+          <RollResult entry={last} canSave />
         </div>
       ) : null}
+      {asking.dialog}
     </div>
   );
 }

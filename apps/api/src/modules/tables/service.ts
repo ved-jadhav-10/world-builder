@@ -2,14 +2,21 @@ import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, notInArray, sql } from 'drizzle-orm';
 import {
   ROLL_LOG_LIMIT,
+  collectQuestions,
   describeDiceRoll,
   describeTableRoll,
+  findTableExample,
   parseDice,
+  rollEntryContent,
   rollTable,
   rollTerms,
   tableFinder,
   type Audience,
   type DiceRollInput,
+  type Entity,
+  type RollToEntryInput,
+  type TableQuestion,
+  type TableRollResult,
   type RollLogEntry,
   type RollTable,
   type RollTableCreateInput,
@@ -18,11 +25,13 @@ import {
   type TableLike,
   type TableRollInput,
 } from '@atlas/shared';
-import { rollTableCreateSchema, rollTableUpdateSchema } from '@atlas/shared';
+import { entityCreateSchema, rollTableCreateSchema, rollTableUpdateSchema } from '@atlas/shared';
 import type { Db, DbOrTx } from '../../db/client';
-import { rollTableRows, rollTables, rolls, user } from '../../db/schema';
-import { badRequest, notFound } from '../../errors';
+import { rollTableRows, rollTables, rolls, user, worlds } from '../../db/schema';
+import { badRequest, conflict, notFound } from '../../errors';
 import { visibleTo } from '../../lib/visibility';
+import { createEntity } from '../entities/service';
+import { loadEntryPool } from './pool';
 
 type TableRow = typeof rollTables.$inferSelect;
 
@@ -243,17 +252,9 @@ export async function rollDiceExpression(
   });
 }
 
-export async function rollTableById(
-  db: DbOrTx,
-  worldId: string,
-  userId: string,
-  tableId: string,
-  input: TableRollInput,
-): Promise<RollLogEntry> {
-  // Rolling is for the GM, who can use every table, so chained ones are found among them all.
+/** Every table of the world with its rows. Rolling is the GM's, who can use every table. */
+async function loadRollable(db: DbOrTx, worldId: string): Promise<TableLike[]> {
   const all = await db.select().from(rollTables).where(eq(rollTables.worldId, worldId));
-  const target = all.find((table) => table.id === tableId);
-  if (!target) throw notFound('Table');
   const rows = await db
     .select({
       tableId: rollTableRows.tableId,
@@ -270,24 +271,133 @@ export async function rollTableById(
     list.push({ weight: row.weight, text: row.text });
     byTable.set(row.tableId, list);
   }
-  const likes: TableLike[] = all.map((table) => ({
+  return all.map((table) => ({
     id: table.id,
     name: table.name,
     rows: byTable.get(table.id) ?? [],
   }));
-  const outcome = rollTable(
-    likes.find((t) => t.id === tableId)!,
-    rand,
-    tableFinder(likes),
-  );
+}
+
+/** The questions a table asks before it is rolled, with their choices. */
+export async function getTableQuestions(
+  db: DbOrTx,
+  worldId: string,
+  tableId: string,
+): Promise<TableQuestion[]> {
+  const likes = await loadRollable(db, worldId);
+  const target = likes.find((table) => table.id === tableId);
+  if (!target) throw notFound('Table');
+  return collectQuestions(target, tableFinder(likes));
+}
+
+/** Whether any row reads the world's entries, so the entries are only loaded when needed. */
+const READS_ENTRIES = /\{\{\s*(entry|name)\s*:/i;
+
+export async function rollTableById(
+  db: DbOrTx,
+  worldId: string,
+  userId: string,
+  tableId: string,
+  input: TableRollInput,
+): Promise<RollLogEntry> {
+  const likes = await loadRollable(db, worldId);
+  const target = likes.find((table) => table.id === tableId);
+  if (!target) throw notFound('Table');
+  const visibility = (input.visibility ?? 'gm') as 'gm' | 'player';
+  // A roll shown to the players picks only among what the players can see, so nothing the GM
+  // keeps to themselves can turn up in a result (or in the log) that players are shown. A roll
+  // kept to the GM reads everything the GM can see.
+  const pool = likes.some((table) => table.rows.some((row) => READS_ENTRIES.test(row.text)))
+    ? await loadEntryPool(db, worldId, visibility === 'player' ? 'player' : 'gm')
+    : undefined;
+  const outcome = rollTable(target, rand, tableFinder(likes), [], {
+    answers: input.answers ?? {},
+    pool,
+  });
   if (!outcome.ok) throw badRequest(outcome.error);
   return record(db, worldId, userId, {
     kind: 'table',
     label: target.name,
     summary: describeTableRoll(outcome.result),
     detail: outcome.result,
-    visibility: (input.visibility ?? 'gm') as 'gm' | 'player',
+    visibility,
   });
+}
+
+/**
+ * Makes a new entry from a table roll in the log: the result becomes the summary and, when it
+ * holds more than a line or entries to link to, the body, where picked entries are real links.
+ * The entry starts GM-only, like every new entry.
+ */
+export async function saveRollAsEntry(
+  db: Db,
+  worldId: string,
+  userId: string,
+  rollId: string,
+  input: RollToEntryInput,
+): Promise<Entity> {
+  const [roll] = await db
+    .select()
+    .from(rolls)
+    .where(and(eq(rolls.id, rollId), eq(rolls.worldId, worldId)));
+  if (!roll || roll.kind !== 'table') throw notFound('Roll');
+  const [world] = await db.select({ slug: worlds.slug }).from(worlds).where(eq(worlds.id, worldId));
+  const detail = roll.detail as TableRollResult;
+  const content = rollEntryContent(detail, (id) => `/w/${world!.slug}/e/${id}`);
+  return createEntity(
+    db,
+    worldId,
+    userId,
+    entityCreateSchema.parse({
+      typeId: input.typeId,
+      name: input.name,
+      summary: content.summary,
+      body: content.body,
+    }),
+  );
+}
+
+/** The ready-made tables, and adding one. Tables it chains to that already exist are kept. */
+export async function addTableExample(
+  db: Db,
+  worldId: string,
+  userId: string,
+  key: string,
+): Promise<{ created: RollTableSummary[]; reused: string[] }> {
+  const example = findTableExample(key);
+  if (!example) throw notFound('Example');
+  const existing = await db
+    .select({ name: rollTables.name })
+    .from(rollTables)
+    .where(eq(rollTables.worldId, worldId));
+  const have = new Set(existing.map((table) => table.name.toLowerCase()));
+  const main = example.tables[0]!;
+  if (have.has(main.name.toLowerCase())) {
+    throw conflict(`You already have a table called “${main.name}”. Rename or delete it first.`);
+  }
+  const created: RollTableSummary[] = [];
+  const reused: string[] = [];
+  for (const table of example.tables) {
+    if (table !== main && have.has(table.name.toLowerCase())) {
+      reused.push(table.name);
+      continue;
+    }
+    const made = await createTable(db, worldId, userId, {
+      name: table.name,
+      description: table.description,
+      visibility: 'gm',
+      rows: table.rows,
+    });
+    created.push({
+      id: made.id,
+      name: made.name,
+      description: made.description,
+      visibility: made.visibility,
+      rowCount: made.rowCount,
+      updatedAt: made.updatedAt,
+    });
+  }
+  return { created, reused };
 }
 
 export async function listRolls(

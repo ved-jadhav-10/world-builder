@@ -90,3 +90,7 @@ export * from './schemas/webhooks';
 export * from './comment-mentions';
 export * from './comment-anchor';
 export * from './schemas/notifications';
+export * from './generators';
+export * from './name-generator';
+export * from './table-examples';
+export * from './roll-entry';

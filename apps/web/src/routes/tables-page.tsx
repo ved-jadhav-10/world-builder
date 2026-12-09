@@ -1,4 +1,4 @@
-import { Dices, FileUp, Plus, Table2, Trash2 } from 'lucide-react';
+import { Dices, FileUp, Plus, Sparkles, Table2, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
@@ -17,18 +17,21 @@ import {
 import { ApiError, errorMessage } from '@/api/client';
 import {
   useCreateTable,
+  useAddTableExample,
   useDeleteTable,
-  useRollTable,
   useTable,
+  useTableExamples,
   useTables,
   useUpdateTable,
 } from '@/api/table-queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { useAskingRoll } from '@/components/use-asking-roll';
 import { RollPanel, RollResult } from '@/components/roll-panel';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { FieldError, Input, Label, Textarea } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
+import { rowProblems } from '@/lib/roll-helpers';
 import { cn } from '@/lib/utils';
 import { VisibilityBadge, VisibilitySelect } from '@/lib/visibility';
 import { useWorld } from '@/lib/world-context';
@@ -108,6 +111,71 @@ function NewTableDialog({ onCreated }: { onCreated: (table: RollTable) => void }
   );
 }
 
+/** The ready-made tables, added with one click. The tables an example uses come with it. */
+function ExamplesDialog({ onAdded }: { onAdded: (table: { id: string }) => void }) {
+  const { world } = useWorld();
+  const [open, setOpen] = useState(false);
+  const { data: examples, isPending } = useTableExamples(world.id, open);
+  const add = useAddTableExample(world.id);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm">
+          <Sparkles /> Examples
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        title="Ready-made tables"
+        description="Add one to your world, then change anything you like. They start as GM only."
+        className="max-w-xl"
+      >
+        {isPending ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : (
+          <ul className="space-y-3">
+            {examples?.map((example) => (
+              <li key={example.key} className="rounded-lg border bg-card p-3">
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{example.title}</p>
+                    <p className="mt-0.5 text-[13px] text-muted-foreground">{example.summary}</p>
+                    {example.tables.length > 1 ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Adds {example.tables.length} tables: {example.tables.join(', ')}.
+                      </p>
+                    ) : null}
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={add.isPending}
+                    onClick={() =>
+                      add.mutate(example.key, {
+                        onSuccess: ({ created, reused }) => {
+                          setOpen(false);
+                          toast.success(
+                            reused.length
+                              ? `Added “${example.title}” (kept your own ${reused.join(', ')})`
+                              : `Added “${example.title}”`,
+                          );
+                          if (created[0]) onAdded(created[0]);
+                        },
+                        onError: (e) => toast.error(errorMessage(e)),
+                      })
+                    }
+                  >
+                    Add
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function ImportDialog({ onImport }: { onImport: (rows: DraftRow[], replace: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -179,6 +247,79 @@ function ImportDialog({ onImport }: { onImport: (rows: DraftRow[], replace: bool
   );
 }
 
+/** What is wrong with a row's text, in words, under the box it is typed in. */
+function RowProblems({ text }: { text: string }) {
+  const problems = useMemo(() => rowProblems(text), [text]);
+  if (problems.length === 0) return null;
+  return (
+    <ul className="mt-1 space-y-0.5 text-xs text-destructive" aria-label="Problems with this row">
+      {problems.map((problem) => (
+        <li key={problem}>{problem}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** The syntax a row's text understands, written out for the person editing the table. */
+function GeneratorHelp() {
+  const code = (text: string) => <code>{text}</code>;
+  return (
+    <div className="space-y-2 text-xs text-muted-foreground">
+      <p>
+        A row's weight is how many numbers on the die it covers. Write {code('[[2d6]]')} in a result
+        to roll dice there, and {code('{{Other table}}')} to roll another table and put its result
+        in.
+      </p>
+      <details className="rounded-lg border bg-card px-3 py-2">
+        <summary className="cursor-pointer font-medium text-foreground">
+          Rows that read your world, ask questions and make names
+        </summary>
+        <dl className="mt-2 space-y-2">
+          <div>
+            <dt>{code('{{entry: Creature}}')}</dt>
+            <dd>
+              Picks an entry of that type, shown as a link. Narrow it with tags,{' '}
+              {code('{{entry: Creature #forest}}')}, or with a field,{' '}
+              {code('{{entry: Creature where Habitat = swamp}}')} (use {code('~')} for “contains”).
+              Tags with spaces go in quotes: {code('#"deep forest"')}. When you show a roll to the
+              players, it only picks entries the players can see.
+            </dd>
+          </div>
+          <div>
+            <dt>{code('{{ask: Culture}}')}</dt>
+            <dd>
+              Asks you before the table is rolled. If a table is called Culture, its rows are the
+              choices; or list them,
+              {code(' {{ask: Culture | Elvish, Dwarven}}')}. The question itself shows nothing.
+            </dd>
+          </div>
+          <div>
+            <dt>{code('{{$Culture}}')}</dt>
+            <dd>
+              Writes the answer. It also works inside other tokens, in this table and the tables it
+              rolls: {code('{{entry: Creature #$Terrain}}')}, {code('{{name: $Culture names}}')}.
+              For a question of several words write {code('$(Home region)')}.
+            </dd>
+          </div>
+          <div>
+            <dt>{code('{{name: Elvish names}}')}</dt>
+            <dd>
+              Makes a new name in the style of the names in the table called Elvish names (one or
+              more names in each row; at least three names). To learn from your own entries instead,{' '}
+              {code('{{name: entries Character #elf}}')} or{' '}
+              {code('{{name: entries Character where Culture = Elvish}}')}.
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-2">
+          A row that cannot be read is shown in red under it, and stays as written when rolled. A
+          roll works out at most 100 dice and tokens, and a result is cut at 2,000 characters.
+        </p>
+      </details>
+    </div>
+  );
+}
+
 /** One table: its name, who sees it, and its rows. GMs edit and roll; everyone else reads. */
 function TableView({ table }: { table: RollTable }) {
   const { world, base, canEdit, audience } = useWorld();
@@ -186,7 +327,7 @@ function TableView({ table }: { table: RollTable }) {
   const navigate = useNavigate();
   const update = useUpdateTable(world.id, table.id);
   const remove = useDeleteTable(world.id);
-  const rollTable = useRollTable(world.id);
+  const asking = useAskingRoll(world.id);
 
   const [name, setName] = useState(table.name);
   const [description, setDescription] = useState(table.description);
@@ -238,10 +379,11 @@ function TableView({ table }: { table: RollTable }) {
     setRows((list) => list.map((row) => (row.key === key ? { ...row, ...patch } : row)));
 
   const roll = () =>
-    rollTable.mutate(
-      { tableId: table.id, visibility: shareRoll ? 'player' : 'gm' },
-      { onSuccess: setLast, onError: (e) => toast.error(errorMessage(e)) },
-    );
+    asking.roll({
+      tableId: table.id,
+      visibility: shareRoll ? 'player' : 'gm',
+      onRolled: setLast,
+    });
 
   const blankRows = rows.some((row) => !row.text.trim());
 
@@ -294,9 +436,10 @@ function TableView({ table }: { table: RollTable }) {
         )}
       </header>
 
+      {asking.dialog}
       {isGm ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
-          <Button onClick={roll} disabled={rollTable.isPending || dirty || total < 1}>
+          <Button onClick={roll} disabled={asking.isPending || dirty || total < 1}>
             <Dices /> Roll
             {total > 0 ? <span className="opacity-70">d{total}</span> : null}
           </Button>
@@ -317,7 +460,7 @@ function TableView({ table }: { table: RollTable }) {
               className="basis-full rounded-lg border bg-muted/40 p-3 text-sm"
               aria-live="polite"
             >
-              <RollResult entry={last} big />
+              <RollResult entry={last} big canSave />
             </div>
           ) : null}
         </div>
@@ -374,15 +517,18 @@ function TableView({ table }: { table: RollTable }) {
                 ) : null}
                 <td className="px-3 py-1.5">
                   {isGm ? (
-                    <Textarea
-                      aria-label={`Result of row ${index + 1}`}
-                      ref={index === rows.length - 1 ? newRow : undefined}
-                      value={row.text}
-                      maxLength={MAX_ROW_TEXT}
-                      onChange={(event) => setRow(row.key, { text: event.target.value })}
-                      className="min-h-8 min-w-56 resize-none px-2 py-1"
-                      rows={1}
-                    />
+                    <>
+                      <Textarea
+                        aria-label={`Result of row ${index + 1}`}
+                        ref={index === rows.length - 1 ? newRow : undefined}
+                        value={row.text}
+                        maxLength={MAX_ROW_TEXT}
+                        onChange={(event) => setRow(row.key, { text: event.target.value })}
+                        className="min-h-8 min-w-56 resize-none px-2 py-1"
+                        rows={1}
+                      />
+                      <RowProblems text={row.text} />
+                    </>
                   ) : (
                     <span className="block py-0.5">{row.text}</span>
                   )}
@@ -407,11 +553,7 @@ function TableView({ table }: { table: RollTable }) {
 
       {isGm ? (
         <>
-          <p className="text-xs text-muted-foreground">
-            A row's weight is how many numbers on the die it covers. Write <code>[[2d6]]</code> in a
-            result to roll dice there, and <code>{'{{Other table}}'}</code> to roll another table
-            and put its result in.
-          </p>
+          <GeneratorHelp />
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
@@ -502,7 +644,12 @@ export function TablesPage() {
 
       <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_20rem]">
         <aside aria-label="Tables" className="space-y-3">
-          {isGm ? <NewTableDialog onCreated={(t) => navigate(`${base}/tables/${t.id}`)} /> : null}
+          {isGm ? (
+            <div className="flex flex-wrap gap-2">
+              <NewTableDialog onCreated={(t) => navigate(`${base}/tables/${t.id}`)} />
+              <ExamplesDialog onAdded={(t) => navigate(`${base}/tables/${t.id}`)} />
+            </div>
+          ) : null}
           {tables?.length ? (
             <ul className="space-y-0.5">
               {tables.map((t) => (

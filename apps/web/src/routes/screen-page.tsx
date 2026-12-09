@@ -35,12 +35,13 @@ import {
 import { errorMessage } from '@/api/client';
 import { useGmScreen, useSaveGmScreen } from '@/api/gm-screen-queries';
 import { useSessions } from '@/api/gm-queries';
-import { useRollTable, useTables } from '@/api/table-queries';
+import { useTables } from '@/api/table-queries';
 import { HandoutsWidget } from '@/components/handouts-widget';
 import { InitiativeWidget } from '@/components/initiative-widget';
 import { LootWidget, PartyWidget } from '@/components/party-widgets';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityPicker, type PickedEntity } from '@/components/entity-picker';
+import { useAskingRoll } from '@/components/use-asking-roll';
 import { RollPanel, RollResult } from '@/components/roll-panel';
 import { Button } from '@/components/ui/button';
 import {
@@ -107,7 +108,7 @@ function TableWidget({
 }) {
   const { world, base } = useWorld();
   const { data: tables, isPending } = useTables(world.id);
-  const roll = useRollTable(world.id);
+  const asking = useAskingRoll(world.id);
   const [last, setLast] = useState<RollLogEntry | null>(null);
   const [share, setShare] = useState(false);
   const chosen = tables?.find((table) => table.id === widget.tableId);
@@ -146,13 +147,14 @@ function TableWidget({
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button
-          disabled={!chosen || chosen.rowCount === 0 || roll.isPending}
+          disabled={!chosen || chosen.rowCount === 0 || asking.isPending}
           onClick={() =>
             chosen &&
-            roll.mutate(
-              { tableId: chosen.id, visibility: share ? 'player' : 'gm' },
-              { onSuccess: setLast, onError: (error) => toast.error(errorMessage(error)) },
-            )
+            asking.roll({
+              tableId: chosen.id,
+              visibility: share ? 'player' : 'gm',
+              onRolled: setLast,
+            })
           }
         >
           <Dices /> Roll
@@ -169,9 +171,10 @@ function TableWidget({
       </div>
       {last ? (
         <div className="rounded-lg border bg-muted/40 p-3 text-sm" aria-live="polite">
-          <RollResult entry={last} />
+          <RollResult entry={last} canSave />
         </div>
       ) : null}
+      {asking.dialog}
     </div>
   );
 }

@@ -1,14 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import type { Rand } from './dice';
-import { MAX_CHAIN_DEPTH, MAX_TABLE_ROWS } from './schemas/tables';
+import { describeProblems, type EntryPool } from './generators';
+import { seeded } from './seeded-rand';
+import { TABLE_EXAMPLES } from './table-examples';
 import {
+  MAX_CHAIN_DEPTH,
+  MAX_INLINE_TOKENS,
+  MAX_RESULT_LENGTH,
+  MAX_ROW_TEXT,
+  MAX_TABLE_ROWS,
+} from './schemas/tables';
+import {
+  collectQuestions,
   formatRange,
   parseTableText,
   rollTable,
   rowRanges,
   tableFinder,
   totalWeight,
+  type RollOptions,
   type TableLike,
+  type TableRollResult,
 } from './tables';
 
 /** Hands out the given values as zero-based picks, in order, then repeats. */
@@ -157,5 +169,263 @@ describe('parseTableText', () => {
 
   it('gives nothing for empty input', () => {
     expect(parseTableText('  \n\n')).toEqual({ rows: [], notes: [] });
+  });
+});
+
+describe('generators in rows', () => {
+  const pool: EntryPool = {
+    types: [['creature'], ['character']],
+    entries: [
+      { id: 'c1', name: 'Wolf', typeKeys: ['creature'], tags: ['forest'], fields: {} },
+      { id: 'c2', name: 'Bog beast', typeKeys: ['creature'], tags: ['swamp'], fields: {} },
+      {
+        id: 'p1',
+        name: 'Aelindra',
+        typeKeys: ['character'],
+        tags: ['elf'],
+        fields: { culture: ['Elvish'] },
+      },
+      {
+        id: 'p2',
+        name: 'Faelar',
+        typeKeys: ['character'],
+        tags: ['elf'],
+        fields: { culture: ['Elvish'] },
+      },
+      {
+        id: 'p3',
+        name: 'Silvanis',
+        typeKeys: ['character'],
+        tags: ['elf'],
+        fields: { culture: ['Elvish'] },
+      },
+      {
+        id: 'p4',
+        name: 'Thorgrim',
+        typeKeys: ['character'],
+        tags: [],
+        fields: { culture: ['Dwarven'] },
+      },
+    ],
+  };
+  const roll = (t: TableLike, options: RollOptions = {}, others: TableLike[] = [], seed = 1) => {
+    const out = rollTable(t, seeded(seed), tableFinder(others), [], options);
+    if (!out.ok) throw new Error(out.error);
+    return out.result;
+  };
+
+  it('picks an entry as a link and records it', () => {
+    const t = table('t', 'Encounter', [1, 'You meet {{entry: Creature #forest}}.']);
+    const result = roll(t, { pool });
+    expect(result.result).toBe('You meet Wolf.');
+    expect(result.parts).toEqual([
+      { text: 'You meet ' },
+      { entry: { id: 'c1', name: 'Wolf' } },
+      { text: '.' },
+    ]);
+    expect(result.inline).toEqual([
+      { kind: 'entry', source: '{{entry: Creature #forest}}', entry: { id: 'c1', name: 'Wolf' } },
+    ]);
+  });
+
+  it('gives a short plain message when nothing matches, and an error for an unknown type', () => {
+    const none = roll(table('t', 'T', [1, '{{entry: Creature #desert}}']), { pool });
+    expect(none.result).toBe('(no matching entry)');
+    expect(none.inline[0]).toMatchObject({ kind: 'none' });
+    const typo = roll(table('t', 'T', [1, '{{entry: Monster}}']), { pool });
+    expect(typo.result).toBe('{{entry: Monster}}');
+    expect(typo.inline[0]).toMatchObject({
+      kind: 'missing',
+      reason: 'No entry type called “Monster”',
+    });
+    const nowhere = roll(table('t', 'T', [1, '{{entry: Creature}}']));
+    expect(nowhere.inline[0]).toMatchObject({ kind: 'missing' });
+  });
+
+  it('only ever picks from the entries it was given', () => {
+    const onlyBog: EntryPool = { ...pool, entries: pool.entries.filter((e) => e.id === 'c2') };
+    for (let seed = 1; seed < 30; seed++) {
+      expect(
+        roll(table('t', 'T', [1, '{{entry: Creature}}']), { pool: onlyBog }, [], seed).result,
+      ).toBe('Bog beast');
+    }
+  });
+
+  it('asks, answers, and reuses the answer in rows, chains and filters', () => {
+    const tavern = table('n', 'Tavern', [1, 'A {{$Terrain}} inn']);
+    const t = table('t', 'Meeting', [
+      1,
+      '{{ask: Terrain | forest, swamp}}{{entry: Creature #$Terrain}} near {{Tavern}}',
+    ]);
+    expect(roll(t, { pool, answers: { terrain: 'swamp' } }, [tavern]).result).toBe(
+      'Bog beast near A swamp inn',
+    );
+    expect(roll(t, { pool, answers: { Terrain: 'forest' } }, [tavern]).result).toBe(
+      'Wolf near A forest inn',
+    );
+  });
+
+  it('answers a blank question at random from its choices, and keeps to it', () => {
+    const t = table('t', 'T', [1, '{{ask: Pick | a, b, c}}{{$Pick}}{{$Pick}}{{$Pick}}']);
+    const seen = new Set<string>();
+    for (let seed = 1; seed < 40; seed++) {
+      const text = roll(t, {}, [], seed).result;
+      expect(text).toMatch(/^(aaa|bbb|ccc)$/);
+      seen.add(text);
+    }
+    expect(seen.size).toBe(3);
+  });
+
+  it('takes choices from a table of the same name, or a named one', () => {
+    const culture = table('c', 'Culture', [1, 'Elvish'], [1, 'Dwarven'], [1, '[[1d4]] {{Skip}}']);
+    const t = table('t', 'T', [1, '{{ask: Culture}}{{ask: Kin | Culture}}x']);
+    expect(collectQuestions(t, tableFinder([culture]))).toEqual([
+      { name: 'Culture', choices: ['Elvish', 'Dwarven'] },
+      { name: 'Kin', choices: ['Elvish', 'Dwarven'] },
+    ]);
+    // Questions in chained tables are asked too, once.
+    const outer = table('o', 'Outer', [1, '{{T}} {{ask: Culture}}']);
+    expect(collectQuestions(outer, tableFinder([culture, t])).map((q) => q.name)).toEqual([
+      'Culture',
+      'Kin',
+    ]);
+    // A free-text question has no choices; a blank answer leaves a note.
+    const free = table('f', 'F', [1, '{{ask: Name}}{{$Name}}']);
+    expect(collectQuestions(free)).toEqual([{ name: 'Name', choices: null }]);
+    expect(roll(free).inline.some((i) => i.kind === 'missing')).toBe(true);
+    expect(roll(free, { answers: { name: ' Bo ' } }).result).toBe('Bo');
+  });
+
+  it('says what is unanswered', () => {
+    const result = roll(table('t', 'T', [1, 'Hello {{$Who}}']));
+    expect(result.result).toBe('Hello {{$Who}}');
+    expect(result.inline[0]).toMatchObject({ kind: 'missing' });
+  });
+
+  it('makes a name in the style of a table, or of entries, never copying a training name', () => {
+    const names = table(
+      'n',
+      'Elvish names',
+      ...['Aelindra', 'Faelar', 'Silvanis', 'Thalion', 'Elowen', 'Caelith'].map(
+        (n): [number, string] => [1, n],
+      ),
+    );
+    const t = table('t', 'T', [1, '{{name: Elvish names}}']);
+    const a = roll(t, {}, [names], 5);
+    expect(a.result).toMatch(/^\p{Lu}\p{Ll}+$/u);
+    expect(['aelindra', 'faelar', 'silvanis', 'thalion', 'elowen', 'caelith']).not.toContain(
+      a.result.toLowerCase(),
+    );
+    expect(roll(t, {}, [names], 5).result).toBe(a.result); // seeded
+    expect(a.inline[0]).toMatchObject({ kind: 'name', name: a.result });
+
+    const fromEntries = table('t', 'T', [1, '{{name: entries Character #elf}}']);
+    const b = roll(fromEntries, { pool }, [], 9);
+    expect(b.result).toMatch(/^\p{Lu}\p{Ll}+$/u);
+    // Thorgrim is not tagged elf, so his letters do not teach the model.
+    const byField = table('t', 'T', [1, '{{name: entries Character where Culture = $Culture}}']);
+    expect(roll(byField, { pool, answers: { Culture: 'Elvish' } }, [], 2).result).toMatch(
+      /^\p{Lu}/u,
+    );
+  });
+
+  it('says so when there are too few names to learn from', () => {
+    const few = table('n', 'Few', [1, 'Aelindra'], [1, 'Faelar']);
+    const t = table('t', 'T', [
+      1,
+      '{{name: Few}} {{name: Nope}} {{name: entries Character #dwarf}}',
+    ]);
+    const result = roll(t, { pool }, [few]);
+    expect(result.inline.map((i) => (i.kind === 'missing' ? i.reason : i.kind))).toEqual([
+      expect.stringMatching(/at least 3 names/),
+      'No table called “Nope”',
+      expect.stringMatching(/at least 3 names/),
+    ]);
+  });
+
+  it('builds the name from the table name chosen by the answer', () => {
+    const dwarves = table(
+      'd',
+      'Dwarven names',
+      ...['Thorgrim', 'Dagna', 'Brokk', 'Hilde'].map((n): [number, string] => [1, n]),
+    );
+    const t = table('t', 'NPC', [
+      1,
+      '{{ask: Culture | Dwarven}}{{name: $Culture names}} ({{$Culture}})',
+    ]);
+    expect(roll(t, { answers: { Culture: 'Dwarven' } }, [dwarves]).result).toMatch(
+      /^\p{Lu}\p{Ll}+ \(Dwarven\)$/u,
+    );
+  });
+
+  it('keeps entries as links through chained tables', () => {
+    const inner = table('i', 'Inner', [1, 'a {{entry: Creature #swamp}}']);
+    const outer = table('o', 'Outer', [1, 'Behold {{Inner}}!']);
+    const result = roll(outer, { pool }, [inner]);
+    expect(result.result).toBe('Behold a Bog beast!');
+    expect(result.parts?.filter((p) => 'entry' in p)).toEqual([
+      { entry: { id: 'c2', name: 'Bog beast' } },
+    ]);
+  });
+
+  it('still reads a table whose name looks like a token', () => {
+    const odd = table('x', 'Name: Elves', [1, 'Legolas']);
+    expect(roll(table('t', 'T', [1, '{{Name: Elves}}']), {}, [odd]).result).toBe('Legolas');
+  });
+
+  it('cannot be smuggled marks, and cuts the output and the work', () => {
+    const marked = table('t', 'T', [1, 'x\uE000id\uE001Fake\uE002y']);
+    const r = roll(marked);
+    expect(r.result).toBe('xidFakey');
+    expect(r.parts).toBeUndefined();
+
+    const long = table('l', 'Long', [1, 'z'.repeat(MAX_ROW_TEXT)]);
+    const chain = table('c', 'Chain', [1, Array.from({ length: 20 }, () => '{{Long}}').join('')]);
+    const out = roll(chain, {}, [long]);
+    expect(out.result.length).toBeLessThanOrEqual(MAX_RESULT_LENGTH + 1);
+    expect(out.result.endsWith('…')).toBe(true);
+
+    // Twenty tokens in each of four chained tables is far over the budget of one roll.
+    const lines = [1, 2, 3, 4].map((n) =>
+      table(`t${n}`, `T${n}`, [
+        1,
+        Array.from({ length: 20 }, () => (n < 4 ? `{{T${n + 1}}}` : '[[1d6]]')).join(' '),
+      ]),
+    );
+    const big = roll(lines[0]!, {}, lines);
+    const count = (r: TableRollResult): number =>
+      r.inline.reduce(
+        (sum, i) =>
+          sum + (i.kind === 'missing' ? 0 : 1) + (i.kind === 'table' ? count(i.result) : 0),
+        0,
+      );
+    expect(count(big)).toBeLessThanOrEqual(MAX_INLINE_TOKENS + 5);
+    expect(JSON.stringify(big)).toContain('Too much to work out');
+  });
+
+  it('works through the ready-made examples', () => {
+    for (const example of TABLE_EXAMPLES) {
+      const tables: TableLike[] = example.tables.map((t, i) => ({
+        id: `${example.key}-${i}`,
+        name: t.name,
+        rows: t.rows,
+      }));
+      const main = tables[0]!;
+      const answers: Record<string, string> = { Terrain: 'forest', Culture: 'Elvish' };
+      for (let seed = 1; seed <= 25; seed++) {
+        const result = roll(main, { pool, answers }, tables, seed);
+        const problems = result.inline.filter((i) => i.kind === 'missing');
+        expect(problems, `${example.key} seed ${seed}`).toEqual([]);
+        expect(result.result).not.toMatch(/\{\{|\}\}/);
+      }
+      for (const t of example.tables) {
+        for (const row of t.rows) {
+          expect(
+            describeProblems(row.text, () => null),
+            row.text,
+          ).toEqual([]);
+        }
+      }
+    }
   });
 });

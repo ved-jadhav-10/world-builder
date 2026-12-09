@@ -182,7 +182,7 @@ export const useEntity = (worldId: string, id: string) =>
  * Entity writes change lists, counts, search results and relationship labels.
  * `skipEntityId` leaves a just-trashed entity's own queries alone (refetching them would 404).
  */
-function invalidateWorldContent(
+export function invalidateWorldContent(
   qc: ReturnType<typeof useQueryClient>,
   worldId: string,
   skipEntityId?: string,
