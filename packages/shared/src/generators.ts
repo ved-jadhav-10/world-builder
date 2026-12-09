@@ -79,7 +79,7 @@ const unquote = (value: string) => {
 export function parseEntryQuery(args: string): EntryQuery | { error: string } {
   const text = args.trim();
   if (!text) return { error: 'Say which kind of entry, such as {{entry: Creature}}' };
-  const stop = /(?:^|\s)(?=#|where\s)/i.exec(text);
+  const stop = /(?:^|\s)(?=#|where(?:\s|$))/i.exec(text);
   const type = (stop ? text.slice(0, stop.index) : text).trim();
   if (!type) return { error: 'Say which kind of entry first, then its tags: Creature #forest' };
   const query: EntryQuery = { type, tags: [], field: null };
@@ -92,6 +92,7 @@ export function parseEntryQuery(args: string): EntryQuery | { error: string } {
       rest = rest.slice(match[0].length);
       continue;
     }
+    if (/^where$/i.test(rest)) return { error: 'A field condition looks like: where Habitat = bog' };
     const where = /^where\s+([\s\S]+)$/i.exec(rest);
     if (!where) return { error: `I did not understand “${rest.slice(0, 30)}”` };
     const clause = /^(.+?)\s*(=|~|\bis\b|\bcontains\b|\bhas\b)\s*([\s\S]+)$/i.exec(where[1]!);

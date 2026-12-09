@@ -52,6 +52,7 @@ describe('parseCurly', () => {
       'entry: #forest',
       'entry: Creature #',
       'entry: Creature where Habitat',
+      'entry: Creature where',
     ]) {
       const token = parseCurly(bad);
       expect(token.kind, bad).toBe('error');
