@@ -51,8 +51,9 @@ export function SaveAsEntryButton({ entry }: { entry: RollLogEntry }) {
       <Button variant="ghost" size="sm" onClick={openDialog}>
         <BookmarkPlus /> Save as entry
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={setOpen} modal={false}>
         <DialogContent
+          ownBackdrop
           title="Save as entry"
           description="The result becomes the entry’s summary. If it has several lines or links to entries, it is written into the text too. The entry starts as GM only."
         >

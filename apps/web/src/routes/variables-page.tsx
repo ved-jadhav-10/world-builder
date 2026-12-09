@@ -174,7 +174,7 @@ function VariableRow({ variable }: { variable: WorldVariable }) {
 
 /** World settings › Variables: flags and numbers that "show only when" blocks in articles read. */
 export function VariablesPage() {
-  const { world, base, canEdit } = useWorld();
+  const { world, base, canEdit, previewing } = useWorld();
   const list = useVariables(world.id, canEdit);
   const create = useCreateVariable(world.id);
   const [kind, setKind] = useState<VariableKind>('yes_no');
@@ -229,7 +229,11 @@ export function VariablesPage() {
       </div>
 
       {!canEdit ? (
-        <p className="text-sm text-muted-foreground">Switch back to your own view to see these.</p>
+        <p className="text-sm text-muted-foreground">
+          {previewing
+            ? 'Switch back to your own view to see these.'
+            : 'Only the world’s GMs can see variables.'}
+        </p>
       ) : list.isError ? (
         <p className="text-sm text-destructive">{errorMessage(list.error)}</p>
       ) : !list.data ? (

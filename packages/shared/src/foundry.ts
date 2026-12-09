@@ -520,8 +520,8 @@ export function buildFoundryModule(
     const sceneId = sceneIds.get(map.id)!;
     const features = data.atlas.features.filter((f) => f.mapId === map.id);
 
-    // Notes for pins and text labels. A pin tied to an entry opens it; one with only a note gets a
-    // page of its own in a journal entry for the map.
+    // Notes for pins and text labels. A pin tied to an entry opens it; every pin with a note gets a
+    // page of its own in a journal entry for the map (a linked one keeps its words there too).
     const pinPages: PageInput[] = [];
     const mapEntryId = idFor('entry', `mapnotes:${map.id}`);
     const about =
@@ -545,8 +545,12 @@ export function buildFoundryModule(
       }
       const linked = feature.entityId ? (entryIds.get(feature.entityId) ?? null) : null;
       const pinNote = feature.notes || feature.gmNotes;
-      if (!linked && feature.kind === 'pin' && pinNote) {
+      if (feature.kind === 'pin' && pinNote) {
+        // The note opens the linked entry when there is one, so the pin's own words go on a page
+        // of the map's notes entry (which says which entry the pin is for).
+        const target = feature.entityId ? entryTarget(feature.entityId) : null;
         const html =
+          (target ? `<p>Pin for ${contentLink(target)}</p>` : '') +
           plainTextToHtml(feature.notes) +
           (feature.gmNotes
             ? `<section class="secret">${plainTextToHtml(feature.gmNotes)}</section>`
@@ -556,7 +560,11 @@ export function buildFoundryModule(
           name: feature.label || `Pin ${pinPages.length + 1}`,
           html,
         });
-        noteInputs.push({ feature, entryId: mapEntryId, pageKey: `pin:${feature.id}` });
+        noteInputs.push({
+          feature,
+          entryId: linked ?? mapEntryId,
+          pageKey: linked ? null : `pin:${feature.id}`,
+        });
       } else {
         noteInputs.push({ feature, entryId: linked, pageKey: null });
       }
@@ -698,7 +706,7 @@ export function buildFoundryModule(
   const manifest = {
     id: moduleId,
     title: `${title} (Atlas & Ink)`,
-    description: `${escapeXml(worldTitle)} from Atlas &amp; Ink: journal entries, maps as scenes and rollable tables (a copy for ${COPY_FOR[audience]}).`,
+    description: `${worldTitle} from Atlas & Ink: journal entries, maps as scenes and rollable tables (a copy for ${COPY_FOR[audience]}).`,
     version: '1.0.0',
     compatibility: { minimum: '13', verified: '13' },
     authors: [{ name: 'Atlas & Ink' }],

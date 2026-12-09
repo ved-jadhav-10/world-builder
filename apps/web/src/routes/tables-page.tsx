@@ -274,7 +274,7 @@ function GeneratorHelp() {
         <summary className="cursor-pointer font-medium text-foreground">
           Rows that read your world, ask questions and make names
         </summary>
-        <dl className="mt-2 space-y-2">
+        <dl className="mt-3 space-y-3 [&_dd]:mt-1 [&_dd]:break-words [&_dt]:font-medium [&_dt]:text-foreground">
           <div>
             <dt>{code('{{entry: Creature}}')}</dt>
             <dd>
@@ -642,8 +642,8 @@ export function TablesPage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_20rem]">
-        <aside aria-label="Tables" className="space-y-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_20rem]">
+        <aside aria-label="Tables" className="min-w-0 space-y-3">
           {isGm ? (
             <div className="flex flex-wrap gap-2">
               <NewTableDialog onCreated={(t) => navigate(`${base}/tables/${t.id}`)} />

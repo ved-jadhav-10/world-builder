@@ -70,3 +70,64 @@ export function dropPositions(
     y: Math.round(top + Math.floor(index / columns) * (card.h + gap)),
   }));
 }
+
+export interface PlacedBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const overlapsWithGap = (a: PlacedBox, b: PlacedBox, gap: number) =>
+  a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+
+/**
+ * The free place nearest to `want` (a top-left corner) for a box of this size, so a new card never
+ * lands on an old one. `want` itself when it is free; otherwise the nearest of the places a whole
+ * card away in steps (to the right and below before left and above); and when everything near is
+ * taken, just right of everything on the board.
+ */
+export function nearestFreeSpot(
+  want: { x: number; y: number },
+  size: { w: number; h: number },
+  taken: readonly PlacedBox[],
+  gap = 24,
+  reach = 5,
+): { x: number; y: number } {
+  const free = (x: number, y: number) =>
+    !taken.some((box) => overlapsWithGap({ x, y, ...size }, box, gap));
+  if (free(want.x, want.y)) return { x: want.x, y: want.y };
+  const steps: [number, number][] = [];
+  for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) steps.push([i, j]);
+  steps.sort(
+    (p, q) =>
+      Math.abs(p[0]) + Math.abs(p[1]) - (Math.abs(q[0]) + Math.abs(q[1])) ||
+      q[0] + q[1] - (p[0] + p[1]),
+  );
+  for (const [i, j] of steps) {
+    const x = want.x + i * (size.w + gap);
+    const y = want.y + j * (size.h + gap);
+    if (free(x, y)) return { x, y };
+  }
+  const right = Math.max(...taken.map((box) => box.x + box.w));
+  return { x: right + gap, y: want.y };
+}
+
+/**
+ * Settles cards of one size on free places: each goes where it was wanted, or the nearest free
+ * spot to that, and counts as taken for the ones after it, so the new cards clear the old ones and
+ * each other.
+ */
+export function placeOnFreeSpace(
+  wanted: readonly { x: number; y: number }[],
+  size: { w: number; h: number },
+  taken: readonly PlacedBox[],
+  gap = 24,
+): { x: number; y: number }[] {
+  const all = [...taken];
+  return wanted.map((want) => {
+    const spot = nearestFreeSpot(want, size, all, gap);
+    all.push({ ...spot, ...size });
+    return spot;
+  });
+}

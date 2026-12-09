@@ -64,8 +64,13 @@ export function useAskingRoll(worldId: string): {
   };
 
   const dialog = (
-    <Dialog open={pending !== null} onOpenChange={(open) => !open && setPending(null)}>
+    <Dialog
+      open={pending !== null}
+      onOpenChange={(open) => !open && setPending(null)}
+      modal={false}
+    >
       <DialogContent
+        ownBackdrop
         title="Before rolling"
         description="This table asks a few things. Leave a choice on “Pick at random” to let the dice decide."
       >

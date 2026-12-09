@@ -5,6 +5,7 @@ import type {
   VariableUpdateInput,
   WorldVariable,
 } from '@atlas/shared';
+import { getViewAs } from '@/lib/view-as';
 import { api } from './client';
 
 export const variableKey = (worldId: string) => ['variables', worldId] as const;
@@ -16,7 +17,12 @@ export const variableKey = (worldId: string) => ['variables', worldId] as const;
 export const useVariables = (worldId: string, enabled = true) =>
   useQuery({
     queryKey: variableKey(worldId),
-    queryFn: () => api<VariableList>('GET', `/worlds/${worldId}/variables`),
+    // A preview is never shown them; skipping the request avoids a refused call while the view is
+    // switching.
+    queryFn: async (): Promise<VariableList> =>
+      getViewAs()
+        ? { variables: [], missing: [] }
+        : api<VariableList>('GET', `/worlds/${worldId}/variables`),
     enabled,
     retry: false,
   });

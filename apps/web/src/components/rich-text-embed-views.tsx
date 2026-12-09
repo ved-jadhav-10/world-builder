@@ -1,4 +1,9 @@
-import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
+import {
+  NodeViewContent,
+  NodeViewWrapper,
+  useEditorState,
+  type NodeViewProps,
+} from '@tiptap/react';
 import { CalendarRange, Dices, EyeOff, Map as MapIcon, Variable } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -24,12 +29,21 @@ import { useDates } from '@/lib/use-dates';
 import { useWorld } from '@/lib/world-context';
 
 /**
+ * Whether the editor can be typed in right now. It is read live: a shared document's editor
+ * starts locked while it connects and unlocks later, and a node view is not drawn again by that.
+ */
+function useIsEditable(editor: NodeViewProps['editor']): boolean {
+  return useEditorState({ editor, selector: ({ editor: current }) => current.isEditable });
+}
+
+/**
  * A "reveal after chapter" block. While writing it is labelled and has a chapter picker; to
  * anyone just reading (players, readers) it is plain content, since only the reader wiki holds
  * it back.
  */
 export function SpoilerBlockView(props: NodeViewProps) {
-  if (!props.editor.isEditable) {
+  const editable = useIsEditable(props.editor);
+  if (!editable) {
     return (
       <NodeViewWrapper>
         <NodeViewContent />
@@ -87,7 +101,8 @@ function SpoilerBlockEditView({ node, updateAttributes }: NodeViewProps) {
  * taken it out or replaced it with its content, so this only draws for someone who can edit.
  */
 export function ConditionalBlockView(props: NodeViewProps) {
-  if (!props.editor.isEditable) {
+  const editable = useIsEditable(props.editor);
+  if (!editable) {
     return (
       <NodeViewWrapper>
         <NodeViewContent />

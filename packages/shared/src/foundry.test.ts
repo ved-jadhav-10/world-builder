@@ -162,7 +162,13 @@ function world(): WorldExport {
         map('m3', 'Duke’s vault', { visibility: 'gm' }),
       ],
       features: [
-        feature('f1', 'm1', { label: 'Vesh', entityId: 'e-vesh', color: '#ff0000' }),
+        feature('f1', 'm1', {
+          label: 'Vesh',
+          entityId: 'e-vesh',
+          color: '#ff0000',
+          notes: 'A port city.',
+          gmNotes: 'Smugglers use the north quay.',
+        }),
         feature('f2', 'm1', {
           label: 'Camp',
           notes: 'Smoke by day.',
@@ -371,7 +377,8 @@ describe('buildFoundryModule: the GM copy', () => {
       ['macros', 'Macro', 'packs/macros'],
     ]);
     expect(packs[0]!.ownership).toMatchObject({ PLAYER: 'NONE', ASSISTANT: 'OWNER' });
-    expect(build.manifest.description).toContain('Aerth &amp; Co');
+    expect(build.manifest.description).toContain('Aerth & Co');
+    expect(build.manifest.description).not.toContain('&amp;');
   });
 
   it('gives every document a valid unique id and a key that matches its kind', () => {
@@ -510,6 +517,15 @@ describe('buildFoundryModule: the GM copy', () => {
       '<p>Smoke by day.</p><section class="secret"><p>Bandits here.</p></section>',
     );
     expect([camp.x, camp.y, camp.iconSize]).toEqual([2000, 1000, 56]);
+    // A pin tied to an entry still opens the entry, and keeps its notes and GM notes on a page of
+    // the map's notes entry, with the GM notes in a secret section.
+    const veshPage = (mapNotes.pages as Record<string, any>[]).find((x) => x.name === 'Vesh')!;
+    expect(veshPage.text.content).toContain(
+      `<p>A port city.</p><section class="secret"><p>Smugglers use the north quay.</p></section>`,
+    );
+    expect(veshPage.text.content).toContain(
+      `@UUID[Compendium.${build.moduleId}.journal.JournalEntry.${veshEntry._id}]{Vesh}`,
+    );
     expect(byText['The Reach']!.entryId).toBeNull();
     // Paths are not notes, and the map says what it shows.
     expect(notes.map((n) => n.text)).not.toContain('');
@@ -552,6 +568,7 @@ describe('buildFoundryModule: the player copy', () => {
       'Burn the docks',
       'Secret plan',
       'Bandits here',
+      'Smugglers',
       'Dukes orders',
       'Duke’s vault',
       'Duke tower',
@@ -580,6 +597,13 @@ describe('buildFoundryModule: the player copy', () => {
     expect(build.packs.tables.map((t) => t.name)).toEqual(['Weather']);
     const notes = (build.packs.scenes[0]!.notes as { text: string }[]).map((n) => n.text);
     expect(notes.sort()).toEqual(['Camp', 'The Reach', 'Vesh']);
+    // A linked pin's plain notes stay (they are for everyone); its GM notes never go out.
+    const pins = build.packs.journal.find((e) => e.name === 'Aerth: pins and notes')!;
+    const veshPage = (pins.pages as { name: string; text: { content: string } }[]).find(
+      (x) => x.name === 'Vesh',
+    )!;
+    expect(veshPage.text.content).toContain('A port city.');
+    expect(veshPage.text.content).not.toContain('secret');
     // The pin of a hidden entry is gone from the scene, and a hidden table is not even named.
     const weather = build.packs.tables[0]!.results as { text: string }[];
     expect(weather[1]!.text).toBe('Rain, then (another table) in [[/r 2d6]] days');

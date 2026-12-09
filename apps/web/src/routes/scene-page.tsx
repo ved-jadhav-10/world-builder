@@ -72,6 +72,7 @@ import { useSession } from '@/lib/auth-client';
 import { WordHighlight } from '@/lib/word-highlight';
 import { useDates } from '@/lib/use-dates';
 import { cn } from '@/lib/utils';
+import { restStart } from '@/lib/live-rest';
 import { bodyKey, remoteChange } from '@/lib/scene-remote';
 import { useWorld } from '@/lib/world-context';
 
@@ -314,8 +315,9 @@ function SceneWorkspace({
   // Saves run one at a time, in order; the latest document always wins.
   // After live editing is given up, the text this tab has is the one to save (and the server's
   // last text, which it was based on, is what a change elsewhere is weighed against).
-  const startBody = restDraft ? restDraft.draft : scene.body;
-  const startKnown = restDraft && restDraft.base !== undefined ? restDraft.base : scene.body;
+  // When the text never arrived (live editing never connected) there is no draft: the empty shared
+  // document must not be saved over the scene. A draft the server already has is no conflict.
+  const { body: startBody, known: startKnown } = restStart(restDraft, scene.body);
   const latestDoc = useRef<RichTextDoc | null>(startBody);
   const [startsDirty] = useState(() => bodyKey(startBody) !== bodyKey(startKnown));
   const dirty = useRef(startsDirty);

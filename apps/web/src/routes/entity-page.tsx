@@ -51,6 +51,8 @@ import { entityBlocks } from '@/lib/revision-text';
 import { useCanComment } from '@/lib/use-can-comment';
 import { timeAgo } from '@/lib/utils';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
+import { hasLiveDraft } from '@/lib/live-rest';
+import { liveLabel } from '@/lib/live-phase';
 import { useLiveEditing } from '@/lib/use-live-editing';
 import { openPopout } from '@/lib/popout';
 import { VISIBILITY_LABELS } from '@/lib/visibility-labels';
@@ -285,22 +287,24 @@ function EntityEditor({
   // cannot be had (or is ended), the notes go back to being a field of the form, with what was
   // typed so far, and are saved with the rest.
   const [livePaused, setLivePaused] = useState(false);
-  const live = useLiveEditing(
-    canEdit && !livePaused ? `entity:${entity.id}` : null,
-    ({ draft }) => {
+  const live = useLiveEditing(canEdit && !livePaused ? `entity:${entity.id}` : null, (left) => {
+    // When the text never arrived, the shared document is empty and is not the writer's text:
+    // the form keeps the stored article.
+    let changed = false;
+    if (hasLiveDraft(left)) {
       const mine = form.getValues('body') as RichTextDoc | null;
-      const changed =
-        canonicalJson(normalizeRichText(draft)) !== canonicalJson(normalizeRichText(mine));
-      if (changed) form.setValue('body', draft, { shouldDirty: true });
-      setLivePaused(true);
-      setEditorKey((key) => key + 1);
-      toast.warning(
-        changed
-          ? 'Live editing paused. Your notes are kept here: save to keep them, or reload to rejoin.'
-          : 'Live editing paused. Reload the page to rejoin.',
-      );
-    },
-  );
+      changed =
+        canonicalJson(normalizeRichText(left.draft)) !== canonicalJson(normalizeRichText(mine));
+      if (changed) form.setValue('body', left.draft, { shouldDirty: true });
+    }
+    setLivePaused(true);
+    setEditorKey((key) => key + 1);
+    toast.warning(
+      changed
+        ? 'Live editing paused. Your notes are kept here: save to keep them, or reload to rejoin.'
+        : 'Live editing paused. Reload the page to rejoin.',
+    );
+  });
   const historyBlocks = useCallback(
     (content: unknown) => entityBlocks(content as EntityRevisionContent, type),
     [type],
@@ -539,14 +543,32 @@ function EntityEditor({
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Notes</Label>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Label>Notes</Label>
+                {livePaused ? (
+                  <span className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
+                    {liveLabel('paused')}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => window.location.reload()}
+                    >
+                      Reload
+                    </Button>
+                  </span>
+                ) : null}
+              </div>
               <Controller
                 control={form.control}
                 name="body"
                 render={({ field }) => (
                   <RichTextEditor
-                    key={editorKey}
-                    value={field.value}
+                    // People who cannot edit see the article as it is stored, so a change made by
+                    // someone else (or a variable) shows without reloading.
+                    key={canEdit ? editorKey : canonicalJson(entity.body)}
+                    value={canEdit ? field.value : entity.body}
                     onChange={field.onChange}
                     editable={canEdit}
                     live={live}

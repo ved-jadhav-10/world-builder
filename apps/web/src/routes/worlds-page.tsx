@@ -14,6 +14,7 @@ import { Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { Badge, EmptyState, PageSpinner } from '@/components/ui/misc';
 import { UserMenu } from '@/components/user-menu';
 import { WorldCover } from '@/components/world-cover';
+import { defaultCopySource } from '@/lib/world-copy';
 import { cn, timeAgo } from '@/lib/utils';
 
 type Start = 'blank' | 'sample' | 'one_shot' | 'mine';
@@ -55,7 +56,8 @@ function NewWorldDialog({ trigger }: { trigger: React.ReactNode }) {
   const [start, setStart] = useState<Start>('blank');
   const [sourceId, setSourceId] = useState('');
   const [mode, setMode] = useState<WorldCopyMode>('structure');
-  const source = mine.find((world) => world.id === (sourceId || mine[0]?.id));
+  // Offered first: the world changed most recently, which is usually the one being copied.
+  const source = mine.find((world) => world.id === sourceId) ?? defaultCopySource(mine);
   const pending = createWorld.isPending || copyWorld.isPending;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {

@@ -130,17 +130,24 @@ export function useLiveEditing(
     provider.on('close', ({ event }: { event?: { reason?: string } }) => {
       if (event?.reason === 'permission-denied') tell({ type: 'refused' });
     });
+    // Creating the editor sets awareness while the page is still rendering, and React does not
+    // allow another component's state to change then, so the update waits a moment.
+    let closed = false;
     const sync = () =>
-      setPeers(
-        peersFrom(
-          [...provider.awareness!.getStates().values()] as Parameters<typeof peersFrom>[0],
-          selfRef.current,
-        ),
-      );
+      queueMicrotask(() => {
+        if (closed || !provider.awareness) return;
+        setPeers(
+          peersFrom(
+            [...provider.awareness.getStates().values()] as Parameters<typeof peersFrom>[0],
+            selfRef.current,
+          ),
+        );
+      });
     provider.on('awarenessChange', sync);
     const clock = window.setInterval(() => tell({ type: 'tick' }), 1000);
     setSession(live);
     return () => {
+      closed = true;
       window.clearInterval(clock);
       provider.destroy();
       ydoc.destroy();

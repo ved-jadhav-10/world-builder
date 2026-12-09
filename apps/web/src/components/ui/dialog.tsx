@@ -12,11 +12,26 @@ export function DialogContent({
   children,
   title,
   description,
+  ownBackdrop = false,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { title: ReactNode; description?: ReactNode }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & {
+  title: ReactNode;
+  description?: ReactNode;
+  /**
+   * For a dialog that is not modal (`<Dialog modal={false}>`), which Radix gives no overlay: a
+   * plain backdrop is drawn instead. A dialog opened from inside the rich text editor must not be
+   * modal, because a modal one sets aria-hidden on the page, the editor sees that change to its
+   * own page, redraws, and removes the node that holds the dialog.
+   */
+  ownBackdrop?: boolean;
+}) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px]" />
+      {ownBackdrop ? (
+        <div aria-hidden className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px]" />
+      ) : (
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px]" />
+      )}
       <DialogPrimitive.Content
         className={cn(
           'fixed left-1/2 top-[12vh] z-50 max-h-[calc(88dvh-1rem)] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 overflow-y-auto rounded-xl border bg-card p-6 shadow-xl focus:outline-none',

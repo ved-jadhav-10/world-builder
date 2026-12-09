@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { dropPositions, readDraggedEntries } from './board-drop';
+import {
+  dropPositions,
+  nearestFreeSpot,
+  placeOnFreeSpace,
+  readDraggedEntries,
+  type PlacedBox,
+} from './board-drop';
 
 describe('dropPositions', () => {
   const card = { w: 280, h: 116 };
@@ -59,5 +65,77 @@ describe('readDraggedEntries', () => {
   it('takes no more than the limit', () => {
     const many = Array.from({ length: 80 }, (_, i) => ({ id: `e${i}`, name: 'n', typeId: 't' }));
     expect(readDraggedEntries(JSON.stringify(many))).toHaveLength(50);
+  });
+});
+
+const clear = (a: PlacedBox, b: PlacedBox) =>
+  a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+
+describe('nearestFreeSpot', () => {
+  const size = { w: 280, h: 116 };
+
+  it('keeps the wanted place when it is free', () => {
+    expect(nearestFreeSpot({ x: 10, y: 20 }, size, [])).toEqual({ x: 10, y: 20 });
+    expect(nearestFreeSpot({ x: 0, y: 0 }, size, [{ x: 1000, y: 1000, ...size }])).toEqual({
+      x: 0,
+      y: 0,
+    });
+  });
+
+  it('moves off a card that is already there, with a gap', () => {
+    const taken = [{ x: 0, y: 0, ...size }];
+    const spot = nearestFreeSpot({ x: 0, y: 0 }, size, taken);
+    expect(clear({ ...spot, ...size }, taken[0]!)).toBe(true);
+    // Not a whole screen away: one card over.
+    expect(Math.abs(spot.x) + Math.abs(spot.y)).toBeLessThanOrEqual(400);
+  });
+
+  it('goes to the right of everything when the neighbourhood is full', () => {
+    const taken: PlacedBox[] = [];
+    for (let i = -8; i <= 8; i++)
+      for (let j = -8; j <= 8; j++) {
+        taken.push({ x: i * 304, y: j * 140, ...size });
+      }
+    const spot = nearestFreeSpot({ x: 0, y: 0 }, size, taken);
+    expect(taken.every((box) => clear({ ...spot, ...size }, box))).toBe(true);
+    expect(spot.x).toBeGreaterThan(8 * 304);
+  });
+});
+
+describe('placeOnFreeSpace', () => {
+  const size = { w: 280, h: 116 };
+
+  it('places several new cards clear of the old ones and of each other', () => {
+    const taken: PlacedBox[] = [
+      { x: -300, y: -100, ...size },
+      { x: 0, y: 0, ...size },
+      { x: 300, y: 100, ...size },
+    ];
+    const wanted = dropPositions(6, { x: 100, y: 50 }, size);
+    const spots = placeOnFreeSpace(wanted, size, taken);
+    expect(spots).toHaveLength(6);
+    const boxes = spots.map((spot) => ({ ...spot, ...size }));
+    for (const [i, box] of boxes.entries()) {
+      for (const old of taken) expect(clear(box, old)).toBe(true);
+      for (const other of boxes.slice(i + 1)) expect(clear(box, other)).toBe(true);
+    }
+  });
+
+  it('leaves cards where they were wanted when the space is empty', () => {
+    const wanted = dropPositions(3, { x: 0, y: 0 }, size);
+    expect(placeOnFreeSpace(wanted, size, [])).toEqual(wanted);
+  });
+
+  it('keeps adding to one spot without stacking', () => {
+    const spots = placeOnFreeSpace(
+      [
+        { x: 0, y: 0 },
+        { x: 0, y: 0 },
+        { x: 0, y: 0 },
+      ],
+      size,
+      [],
+    );
+    expect(new Set(spots.map((s) => `${s.x},${s.y}`)).size).toBe(3);
   });
 });

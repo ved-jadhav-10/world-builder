@@ -91,6 +91,8 @@ import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import {
   ENTRY_DRAG_TYPE,
   dropPositions,
+  nearestFreeSpot,
+  placeOnFreeSpace,
   readDraggedEntries,
   type DraggedEntry,
 } from '@/lib/board-drop';
@@ -582,30 +584,7 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       const origin = { x: Math.round(point.x - w / 2), y: Math.round(point.y - h / 2) };
       // A new item may go inside a frame; a new frame goes where nothing is yet.
       const taken = nodes.filter((node) => kind === 'frame' || node.type !== 'frame').map(toItem);
-      const gap = 24;
-      const free = (x: number, y: number) =>
-        !taken.some(
-          (item) =>
-            x < item.x + item.w + gap &&
-            x + w + gap > item.x &&
-            y < item.y + item.h + gap &&
-            y + h + gap > item.y,
-        );
-      const steps: [number, number][] = [];
-      for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) steps.push([i, j]);
-      // Nearest first; of equally near spots, to the right and below before left and above.
-      steps.sort(
-        (p, q) =>
-          Math.abs(p[0]) + Math.abs(p[1]) - (Math.abs(q[0]) + Math.abs(q[1])) ||
-          q[0] + q[1] - (p[0] + p[1]),
-      );
-      for (const [i, j] of steps) {
-        const x = origin.x + i * (w + gap);
-        const y = origin.y + j * (h + gap);
-        if (free(x, y)) return { x, y };
-      }
-      const nudge = (nodes.length % 6) * 22;
-      return { x: origin.x + nudge, y: origin.y + nudge };
+      return nearestFreeSpot(origin, { w, h }, taken);
     },
     [flow, nodes],
   );
@@ -622,8 +601,8 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
 
   /**
    * Makes a card for each entry. Dropped at a point they are laid out around it; added from a
-   * button, a single card goes to the nearest free spot in view and several are laid out around
-   * the middle of the view.
+   * button they are laid out around the middle of the view. Either way a card that would land on
+   * an old one goes to the nearest free space instead.
    */
   const placeEntries = useCallback(
     (picked: DraggedEntry[], at?: { x: number; y: number }) => {
@@ -632,19 +611,20 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       );
       if (fresh.length === 0) return;
       const size = { w: ENTRY_CARD.w, h: ENTRY_CARD.h };
-      let spots: { x: number; y: number }[];
-      if (!at && fresh.length === 1) {
-        spots = [centre(size.w, size.h)];
-      } else {
-        const rect = wrapper.current?.getBoundingClientRect();
-        const middle =
-          at ??
-          flow.screenToFlowPosition({
-            x: (rect?.left ?? 0) + (rect?.width ?? 800) / 2,
-            y: (rect?.top ?? 0) + (rect?.height ?? 600) / 2,
-          });
-        spots = dropPositions(fresh.length, middle, size);
-      }
+      const rect = wrapper.current?.getBoundingClientRect();
+      const middle =
+        at ??
+        flow.screenToFlowPosition({
+          x: (rect?.left ?? 0) + (rect?.width ?? 800) / 2,
+          y: (rect?.top ?? 0) + (rect?.height ?? 600) / 2,
+        });
+      // Laid out around the point (a single card centred on it), then each card moved to free
+      // space if an old card is in the way. Cards may sit inside a frame, so frames do not count.
+      const spots = placeOnFreeSpace(
+        dropPositions(fresh.length, middle, size),
+        size,
+        nodes.filter((node) => node.type !== 'frame').map(toItem),
+      );
       const added = addItems(
         fresh.map((entry, index) => ({
           id: newId(),
@@ -673,7 +653,7 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
         return next;
       });
     },
-    [centre, addItems, flow],
+    [nodes, addItems, flow],
   );
 
   const setExpanded = useCallback(
