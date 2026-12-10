@@ -69,6 +69,7 @@ import { MentionHighlight, mentionHighlightKey } from '@/lib/mention-highlight';
 import { sceneBlocks } from '@/lib/revision-text';
 import { useCommentAnchors } from '@/lib/use-comment-anchors';
 import { liveExtensions } from '@/lib/live-extensions';
+import { queryGone } from '@/lib/query-gone';
 import { SecretBlock } from '@/components/rich-text-extensions';
 import { liveLabel } from '@/lib/live-phase';
 import { isOfflineFailure } from '@/lib/offline-merge';
@@ -149,7 +150,7 @@ export function ScenePage() {
   );
 
   if (query.isPending || looking) return <PageSpinner />;
-  if (query.isError) {
+  if (queryGone(query) || !query.data) {
     return <EmptyState title="Scene not found">It may have been deleted.</EmptyState>;
   }
   // The shared text is being set up, or live editing was just given up and its replacement is.

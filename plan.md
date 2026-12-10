@@ -1099,6 +1099,18 @@ A writer on a train keeps writing a scene or an entry's article with no connecti
 - **Pin clustering needed nothing:** 5,000 pins cluster in under 10 ms at any zoom.
 - **Limits:** the book page's picker of every entry, the whole-world JSON export (about 3 s, 53 MB), the PDF exports and the word check (about 1.6 s for 2 million words) are left as they are; the all-names endpoints are unpaged on purpose (the content tree and @-suggestions use them).
 
+## Milestone 93 (Fixes from the batch 9 browser checks): done
+
+Batch 9 (M89 to M92) was tried in real Chrome. What turned up, and what changed:
+
+- **Encounters could not be edited (M89):** the form library read any value with a `target` key as a browser event, and an encounter has one (its difficulty aim), so every change was lost and Save sent nothing. Field values are now handed to the form wrapped, so no value is mistaken for an event (`entity-page.tsx`).
+- **Stat blocks and the SRD (M89):** a stat block field made through the API (or newly turned into one) without saying who sees it is now GM-only, as the types page already did. The SRD dialog starts from "skip" each time it opens, so a second batch never adds copies by accident, and the licence line ends its sentence. Long links in an article (the SRD attribution) wrap instead of widening the page on a phone.
+- **Scene notes were lost on opening (M91):** the scene editor did not know the GM-only block that imported Scrivener notes sit in, so the first open dropped them. It knows it now, and that block is left out of a scene's word count, search text and mentions, on the server and in the editor. Also: the Scrivener 1 message now shows, the same-title warning follows the title as it is edited, empty counts are left out of "Left out", Homebrewery stat-block lines keep their own lines (a hard break), and `***Name.***` comes in as bold italic.
+- **Offline (M90):** a page opened cold with no network showed "World not found" although the last-seen copy was kept: the queries are now told the network is down at startup (so they wait instead of failing), and a world, entry or scene shows its kept copy when only the network failed. After a short outage that left the live connection open, the page stayed on "Syncing…" and fell back to autosave after 20 s; it now goes straight back to Live when the document is still in sync.
+- **Comments inbox (M92):** a player who opens it directly is told it is not open to them, instead of seeing an empty list.
+- **Checked and fine:** the game system switch, stat block numbers and rolls, the XP budget, the Run view, every audience path for stat blocks and encounters, the SRD attribution in the book; offline merges, replaced and refused copies, autosave drafts, sign-out clearing, the service worker and tile cache; Scrivener and Homebrewery imports against real and hand-made files; a 10,000-entry world with virtual lists (only a few dozen rows drawn), auto-loading, bulk select, scroll restore, binder drag across 80,000 px, and the paged inbox.
+- **Still open:** a demoted editor's offline copy cannot be reached after a reload (it stays on the device until sign-out). On a map with 1,500 pins each zoom step blocks for a few hundred ms (every marker is drawn), and zooming out below the fitted view hides pins (older behaviour). Roll toasts do not say what was rolled. Renaming an entry in the big world takes about 0.5 s on the dev server, not 0.2 s; the word check takes 3 to 4 s there.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

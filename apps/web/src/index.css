@@ -160,6 +160,8 @@
 /* TipTap editor content */
 .prose-ink {
   @apply leading-relaxed text-[15px];
+  /* A long link or word wraps rather than widening the page (a note full of links on a phone). */
+  overflow-wrap: anywhere;
 }
 .prose-ink:focus {
   outline: none;

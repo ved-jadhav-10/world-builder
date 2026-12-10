@@ -6,6 +6,7 @@ import { useCommentInbox } from '@/api/comment-queries';
 import { EntityIcon } from '@/components/entity-icon';
 import { VirtualList } from '@/components/virtual-list';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
+import { ApiError } from '@/api/client';
 import { cn, timeAgo } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
@@ -17,10 +18,8 @@ const STATUS_LABELS: Record<Status, string> = { open: 'Open', resolved: 'Resolve
 export function CommentsPage() {
   const { world, base, typeById } = useWorld();
   const [status, setStatus] = useState<Status>('open');
-  const { data, isPending, hasNextPage, fetchNextPage, isFetchingNextPage } = useCommentInbox(
-    world.id,
-    status,
-  );
+  const { data, error, isPending, hasNextPage, fetchNextPage, isFetchingNextPage } =
+    useCommentInbox(world.id, status);
   const threads = useMemo(() => data?.pages.flat() ?? [], [data]);
   const more = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
@@ -55,6 +54,10 @@ export function CommentsPage() {
 
       {isPending ? (
         <PageSpinner />
+      ) : error instanceof ApiError && error.status === 403 ? (
+        <EmptyState icon={<MessageSquare />} title="Not open to you">
+          <p>The comments inbox is for the people who write the world.</p>
+        </EmptyState>
       ) : threads.length === 0 ? (
         <EmptyState icon={<MessageSquare />} title="No comments here">
           <p>

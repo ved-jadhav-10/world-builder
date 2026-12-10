@@ -57,6 +57,7 @@ import { OfflineCopyNote } from '@/components/offline-copy-note';
 import { liveLabel } from '@/lib/live-phase';
 import { useLiveEditing } from '@/lib/use-live-editing';
 import { openPopout } from '@/lib/popout';
+import { queryGone } from '@/lib/query-gone';
 import { VISIBILITY_LABELS } from '@/lib/visibility-labels';
 import { useWorld } from '@/lib/world-context';
 
@@ -203,6 +204,14 @@ const FALLBACK_TYPE: EntityType = {
   entityCount: 0,
 };
 
+/**
+ * A field value handed to react-hook-form as it is. Its onChange reads any object with a
+ * `target` key as a DOM event (and keeps `target.value`), so a value such as an encounter, which
+ * has a `target` of its own, would be lost: wrapping it the way an event would be avoids that.
+ */
+const valueOnly = (onChange: (event: { target: { value: unknown } }) => void) => (value: unknown) =>
+  onChange({ target: { value } });
+
 export function EntityPage() {
   const { entityId = '' } = useParams();
   const { world } = useWorld();
@@ -222,7 +231,7 @@ export function EntityPage() {
     );
 
   if (query.isPending) return <PageSpinner />;
-  if (query.isError) {
+  if (queryGone(query) || !query.data) {
     return (
       <EmptyState title="Entry not found">It may have been deleted or moved to Trash.</EmptyState>
     );
@@ -584,7 +593,7 @@ function EntityEditor({
                       id={`field-${fieldDef.key}`}
                       field={fieldDef}
                       value={field.value}
-                      onChange={field.onChange}
+                      onChange={valueOnly(field.onChange)}
                       disabled={!canEdit}
                       invalid={Boolean(fieldErrors?.[fieldDef.key])}
                       entry={{ id: entity.id, name: entity.name }}
@@ -684,7 +693,7 @@ function EntityEditor({
                           id={`field-${fieldDef.key}`}
                           field={fieldDef}
                           value={field.value}
-                          onChange={field.onChange}
+                          onChange={valueOnly(field.onChange)}
                           disabled={!canEdit}
                           invalid={Boolean(fieldErrors?.[fieldDef.key])}
                           sell={{

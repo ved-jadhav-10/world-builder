@@ -42,6 +42,7 @@ import { SprintRunner } from '@/components/sprint-runner';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import { errorMessage } from '@/api/client';
+import { queryGone } from '@/lib/query-gone';
 import { useLeaveWorld } from '@/api/member-queries';
 import { useActivityDot } from '@/api/activity-queries';
 import { useEntityTypes, useWorldBySlug } from '@/api/queries';
@@ -384,7 +385,7 @@ export function WorldLayout() {
     [worldQuery.data, typesQuery.data, calendarQuery.data, viewAs],
   );
 
-  if (worldQuery.isError) {
+  if (queryGone(worldQuery)) {
     return (
       <div className="mx-auto max-w-md px-4 py-24">
         <EmptyState title="World not found">

@@ -1,4 +1,10 @@
-import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  MutationCache,
+  onlineManager,
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router/dom';
@@ -23,6 +29,9 @@ function onApiError(error: unknown) {
 }
 
 watchSystemTheme();
+// A page opened with no network gets no 'offline' event, so the queries are told now: they then
+// wait for the network (showing what was kept) instead of failing.
+onlineManager.setOnline(navigator.onLine);
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError: onApiError }),

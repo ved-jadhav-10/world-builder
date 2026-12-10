@@ -316,9 +316,17 @@ export function useLiveEditing(
       // request to the server (a connection that fails while the server answers is a connection
       // problem, one that fails along with the request is no network).
       const onOffline = () => tell({ type: 'network', reachable: false });
+      // A short outage can leave the socket open (and the document in sync) the whole time: no
+      // new sync will come then, so the page is told it is live again instead of waiting for one.
+      const backOnline = () => {
+        if (provider.synced) tell({ type: 'synced' });
+        else void provider.connect();
+      };
       const onOnline = () => {
+        const phase = phaseRef.current;
         tell({ type: 'network', reachable: true });
-        void provider.connect();
+        if (phase === 'offline' || phase === 'syncing') backOnline();
+        else void provider.connect();
       };
       window.addEventListener('offline', onOffline);
       window.addEventListener('online', onOnline);
@@ -339,7 +347,9 @@ export function useLiveEditing(
           probing = false;
           if (!closed) {
             tell({ type: 'network', reachable });
-            if (reachable && phaseRef.current === 'offline') void provider.connect();
+            if (reachable && (phaseRef.current === 'offline' || phaseRef.current === 'syncing')) {
+              backOnline();
+            }
           }
         });
       }, 1000);

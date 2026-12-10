@@ -352,6 +352,30 @@ describe('the stat block field', () => {
     ]);
   });
 
+  it('makes a new stat block field GM-only when the request does not say', async () => {
+    const ctx = await build();
+    await turnOn(ctx);
+    const made = await ctx.gm.api.post(`${ctx.gm.w}/entity-types`, {
+      name: 'Foe',
+      fieldSchema: [{ key: 'blk', label: 'Block', type: 'statBlock' }],
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const foe = made.json<EntityType>();
+    expect(foe.fieldSchema[0]).toMatchObject({ key: 'blk', gmOnly: true });
+    // A field turned into a stat block later gets the same default; one already a stat block
+    // keeps what the GM chose.
+    const patched = await ctx.gm.api.patch(`${ctx.gm.w}/entity-types/${foe.id}`, {
+      fieldSchema: [
+        { key: 'blk', label: 'Block', type: 'statBlock' },
+        { key: 'extra', label: 'Extra', type: 'statBlock' },
+      ],
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    const fields = patched.json<EntityType>().fieldSchema;
+    expect(fields[0]!.gmOnly).toBeUndefined();
+    expect(fields[1]).toMatchObject({ key: 'extra', gmOnly: true });
+  });
+
   it('keeps an encounter to the GM even if the field is not flagged GM-only', async () => {
     const ctx = await build();
     await turnOn(ctx);

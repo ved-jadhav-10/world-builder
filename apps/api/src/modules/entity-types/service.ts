@@ -121,6 +121,24 @@ export async function getEntityTypeRow(
   return row;
 }
 
+/**
+ * A stat block is the GM's unless they say otherwise: a stat block field that arrives new (or
+ * newly turned into one) without saying who sees it is made GM-only. The types page already
+ * ticks the box; this covers the API and anything else that leaves it out.
+ */
+function statBlocksGmOnly<T extends FieldDefinition[] | undefined>(
+  fields: T,
+  before: readonly FieldDefinition[] = [],
+): T {
+  if (!fields) return fields;
+  const was = new Map(before.map((field) => [field.key, field.type]));
+  return fields.map((field) =>
+    field.type === 'statBlock' && field.gmOnly === undefined && was.get(field.key) !== 'statBlock'
+      ? { ...field, gmOnly: true }
+      : field,
+  ) as T;
+}
+
 export async function createEntityType(
   db: DbOrTx,
   worldId: string,
@@ -140,6 +158,7 @@ export async function createEntityType(
     .insert(entityTypes)
     .values({
       ...input,
+      fieldSchema: statBlocksGmOnly(input.fieldSchema),
       worldId,
       key: uniqueKey(input.name, new Set(existing.map((e) => e.key)), 'type'),
       sortOrder: (last?.maxOrder ?? -1) + 1,
@@ -161,7 +180,7 @@ export async function updateEntityType(
   await checkRevealChapters(db, worldId, input.fieldSchema, before?.fieldSchema);
   const [row] = await db
     .update(entityTypes)
-    .set(input)
+    .set({ ...input, fieldSchema: statBlocksGmOnly(input.fieldSchema, before?.fieldSchema) })
     .where(and(eq(entityTypes.id, typeId), eq(entityTypes.worldId, worldId)))
     .returning();
   if (!row) throw notFound('Entity type');

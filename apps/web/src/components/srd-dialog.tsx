@@ -55,7 +55,14 @@ export function SrdDialog({ trigger }: { trigger: ReactNode }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // Each opening starts from the safe choice: adding a copy is asked for each time.
+        if (next) setDuplicate('skip');
+        setOpen(next);
+      }}
+    >
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent
         className="max-w-2xl"
@@ -69,8 +76,8 @@ export function SrdDialog({ trigger }: { trigger: ReactNode }) {
         ) : (
           <div className="space-y-3">
             <p className="rounded-md border bg-muted/40 p-3 text-xs">
-              {list.data.licence} Each monster you add keeps this note, and a book you make from
-              this world gets it on its Legal page automatically.
+              {list.data.licence.replace(/.?s*$/, '.')} Each monster you add keeps this note, and a
+              book you make from this world gets it on its Legal page automatically.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Input
