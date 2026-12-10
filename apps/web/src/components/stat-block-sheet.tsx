@@ -40,7 +40,7 @@ function RollButton({
       type="button"
       title={`Roll ${expression}`}
       aria-label={`Roll ${label}: ${expression}`}
-      onClick={() => roller.roll(expression)}
+      onClick={() => roller.roll(expression, label)}
       className={cn(
         'rounded border border-primary/30 bg-primary/5 px-1 font-medium text-primary hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary',
         className,
@@ -127,7 +127,7 @@ function Features({
  * attack bonuses, damage dice, hit dice, initiative, checks and saves are buttons that roll.
  */
 export function StatBlockSheet({ block, name }: { block: StatBlock; name?: string }) {
-  const roller = useStatBlockRoller();
+  const roller = useStatBlockRoller(name);
   const init = initiativeBonus(block);
   const pb = statBlockProficiency(block);
   const skills = block.skills
@@ -165,7 +165,7 @@ export function StatBlockSheet({ block, name }: { block: StatBlock; name?: strin
             <RollButton
               roller={roller}
               expression={block.hpFormula.replace(/\s+/g, '')}
-              label="Hit points"
+              label="Hit dice"
             >
               {block.hpFormula}
             </RollButton>

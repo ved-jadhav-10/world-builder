@@ -132,7 +132,10 @@ export function RollResult({
     return (
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-xs text-muted-foreground">{entry.label}</p>
+          <p className="text-xs text-muted-foreground">
+            {entry.label}
+            {dice.expression && dice.expression !== entry.label ? ` · ${dice.expression}` : ''}
+          </p>
           <DiceFaces dice={dice} />
         </div>
         <p

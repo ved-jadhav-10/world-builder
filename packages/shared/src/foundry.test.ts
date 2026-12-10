@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { redactWorldExport } from './export-redact';
 import { buildFoundryModule, foundryId, foundryModuleId, type FoundryAssets } from './foundry';
 import { DEFAULT_RELIEF } from './heightfield';
+import { findSrdMonster } from './srd-monsters';
 import type { MapFeature, WorldExport } from './types';
 
 const p = (value: string) => ({ type: 'paragraph', content: [{ type: 'text', text: value }] });
@@ -621,5 +622,191 @@ describe('buildFoundryModule: the player copy', () => {
     // Built from the unredacted data on purpose: the builder is the last line of defence.
     const risky = buildFoundryModule(full, { audience: 'player', assets: assets() });
     expect(risky.packs.scenes.map((s) => s.name)).not.toContain('Fogged isle');
+  });
+});
+
+describe('buildFoundryModule: actors', () => {
+  const GOBLIN = '11111111-1111-4111-8111-111111111111';
+  const OGRE = '22222222-2222-4222-8222-222222222222';
+  const VESH = '33333333-3333-4333-8333-333333333333';
+  const stat = (key: string) => findSrdMonster(key)!.statBlock;
+  const creatureType = (id: string, key: string, gmOnly: boolean) => ({
+    id,
+    key,
+    name: key,
+    icon: 'skull',
+    color: '#16a34a',
+    isBuiltin: false,
+    sortOrder: 0,
+    startLabel: '',
+    endLabel: '',
+    fieldSchema: [{ key: 'stat_block', label: 'Stat block', type: 'statBlock' as const, gmOnly }],
+  });
+  const encounterType = {
+    ...creatureType('t-enc', 'encounter', false),
+    fieldSchema: [{ key: 'encounter', label: 'Encounter', type: 'encounter' as const }],
+  };
+
+  function withActors(): WorldExport {
+    const base = world();
+    return {
+      ...base,
+      entityTypes: [
+        ...base.entityTypes,
+        creatureType('t-secret', 'creature', true),
+        creatureType('t-shown', 'monster', false),
+        encounterType,
+      ],
+      entities: [
+        ...base.entities,
+        entity(GOBLIN, 't-secret', 'Goblin Warrior', {
+          summary: 'A sneaky one.',
+          body: doc(p('Lives under the bridge.')),
+          fields: { stat_block: stat('goblin_warrior') },
+        }),
+        entity(OGRE, 't-shown', 'Ogre', {
+          fields: { stat_block: stat('ogre') },
+        }),
+        entity('e-lich', 't-secret', 'Hidden Dragon', {
+          visibility: 'gm',
+          fields: { stat_block: stat('adult_red_dragon') },
+        }),
+        entity('e-broken', 't-secret', 'Broken Thing', {
+          fields: { stat_block: { size: 'Huge' } },
+        }),
+        entity(VESH, 't-place', 'Old cart'),
+        entity('e-ambush', 't-enc', 'Bridge ambush', {
+          fields: {
+            encounter: {
+              creatures: [
+                { entityId: GOBLIN, count: 4 },
+                { entityId: OGRE, count: 1 },
+                { entityId: VESH, count: 1 },
+              ],
+              party: [
+                { name: 'A', level: 3 },
+                { name: 'B', level: 3 },
+              ],
+              target: 'moderate',
+            },
+          },
+        }),
+      ],
+    };
+  }
+  const full = withActors();
+  const gm = buildFoundryModule(full, { audience: 'gm' });
+
+  it('makes an NPC actor for every readable stat block, with the entry text as its biography', () => {
+    expect(gm.packs.actors.map((a) => a.name).sort()).toEqual([
+      'Goblin Warrior',
+      'Hidden Dragon',
+      'Ogre',
+    ]);
+    const goblin = gm.packs.actors.find((a) => a.name === 'Goblin Warrior') as any;
+    expect(goblin.type).toBe('npc');
+    expect(goblin._key).toBe(`!actors!${goblin._id}`);
+    expect(goblin.system.attributes.hp).toMatchObject({ value: 10, max: 10, formula: '3d6' });
+    expect(goblin.system.details.biography.value).toContain('A sneaky one.');
+    expect(goblin.system.details.biography.value).toContain('Lives under the bridge.');
+    expect(goblin._stats).toMatchObject({ systemId: 'dnd5e', systemVersion: '5.3.3' });
+    // Public entry, GM-only stat block: closed to players even in the GM copy.
+    expect(goblin.ownership).toEqual({ default: 0 });
+    expect((gm.packs.actors.find((a) => a.name === 'Ogre') as any).ownership).toEqual({
+      default: 2,
+    });
+    const item = goblin.items.find((i: any) => i.name === 'Scimitar');
+    expect(item._key).toBe(`!actors.items!${goblin._id}.${item._id}`);
+    expect(item.type).toBe('feat');
+    expect(goblin.prototypeToken).toMatchObject({ width: 1, actorLink: false });
+    expect(gm.counts.actors).toBe(3);
+    // A stat block that cannot be read is named in the notes, not turned into an empty actor.
+    expect(gm.notes.join(' ')).toContain('1 stat block could not be read and was left out');
+  });
+
+  it('is deterministic, so a new export keeps the ids', () => {
+    const again = buildFoundryModule(withActors(), { audience: 'gm' });
+    expect(again.packs.actors.map((a) => a._id)).toEqual(gm.packs.actors.map((a) => a._id));
+  });
+
+  it('declares the Actors pack for dnd5e, and only when there are actors', () => {
+    const pack = (gm.manifest.packs as any[]).find((x) => x.name === 'actors');
+    expect(pack).toMatchObject({ type: 'Actor', system: 'dnd5e', path: 'packs/actors' });
+    expect(gm.manifest.relationships).toMatchObject({
+      systems: [{ id: 'dnd5e', type: 'system', compatibility: { minimum: '5.0.0' } }],
+    });
+    expect(gm.readme).toContain('NPC actor');
+    expect(gm.packs.macros[0]!.command).toContain('"actors"');
+
+    const plain = buildFoundryModule(world(), { audience: 'gm' });
+    expect(plain.packs.actors).toEqual([]);
+    expect((plain.manifest.packs as any[]).map((x) => x.name)).not.toContain('actors');
+    expect(plain.manifest).not.toHaveProperty('relationships');
+    expect(plain.readme).toContain('journal entries, not actors');
+    expect(plain.packs.macros[0]!.command).toContain('["journal", "scenes", "tables"]');
+    expect(plain.counts.actors).toBe(0);
+  });
+
+  it('links the entry to its actor and lists an encounter with links, in the GM copy only', () => {
+    const goblin = gm.packs.actors.find((a) => a.name === 'Goblin Warrior')!;
+    const link = `@UUID[Compendium.${gm.moduleId}.actors.Actor.${goblin._id}]`;
+    const entry = gm.packs.journal.find((e) => e.name === 'Goblin Warrior')!;
+    const details = (entry.pages as any[]).find((x) => x.name === 'Details');
+    expect(details.text.content).toContain(link);
+    // The stat block row of a GM-only field sits in a secret section.
+    expect(details.text.content).toMatch(/<section class="secret">.*Stat block/s);
+
+    const ambush = gm.packs.journal.find((e) => e.name === 'Bridge ambush')!;
+    const page = (ambush.pages as any[]).find((x) => x.name === 'Encounter');
+    expect(page.text.content).toContain(link);
+    expect(page.text.content).toContain('<td>4</td>');
+    // 4 goblins at 50 XP and an ogre at 450: 650. Two level 3s have 450 at moderate and 800 at high.
+    expect(page.text.content).toContain('Total XP: 650');
+    expect(page.text.content).toContain('Total XP: 650. High.');
+    expect(page.text.content).toContain('XP budget: low 300, moderate 450, high 800');
+    expect(page.text.content).toContain('class="secret"');
+    // Something with no stat block is listed by its entry, not dropped.
+    expect(page.text.content).toContain('Old cart');
+  });
+
+  it('never carries a GM-only stat block, or a hidden entry, into a player copy', () => {
+    const redacted = redactWorldExport(full, 'player');
+    const player = buildFoundryModule(redacted, { audience: 'player' });
+    // The ogre's stat block was revealed on purpose; the goblin's and the dragon's were not.
+    expect(player.packs.actors.map((a) => a.name)).toEqual(['Ogre']);
+    const text = JSON.stringify([player.packs, player.manifest, player.readme]);
+    // The goblin's entry is public and so is in the journal; its stat block is not.
+    for (const secret of [
+      'Hidden Dragon',
+      'Chaotic Neutral',
+      'Scimitar',
+      'Medium or Small',
+      'Total XP',
+      'XP budget',
+      'class=\\"secret\\"',
+    ]) {
+      expect(text, secret).not.toContain(secret);
+    }
+    expect(player.packs.actors[0]!.ownership).toEqual({ default: 2 });
+    expect((player.manifest.packs as any[]).map((x) => x.name)).toContain('actors');
+  });
+
+  it('leaves a GM-only stat block out even if the builder is handed unredacted data', () => {
+    const risky = buildFoundryModule(full, { audience: 'player' });
+    expect(risky.packs.actors.map((a) => a.name)).toEqual(['Ogre']);
+    expect(risky.packs.actors.some((a) => a.name === 'Goblin Warrior')).toBe(false);
+    expect(risky.packs.actors.some((a) => a.name === 'Broken Thing')).toBe(false);
+  });
+
+  it('gives a world with a game system but no stat blocks an unchanged module', () => {
+    const none = buildFoundryModule(
+      {
+        ...world(),
+        entityTypes: [...world().entityTypes, creatureType('t-secret', 'creature', true)],
+      },
+      { audience: 'gm' },
+    );
+    expect(none.packs.actors).toEqual([]);
+    expect(none.manifest).not.toHaveProperty('relationships');
   });
 });

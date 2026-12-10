@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseDice, type Rand } from './dice';
+import { MAX_ROLL_LABEL } from './schemas/tables';
 
 /*
  * The stat block field of the "D&D 5th edition (2024 rules)" system pack. A creature's numbers
@@ -410,6 +411,15 @@ export function rollSegments(text: string): RollSegment[] {
   }
   if (last < text.length) segments.push({ kind: 'text', text: text.slice(last) });
   return segments;
+}
+
+/**
+ * What a roll from a stat block is called in the toast and the roll log: the creature, then what
+ * was rolled ("Goblin Warrior: Scimitar attack"). Cut to the length the roll log accepts.
+ */
+export function statBlockRollLabel(creature: string | undefined, what: string): string {
+  const label = creature?.trim() ? `${creature.trim()}: ${what}` : what;
+  return label.length > MAX_ROLL_LABEL ? `${label.slice(0, MAX_ROLL_LABEL - 1)}…` : label;
 }
 
 /** The dice expression that rolls an attack with this bonus. */

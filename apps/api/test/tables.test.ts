@@ -264,6 +264,48 @@ describe('the roll log', () => {
     expect((await api.get(`${w}/rolls?limit=0`)).statusCode).toBe(400);
   });
 
+  it('names what a GM-only roll was for, and keeps labels off rolls the players can see', async () => {
+    const { api, w, player } = await setup();
+    const kept = await api.post(`${w}/dice/roll`, {
+      expression: '1d20+6',
+      label: '  Goblin Warrior: Scimitar attack  ',
+    });
+    expect(kept.statusCode, kept.body).toBe(200);
+    const entry = kept.json<RollLogEntry>();
+    expect(entry.label).toBe('Goblin Warrior: Scimitar attack');
+    expect(entry.visibility).toBe('gm');
+    // The summary still says what was rolled.
+    expect(entry.summary).toContain('1d20+6');
+    expect((entry.detail as DiceResult).expression).toBe('1d20+6');
+
+    // A shared roll keeps its expression: the label could name a creature the players must not know.
+    const shared = await api.post(`${w}/dice/roll`, {
+      expression: '1d20+3',
+      visibility: 'player',
+      label: 'Secret Lich: Dex save',
+    });
+    expect(shared.json<RollLogEntry>().label).toBe('1d20+3');
+    const seen = (await player.api.get(`${w}/rolls`)).json<RollLogEntry[]>();
+    expect(JSON.stringify(seen)).not.toContain('Lich');
+    expect(seen.map((r) => r.label)).toEqual(['1d20+3']);
+
+    // Without a label, or with a blank or control-character one, the expression is the label.
+    for (const label of [undefined, '', '   ', '\n\t']) {
+      const res = await api.post(`${w}/dice/roll`, { expression: 'd8', label });
+      expect(res.json<RollLogEntry>().label).toBe('d8');
+    }
+    const odd = await api.post(`${w}/dice/roll`, { expression: 'd8', label: 'Dex\nsave' });
+    expect(odd.json<RollLogEntry>().label).toBe('Dex save');
+    const long = await api.post(`${w}/dice/roll`, { expression: 'd8', label: 'x'.repeat(81) });
+    expect(long.statusCode).toBe(400);
+    const max = await api.post(`${w}/dice/roll`, { expression: 'd8', label: 'x'.repeat(80) });
+    expect(max.statusCode).toBe(200);
+    // Players cannot roll at all, labelled or not.
+    expect(
+      (await player.api.post(`${w}/dice/roll`, { expression: 'd8', label: 'Sneaky' })).statusCode,
+    ).toBe(403);
+  });
+
   it('keeps only the newest rolls', async () => {
     const { api, w, world } = await setup();
     await db.insert(rolls).values(

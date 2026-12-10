@@ -1,6 +1,13 @@
 import type { Audience } from './audience';
 import { DEFAULT_CALENDAR, formatDate } from './calendar';
-import { describeFieldValue } from './fields';
+import { BAND_LABELS, readDifficulty, readEncounter } from './encounter';
+import { describeFieldValue, isGmOnlyField } from './fields';
+import {
+  DND5E_MINIMUM_VERSION,
+  DND5E_TARGET_VERSION,
+  statBlockToNpc,
+  unmappedHtml,
+} from './foundry-actor';
 import {
   contentLink,
   foundryTableRanges,
@@ -14,12 +21,14 @@ import { buildMentionMatcher } from './mentions';
 import type { Visibility } from './schemas/common';
 import type { FieldDefinition } from './schemas/entity-type';
 import { slugify } from './slug';
+import { readStatBlock, statBlockXp, type StatBlock } from './stat-block';
 import { tableFinder } from './tables';
 import type { MapFeature, WorldExport } from './types';
 
 /*
  * A world as the documents of a Foundry VTT module: journal entries for entries and handouts,
- * scenes for maps (pins as map notes), and rollable tables, each ready to be written as a source
+ * scenes for maps (pins as map notes), rollable tables, and NPC actors of the dnd5e system for
+ * entries with a stat block, each ready to be written as a source
  * file for Foundry's own pack compiler. This file only builds the documents; the server compiles
  * them into compendium packs and zips the module.
  *
@@ -36,7 +45,7 @@ export const FOUNDRY_CORE_VERSION = '13.351';
 
 export type FoundryDoc = Record<string, unknown> & { _id: string; _key: string };
 
-export const FOUNDRY_PACKS = ['journal', 'scenes', 'tables', 'macros'] as const;
+export const FOUNDRY_PACKS = ['journal', 'scenes', 'tables', 'actors', 'macros'] as const;
 export type FoundryPackName = (typeof FOUNDRY_PACKS)[number];
 
 /** Where each picture sits inside the module (relative, forward slashes). */
@@ -64,7 +73,14 @@ export interface FoundryBuild {
   packs: Record<FoundryPackName, FoundryDoc[]>;
   /** What could not be brought across, in plain words, for the readme and the person exporting. */
   notes: string[];
-  counts: { entries: number; handouts: number; maps: number; tables: number; notes: number };
+  counts: {
+    entries: number;
+    handouts: number;
+    maps: number;
+    tables: number;
+    notes: number;
+    actors: number;
+  };
 }
 
 // ---- Ids ---------------------------------------------------------------------------------------
@@ -150,7 +166,8 @@ function fieldValueHtml(def: FieldDefinition, value: unknown): string {
       ? `<a href="${escapeXml(value)}">${escapeXml(value)}</a>`
       : escapeXml(value);
   }
-  return newlineToBreak(Array.isArray(value) ? describeFieldValue(value) : String(value));
+  // Lists, stat blocks and encounters are put in words; anything else is shown as it is.
+  return newlineToBreak(typeof value === 'object' ? describeFieldValue(value) : String(value));
 }
 
 /** One build of a module: hands out ids, keeps the documents, and remembers what was left out. */
@@ -189,6 +206,11 @@ export function buildFoundryModule(
     createdTime: stamp,
     modifiedTime: stamp,
     lastModifiedBy: null,
+  });
+  const actorStats = () => ({
+    ...stats(),
+    systemId: 'dnd5e',
+    systemVersion: DND5E_TARGET_VERSION,
   });
   /** Who may open a document when it is imported: the app's own sharing, mapped to Foundry's. */
   const ownershipFor = (visibility: Visibility) => ({
@@ -245,8 +267,37 @@ export function buildFoundryModule(
     else mapsByEntity.set(map.entityId, [map]);
   }
 
+  // Entries with a stat block become actors. A field only the GM may see is never read for another
+  // audience (the copy was already redacted; this is a second lock), and a value that is not a
+  // readable stat block is left out and said so.
+  const statBlocks = new Map<string, StatBlock>();
+  // Whether the stat block sits in a field only the GM may see.
+  const hiddenStatBlocks = new Set<string>();
+  let unreadableStatBlocks = 0;
+  for (const entity of data.entities) {
+    for (const def of typeById.get(entity.typeId)?.fieldSchema ?? []) {
+      if (def.type !== 'statBlock' || (!isGm && isGmOnlyField(def))) continue;
+      const value = entity.fields[def.key];
+      if (value === undefined || value === null || value === '') continue;
+      const block = readStatBlock(value);
+      if (!block) unreadableStatBlocks++;
+      else if (!statBlocks.has(entity.id)) {
+        statBlocks.set(entity.id, block);
+        if (isGmOnlyField(def)) hiddenStatBlocks.add(entity.id);
+      }
+    }
+  }
+  const actorIds = new Map(
+    [...statBlocks.keys()].map((entityId) => [entityId, idFor('actor', entityId)]),
+  );
+
   const uuid = (pack: string, type: string, id: string) =>
     `Compendium.${moduleId}.${pack}.${type}.${id}`;
+  const actorTarget = (entityId: string): FoundryLinkTarget | null => {
+    const id = actorIds.get(entityId);
+    const entity = entityById.get(entityId);
+    return id && entity ? { uuid: uuid('actors', 'Actor', id), name: entity.name } : null;
+  };
   const entryTarget = (entityId: string): FoundryLinkTarget | null => {
     const id = entryIds.get(entityId);
     const entity = entityById.get(entityId);
@@ -269,6 +320,7 @@ export function buildFoundryModule(
   const journal: FoundryDoc[] = [];
   const scenes: FoundryDoc[] = [];
   const tableDocs: FoundryDoc[] = [];
+  const actors: FoundryDoc[] = [];
   const macros: FoundryDoc[] = [];
 
   // ---- Folders: one per kind of entry that has entries in it ----
@@ -345,6 +397,93 @@ export function buildFoundryModule(
     });
   };
 
+  // ---- Actors: an entry with a stat block, as an NPC of the dnd5e system ----
+  const addActor = (
+    entity: WorldExport['entities'][number],
+    block: StatBlock,
+    overviewHtml: string,
+    portrait: string | null,
+  ) => {
+    const actorId = actorIds.get(entity.id)!;
+    const npc = statBlockToNpc(block, {
+      id: (key) => idFor('actoritem', `${entity.id}:${key}`),
+      img: portrait,
+    });
+    const img = npc.img ?? 'icons/svg/mystery-man.svg';
+    const system = npc.system as { details: { biography: { value: string } } };
+    system.details.biography.value = overviewHtml + unmappedHtml(npc.unmapped);
+    const items = npc.items.map((item): FoundryDoc => {
+      const itemId = idFor('actoritem', `${entity.id}:${item.key}:doc`);
+      return {
+        _id: itemId,
+        _key: `!actors.items!${actorId}.${itemId}`,
+        name: item.name,
+        type: item.type,
+        img: item.img,
+        system: item.system,
+        effects: [],
+        folder: null,
+        sort: item.sort,
+        ownership: { default: NONE },
+        flags: {},
+        _stats: actorStats(),
+      };
+    });
+    actors.push({
+      _id: actorId,
+      _key: `!actors!${actorId}`,
+      name: entity.name,
+      type: 'npc',
+      img,
+      system: npc.system,
+      prototypeToken: {
+        name: entity.name,
+        actorLink: false,
+        width: npc.tokenSize,
+        height: npc.tokenSize,
+        texture: { src: img },
+        disposition: -1,
+        bar1: { attribute: 'attributes.hp' },
+      },
+      items,
+      effects: [],
+      folder: null,
+      sort: 0,
+      // An actor shows its whole sheet to whoever may open it, so a stat block that is the GM's
+      // (even in the GM copy, whose packs the players are not meant to import) is closed to players.
+      ownership: hiddenStatBlocks.has(entity.id)
+        ? { default: NONE }
+        : ownershipFor(entity.visibility),
+      flags: flagsFor(entity.id),
+      _stats: actorStats(),
+    });
+  };
+
+  /** The encounter as a table of creatures, with the XP budget. GM copy only, in a secret section. */
+  const encounterHtml = (encounter: NonNullable<ReturnType<typeof readEncounter>>): string => {
+    const rows: string[] = [];
+    const xpEntries: { xp: number; count: number }[] = [];
+    for (const creature of encounter.creatures) {
+      const entity = entityById.get(creature.entityId);
+      if (!entity) continue;
+      const block = statBlocks.get(entity.id);
+      const target = actorTarget(entity.id) ?? entryTarget(entity.id);
+      if (block) xpEntries.push({ xp: statBlockXp(block), count: creature.count });
+      rows.push(
+        `<tr><td>${target ? contentLink(target) : escapeXml(entity.name)}</td><td>${creature.count}</td><td>${
+          block ? escapeXml(block.cr) : '—'
+        }</td><td>${block ? statBlockXp(block) : '—'}</td></tr>`,
+      );
+    }
+    if (rows.length === 0) return '';
+    const levels = encounter.party.map((member) => member.level);
+    const reading = readDifficulty(levels, xpEntries, encounter.target);
+    const party = encounter.party.length
+      ? `<p>Party of ${encounter.party.length}, levels ${escapeXml(levels.join(', '))}. XP budget: low ${reading.budget.low}, moderate ${reading.budget.moderate}, high ${reading.budget.high}.</p>`
+      : '';
+    return `<section class="secret"><p><strong>GM only</strong></p><table><thead><tr><th>Creature</th><th>Count</th><th>CR</th><th>XP each</th></tr></thead><tbody>${rows.join('')}</tbody></table><p>Total XP: ${reading.total}. ${escapeXml(BAND_LABELS[reading.band])}.</p>${party}</section>`;
+  };
+
   // ---- Entries ----
   const sortedEntities = [...data.entities].sort((a, b) =>
     a.name.toLowerCase() < b.name.toLowerCase()
@@ -390,9 +529,12 @@ export function buildFoundryModule(
     for (const def of type?.fieldSchema ?? []) {
       const value = entity.fields[def.key];
       if (value === undefined || value === null || value === '') continue;
-      const html = fieldValueHtml(def, value);
+      let html = fieldValueHtml(def, value);
       if (!html) continue;
-      (def.gmOnly ? secretRows : rows).push(row(def.label, html));
+      const actor = def.type === 'statBlock' ? actorTarget(entity.id) : null;
+      if (actor) html += ` ${contentLink(actor, 'Open the actor')}`;
+      // An encounter is the GM's whatever its flag says, like everywhere else.
+      (isGmOnlyField(def) ? secretRows : rows).push(row(def.label, html));
     }
     const tagNames = entity.tagIds.map((id) => tagById.get(id)).filter(Boolean);
     if (tagNames.length) rows.push(row('Tags', escapeXml(tagNames.join(', '))));
@@ -405,6 +547,16 @@ export function buildFoundryModule(
         ? `<section class="secret"><p><strong>GM only</strong></p>${table(secretRows)}</section>`
         : '');
     if (details) pages.push({ key: 'details', name: 'Details', html: details });
+
+    // An encounter: only in the GM copy, where its creatures link to their actors.
+    if (isGm) {
+      for (const def of type?.fieldSchema ?? []) {
+        if (def.type !== 'encounter') continue;
+        const encounter = readEncounter(entity.fields[def.key]);
+        const html = encounter ? encounterHtml(encounter) : '';
+        if (html) pages.push({ key: `encounter:${def.key}`, name: 'Encounter', html });
+      }
+    }
 
     // Relationships, linked to the other entry when it is in the module.
     const links = (linksOf.get(entity.id) ?? [])
@@ -446,6 +598,17 @@ export function buildFoundryModule(
       });
     }
     addEntry(entryId, entity.name, folder, entity.visibility, pages, entity.id);
+
+    const block = statBlocks.get(entity.id);
+    if (block) {
+      const portrait = pictures.find((image) => image.isPortrait) ?? pictures[0];
+      addActor(
+        entity,
+        block,
+        overview,
+        portrait ? modulePath(assets.images.get(portrait.id)!) : null,
+      );
+    }
   }
 
   // The world's own pictures, not tied to an entry.
@@ -699,7 +862,7 @@ export function buildFoundryModule(
   // ---- The import macro ----
   const worldTitle = data.world.name;
   const title = isGm ? worldTitle : `${worldTitle} (for ${COPY_FOR[audience]})`;
-  if (journal.length || scenes.length || tableDocs.length) {
+  if (journal.length || scenes.length || tableDocs.length || actors.length) {
     const id = idFor('macro', 'import');
     macros.push({
       _id: id,
@@ -709,7 +872,7 @@ export function buildFoundryModule(
       author: null,
       img: NOTE_ICON,
       scope: 'global',
-      command: importMacro(moduleId, title),
+      command: importMacro(moduleId, title, actors.length > 0),
       folder: null,
       sort: 0,
       ownership: { default: NONE },
@@ -727,12 +890,14 @@ export function buildFoundryModule(
     journal,
     scenes,
     tables: tableDocs,
+    actors,
     macros,
   };
   const packEntries: [FoundryPackName, string, string][] = [
     ['journal', 'Journal', 'JournalEntry'],
     ['scenes', 'Maps', 'Scene'],
     ['tables', 'Tables', 'RollTable'],
+    ['actors', 'Actors', 'Actor'],
     ['macros', 'Import', 'Macro'],
   ];
   const manifest = {
@@ -749,8 +914,25 @@ export function buildFoundryModule(
         label: packLabel(label),
         path: `packs/${name}`,
         type,
+        // Actors only make sense in a dnd5e world, so Foundry shows that pack only there.
+        ...(name === 'actors' ? { system: 'dnd5e' } : {}),
         ownership: packOwnership,
       })),
+    // The Actors pack uses the dnd5e data model, so the module says which system it is for.
+    ...(actors.length > 0
+      ? {
+          relationships: {
+            systems: [
+              {
+                id: 'dnd5e',
+                type: 'system',
+                compatibility: { minimum: DND5E_MINIMUM_VERSION, verified: DND5E_TARGET_VERSION },
+                reason: 'The Actors pack holds dnd5e NPCs.',
+              },
+            ],
+          },
+        }
+      : {}),
     flags: { 'atlas-ink': { audience, exportedAt: data.exportedAt } },
   };
 
@@ -760,7 +942,13 @@ export function buildFoundryModule(
     maps: maps.length,
     tables: tables.length,
     notes: noteCount,
+    actors: actors.length,
   };
+  if (unreadableStatBlocks) {
+    notes.push(
+      `${plural(unreadableStatBlocks, 'stat block could not be read and was', 'stat blocks could not be read and were')} left out of the actors.`,
+    );
+  }
   return {
     moduleId,
     title,
@@ -773,12 +961,12 @@ export function buildFoundryModule(
 }
 
 /** The macro that brings the packs into a world, keeping each document's id so pins still open. */
-function importMacro(moduleId: string, title: string): string {
+function importMacro(moduleId: string, title: string, withActors: boolean): string {
   return [
     `const moduleId = ${JSON.stringify(moduleId)};`,
     `const folderName = ${JSON.stringify(title)};`,
     'const done = [];',
-    'for (const name of ["journal", "scenes", "tables"]) {',
+    `for (const name of [${(withActors ? ['journal', 'scenes', 'tables', 'actors'] : ['journal', 'scenes', 'tables']).map((name) => JSON.stringify(name)).join(', ')}]) {`,
     '  const pack = game.packs.get(`${moduleId}.${name}`);',
     '  if (!pack) continue;',
     '  const imported = await pack.importAll({ keepId: true, folderName });',
@@ -813,7 +1001,9 @@ function buildReadme(input: {
     '- The Compendium tab now has packs for the journal, the maps and the tables. Content links between entries point into the compendium, so they work as soon as the module is on.',
     `- To bring everything into the world at once, open the "${title}: Import" pack and run the macro in it. It imports the three packs with their original ids, which is what lets map notes open their entries.`,
     '- Maps come in as scenes with no grid. Each pin or text label is a map note; a pin tied to an entry opens that entry once the journal has been imported into the world.',
-    '- Characters and creatures come in as journal entries, not actors: actors need a game system, which this module does not assume.',
+    counts.actors > 0
+      ? `- ${plural(counts.actors, 'entry with a stat block comes', 'entries with stat blocks come')} in a second time as an NPC actor of the D&D 5th edition system (dnd5e, version 5 or newer), in the Actors pack, which Foundry shows only in dnd5e worlds. Traits and actions are feature items on the actor. The entry's text is the actor's biography.`
+      : '- Characters and creatures come in as journal entries, not actors: actors need a game system, which this module does not assume.',
     audience === 'gm'
       ? "- This is the GM copy. It holds secret blocks (as Foundry secret sections) and GM-only entries; the packs are hidden from players. Give players the players' copy instead."
       : '- This copy holds only what that audience can see: no GM-only entries, secret blocks, GM notes or hidden tables, and no maps hidden by fog.',

@@ -15,6 +15,7 @@ import {
   skillBonus,
   statBlockMarkdown,
   statBlockProficiency,
+  statBlockRollLabel,
   statBlockSchema,
   statBlockSections,
   statBlockSummary,
@@ -313,5 +314,22 @@ describe('stat block in words', () => {
     expect(md).toContain('**Actions**');
     expect(md).toContain('- Scimitar. Melee Attack Roll: +4');
     expect(md.endsWith('*SRD 5.2.1*')).toBe(true);
+  });
+});
+
+describe('statBlockRollLabel', () => {
+  it('names the creature and what was rolled', () => {
+    expect(statBlockRollLabel('Goblin Warrior', 'Scimitar attack')).toBe(
+      'Goblin Warrior: Scimitar attack',
+    );
+    expect(statBlockRollLabel('  Goblin Warrior ', 'Dex save')).toBe('Goblin Warrior: Dex save');
+    expect(statBlockRollLabel(undefined, 'Stealth check')).toBe('Stealth check');
+    expect(statBlockRollLabel('', 'Hit dice')).toBe('Hit dice');
+  });
+
+  it('is cut to what the roll log accepts', () => {
+    const label = statBlockRollLabel('A'.repeat(200), 'Hit dice');
+    expect(label.length).toBe(80);
+    expect(label.endsWith('…')).toBe(true);
   });
 });

@@ -234,8 +234,9 @@ export function WorldSettingsPage() {
           The Foundry VTT module brings your entries and handouts in as journal entries, your maps
           as scenes with their pins as map notes, and your rollable tables as Foundry tables. Unzip
           it into Foundry's modules folder and switch it on in your world; the readme inside says
-          how. Characters come in as journal entries, not actors. Pick Players for a copy you can
-          give to your table.
+          how. Entries with a stat block (D&D 5th edition) also come in as NPC actors for the dnd5e
+          system; other characters come in as journal entries. Pick Players for a copy you can give
+          to your table.
         </p>
       </section>
 

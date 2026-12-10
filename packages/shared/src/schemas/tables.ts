@@ -13,6 +13,8 @@ export const MAX_RESULT_LENGTH = 2000;
 /** A question offers at most this many choices. */
 export const MAX_ASK_CHOICES = 50;
 export const MAX_ANSWERS = 20;
+/** A label a roll can carry ("Goblin Warrior: Scimitar attack") is cut to this many characters. */
+export const MAX_ROLL_LABEL = 80;
 export const MAX_ANSWER_LENGTH = 200;
 /** The log keeps this many rolls per world; older ones are dropped as new ones arrive. */
 export const ROLL_LOG_LIMIT = 500;
@@ -50,6 +52,11 @@ export type RollVisibility = z.infer<typeof rollVisibilitySchema>;
 export const diceRollSchema = z.object({
   expression: z.string().trim().min(1, 'Type a roll, such as 2d6+3').max(200),
   visibility: rollVisibilitySchema.default('gm'),
+  /**
+   * What was rolled, for the toast and the log. Only a roll kept to the GM carries it: a roll
+   * shown to the players keeps its expression, so a label can never carry a GM-only name to them.
+   */
+  label: z.string().trim().max(MAX_ROLL_LABEL).optional(),
 });
 export type DiceRollInput = z.input<typeof diceRollSchema>;
 

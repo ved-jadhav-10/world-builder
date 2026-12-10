@@ -243,12 +243,21 @@ export async function rollDiceExpression(
   if (!parsed.ok) throw badRequest(parsed.error);
   const detail = rollTerms(parsed.terms, rand);
   detail.expression = input.expression.replace(/\s+/g, '').toLowerCase();
+  const visibility = input.visibility ?? 'gm';
+  // A label can name a GM-only creature, so only a roll kept to the GM carries one.
+  const label =
+    visibility === 'gm'
+      ? (input.label ?? '')
+          // eslint-disable-next-line no-control-regex
+          .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+          .trim()
+      : '';
   return record(db, worldId, userId, {
     kind: 'dice',
-    label: detail.expression,
+    label: label || detail.expression,
     summary: describeDiceRoll(detail),
     detail,
-    visibility: input.visibility ?? 'gm',
+    visibility,
   });
 }
 
