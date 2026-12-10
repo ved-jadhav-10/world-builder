@@ -522,7 +522,8 @@ function EntityEditor({
 
       {/* The editor stays mounted while an "as of" view is open, so unsaved edits aren't lost. */}
       <div className={asOf ? 'hidden' : undefined}>
-        <div className="mt-2 flex items-start gap-3">
+        {/* On a phone the buttons go under the name, so a long name has the width to show. */}
+        <div className="mt-2 flex flex-wrap items-start gap-3">
           <EntityPortrait entityId={entity.id} className="mt-1" />
           <input
             {...form.register('name')}
@@ -530,14 +531,14 @@ function EntityEditor({
             aria-invalid={errors.name ? true : undefined}
             disabled={!canEdit}
             placeholder="Name"
-            className="min-w-0 flex-1 bg-transparent font-serif text-3xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/50 sm:text-4xl"
+            className="min-w-[12rem] flex-1 bg-transparent font-serif text-3xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/50 sm:text-4xl"
           />
           <Button
             type="button"
             variant="ghost"
             size="icon"
             title="Open in its own window"
-            className="mt-1 shrink-0"
+            className="mt-1 ml-auto shrink-0"
             onClick={() => openPopout(base, entity.id)}
           >
             <ExternalLink />
