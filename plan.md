@@ -1157,6 +1157,21 @@ A phone-sized "At the table" page for players (and a GM with a phone), plus two 
 - **Verified:** 42 new API tests (counting and its refusals, privacy, buffering, retention, stats rights, follow rules, notices and what they never reveal, the digest and unsubscribe, discover rules), shared and web tests, the full API suite.
 - **Not done:** featured worlds (no admin role exists), white-label wikis, challenges and prompts, choosing the cover picture, live push to followers, a List-Unsubscribe mail header. The digest and reader estimate live in one API process.
 
+## Milestone 98 (Fixes from the batch 10 browser checks): done
+
+Batch 10 (M94 to M97) was tried in real Chrome. What turned up, and what changed:
+
+- **Notes lost on load (M97, data loss):** the My notes box sent a blank save when a note had just loaded, because its 800 ms debounced copy was still empty. On the companion's Notes tab the row closed first, so the note was deleted for good; on the entry page a blank was sent and the text re-saved. A save now sends only what is in the box after load or typing, nothing before the note has loaded, and text typed just before closing is still saved (`journal-panel.tsx`, `journal-save.ts`, tested).
+- **Link types leaked to audience copies (M95, also older):** a custom link type used only on links to GM-only or hidden entries was still listed, label and inverse label, in the JSON export with `?audience=` and in the game-dev copies' `relationships.json`. The shared redaction now keeps only types used by a link that survives, and the game-dev builder checks again (`export-redact.ts`, `gamedev-export.ts`; API tests for JSON, Markdown and game-dev; Foundry and Markdown never listed types).
+- **Game-dev schema rejected hidden entries (M95):** the record schema's visibility list was written by hand without "hidden", so a GM copy failed its own schema. It now uses the real list.
+- **Faster big maps (M95 leftover):** lines, areas, circles and journeys are now drawn on one shared canvas instead of hundreds of SVG elements, and kept on the page by outline (a line only while a segment passes near the screen), not just by box. Selecting a feature rebuilds only the old and new selected ones instead of all 1,900 (`map-visibility.ts`, `map-layers.ts`, `map-canvas.tsx`, `wiki-map-view.tsx`).
+- **Reader counts (M96):** a public entry held back until a chapter could be counted by a hand-made beacon; only entries readable from the start count now (`analytics.ts`, tested).
+- **Toasts follow the theme:** toasts were white in dark mode; they now use the theme on screen (`app-toaster.tsx`, `theme.ts`).
+- **Amber notes on phones:** the "changed somewhere else", kept-copy and scene notes squeezed their text to about 80 px at 390 px; the buttons now wrap below the text.
+- **Companion:** the GM's Show/Hide handout button, the dice box and Roll, "Open the full entry", "This is not my character", "Full app" and the secret-roll row are now at least 56 px high. "Choose again" sits under its text. Toasts sit above the tab bar while the companion is open.
+- **Foundry text (M94):** the module's README and description now name the packs that really exist, actors included, and the World settings help says every entry still comes in as a journal entry, stat blocks also as dnd5e NPC actors, encounters only in the GM copy.
+- **Still open:** a closed wiki drops off the follower's "Wikis you follow" page, so unfollowing it then needs the email link. `/discover` is cached for a minute. Player rolls from stat-block buttons are still GM-only. The engine helpers and the Foundry actors were not tried in a real engine or Foundry.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.
