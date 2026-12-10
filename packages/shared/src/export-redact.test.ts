@@ -110,6 +110,52 @@ describe('redactWorldExport', () => {
   });
 });
 
+describe('redactWorldExport and link types', () => {
+  const withLinks = (): WorldExport =>
+    ({
+      ...base,
+      relationshipTypes: [
+        { id: 'r1', key: 'ally_of', label: 'ally of', inverseLabel: 'ally of' },
+        { id: 'r2', key: 'sworn', label: 'sworn to the shadow', inverseLabel: 'shadow patron of' },
+        { id: 'r3', key: 'idle', label: 'unused kind', inverseLabel: 'unused kind' },
+      ],
+      entities: [
+        { id: 'e1', visibility: 'public', body: null, tagIds: [] },
+        { id: 'e2', visibility: 'player', body: null, tagIds: [] },
+        { id: 'e3', visibility: 'gm', body: null, tagIds: [] },
+        { id: 'e4', visibility: 'hidden', body: null, tagIds: [] },
+      ],
+      relationships: [
+        { id: 'l1', sourceId: 'e1', targetId: 'e2', typeId: 'r1' },
+        { id: 'l2', sourceId: 'e1', targetId: 'e3', typeId: 'r2' },
+        { id: 'l3', sourceId: 'e2', targetId: 'e4', typeId: 'r2' },
+      ],
+    }) as unknown as WorldExport;
+
+  it('keeps every type in the GM copy', () => {
+    const data = withLinks();
+    expect(redactWorldExport(data, 'gm').relationshipTypes).toHaveLength(3);
+  });
+
+  it('keeps only the types a surviving link uses', () => {
+    const player = redactWorldExport(withLinks(), 'player');
+    expect(player.relationships.map((l) => l.id)).toEqual(['l1']);
+    expect(player.relationshipTypes.map((t) => t.id)).toEqual(['r1']);
+    expect(JSON.stringify(player)).not.toContain('sworn to the shadow');
+    expect(JSON.stringify(player)).not.toContain('shadow patron of');
+    const everyone = redactWorldExport(withLinks(), 'public');
+    expect(everyone.relationships).toEqual([]);
+    expect(everyone.relationshipTypes).toEqual([]);
+  });
+
+  it('keeps a type that is used on a link the audience can see', () => {
+    const data = withLinks();
+    data.entities.find((e) => e.id === 'e3')!.visibility = 'player';
+    const player = redactWorldExport(data, 'player');
+    expect(player.relationshipTypes.map((t) => t.id).sort()).toEqual(['r1', 'r2']);
+  });
+});
+
 describe('redactWorldExport and GM-only fields', () => {
   it('drops the values and the definitions for everyone but the GM', () => {
     const data = {

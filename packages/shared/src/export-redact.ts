@@ -17,8 +17,8 @@ export const audienceExportQuerySchema = z.object({
  *
  * What goes: entries, maps, pictures, tables, handouts and progressions the audience may not
  * see; secret blocks inside the notes the audience may, and fields marked GM-only (their values
- * and their names); links to entries they may not see; "show only when" blocks, judged by
- * `variables` (with none given every such block goes); the
+ * and their names); links to entries they may not see, and the link types only those links used;
+ * "show only when" blocks, judged by `variables` (with none given every such block goes); the
  * map details of a fogged map (a player is only ever shown what the GM uncovered); GM notes on
  * map features. The manuscript, plot boards, to-dos, templates, comments and faction scores are
  * the author's own workspace and are always left out.
@@ -50,6 +50,12 @@ export function redactWorldExport(
   });
   const entityIds = new Set(entities.map((entity) => entity.id));
   const usedTagIds = new Set(entities.flatMap((entity) => entity.tagIds));
+  const relationships = data.relationships.filter(
+    (link) => entityIds.has(link.sourceId) && entityIds.has(link.targetId),
+  );
+  // A link type's names are only kept if a link that survives uses it, so a custom type used
+  // only on links to hidden entries does not give those links away.
+  const usedLinkTypeIds = new Set(relationships.map((link) => link.typeId));
 
   const maps = data.atlas.maps
     .filter((map) => canSee(audience, map.visibility))
@@ -77,9 +83,8 @@ export function redactWorldExport(
     })),
     tags: data.tags.filter((tag) => usedTagIds.has(tag.id)),
     entities,
-    relationships: data.relationships.filter(
-      (link) => entityIds.has(link.sourceId) && entityIds.has(link.targetId),
-    ),
+    relationshipTypes: data.relationshipTypes.filter((type) => usedLinkTypeIds.has(type.id)),
+    relationships,
     manuscript: [],
     atlas: {
       maps,

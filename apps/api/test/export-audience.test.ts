@@ -1,3 +1,4 @@
+import { unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Entity, RelationshipType, Tag, WorldExport } from '@atlas/shared';
 import { buildApp } from '../src/app';
@@ -113,5 +114,53 @@ describe('exporting for an audience', () => {
     const player = await joinWorld(app, ctx.world.id, 'player');
     expect((await player.api.get(`${ctx.w}/export?audience=player`)).statusCode).toBe(403);
     expect((await ctx.api.get(`${ctx.w}/export?audience=gm`)).statusCode).toBe(400);
+  });
+
+  it('keeps a link type that only links to hidden entries out of every audience copy', async () => {
+    const { ctx, open, forPlayers, secret } = await build();
+    const { api, w } = ctx;
+    const made = async (label: string, inverseLabel: string) =>
+      (await api.post(`${w}/relationship-types`, { label, inverseLabel })).json<RelationshipType>();
+    const pact = await made('sworn to the shadow', 'shadow patron of');
+    const bond = await made('trusted by the guild', 'guild trusts');
+    // The first type is only used on a link to a GM-only entry; the second on a visible link.
+    await api.post(`${w}/relationships`, {
+      sourceId: open.id,
+      targetId: secret.id,
+      typeId: pact.id,
+    });
+    await api.post(`${w}/relationships`, {
+      sourceId: open.id,
+      targetId: forPlayers.id,
+      typeId: bond.id,
+    });
+    const names = ['sworn to the shadow', 'shadow patron of'];
+    const unzipAll = (raw: Buffer) =>
+      Object.values(unzipSync(new Uint8Array(raw)))
+        .map((data) => new TextDecoder().decode(data))
+        .join('\n');
+    const gm = await exportFor(api, w);
+    expect(gm.relationshipTypes.map((t) => t.label)).toContain('sworn to the shadow');
+    for (const audience of ['player', 'reader', 'public']) {
+      const json = await exportFor(api, w, audience);
+      const keptLabels = json.relationshipTypes.map((t) => t.label);
+      expect(JSON.stringify(json), audience).not.toContain(names[0]);
+      expect(JSON.stringify(json), audience).not.toContain(names[1]);
+      expect(keptLabels.includes('trusted by the guild'), audience).toBe(audience === 'player');
+
+      const markdown = await api.get(`${w}/export/markdown?audience=${audience}`);
+      expect(markdown.statusCode).toBe(200);
+      const markdownText = unzipAll(markdown.rawPayload);
+      for (const name of names) expect(markdownText, audience).not.toContain(name);
+      expect(markdownText.includes('trusted by the guild'), audience).toBe(audience === 'player');
+
+      const gamedev = await api.get(`${w}/export/gamedev?audience=${audience}`);
+      expect(gamedev.statusCode).toBe(200);
+      const gamedevText = unzipAll(gamedev.rawPayload);
+      for (const name of names) expect(gamedevText, audience).not.toContain(name);
+      expect(gamedevText.includes('trusted by the guild'), audience).toBe(audience === 'player');
+    }
+    const gmGamedev = await api.get(`${w}/export/gamedev`);
+    expect(unzipAll(gmGamedev.rawPayload)).toContain('sworn to the shadow');
   });
 });

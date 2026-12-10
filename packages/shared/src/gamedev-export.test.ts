@@ -493,6 +493,45 @@ describe('buildGameDevExport', () => {
     }
   });
 
+  it('lets a GM copy with a hidden entry pass its own schema', () => {
+    const data = world();
+    data.entities.push({ ...data.entities[2]!, id: 'e4', name: 'Lost one', visibility: 'hidden' });
+    const build = buildGameDevExport(data);
+    const schema = JSON.parse(file(build, 'schema/character.schema.json')) as Schema;
+    const rows = records(build, 'character');
+    expect(rows.find((r) => r.id === 'e4')?.visibility).toBe('hidden');
+    expect(validate(schema, rows, schema)).toEqual([]);
+  });
+
+  it('keeps a link type used only on a link to a hidden entry out of audience copies', () => {
+    const data = world();
+    data.relationshipTypes.push({
+      id: 'r2',
+      key: 'sworn_to',
+      label: 'sworn to the shadow',
+      inverseLabel: 'shadow patron of',
+      isBuiltin: false,
+    } as WorldExport['relationshipTypes'][number]);
+    data.relationships.find((link) => link.id === 'l2')!.typeId = 'r2';
+    const typesIn = (build: ReturnType<typeof buildGameDevExport>) =>
+      (JSON.parse(file(build, 'relationships.json')) as { types: { key: string }[] }).types.map(
+        (type) => type.key,
+      );
+    // The GM copy lists both; the other copies only the one a surviving link uses.
+    expect(typesIn(buildGameDevExport(data))).toEqual(['lives_in', 'sworn_to']);
+    for (const audience of ['player', 'reader', 'public'] as const) {
+      // Whether or not the data was redacted first.
+      for (const input of [data, redactWorldExport(data, audience)]) {
+        const build = buildGameDevExport(input, { audience });
+        const everything = build.files.map((f) => f.content).join('\n');
+        expect(everything, audience).not.toContain('sworn to the shadow');
+        expect(everything, audience).not.toContain('shadow patron of');
+        expect(everything, audience).not.toContain('sworn_to');
+        expect(typesIn(build), audience).toEqual(audience === 'player' ? ['lives_in'] : []);
+      }
+    }
+  });
+
   it('writes the calendar and counts a link only when both ends are in the copy', () => {
     const gm = buildGameDevExport(world());
     const calendar = JSON.parse(file(gm, 'calendar.json'));

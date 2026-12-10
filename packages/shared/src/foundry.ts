@@ -158,6 +158,12 @@ const COPY_FOR: Record<Audience, string> = {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** "a", "a and b", "a, b and c". */
+const joinWords = (words: string[]) =>
+  words.length < 2
+    ? words.join('')
+    : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+
 const newlineToBreak = (text: string) => escapeXml(text).replace(/\r?\n/g, '<br>');
 
 function fieldValueHtml(def: FieldDefinition, value: unknown): string {
@@ -903,7 +909,12 @@ export function buildFoundryModule(
   const manifest = {
     id: moduleId,
     title: `${title} (Atlas & Ink)`,
-    description: `${worldTitle} from Atlas & Ink: journal entries, maps as scenes and rollable tables (a copy for ${COPY_FOR[audience]}).`,
+    description: `${worldTitle} from Atlas & Ink: ${joinWords([
+      'journal entries',
+      ...(scenes.length ? ['maps as scenes'] : []),
+      ...(tableDocs.length ? ['rollable tables'] : []),
+      ...(actors.length ? ['NPC actors for dnd5e'] : []),
+    ])} (a copy for ${COPY_FOR[audience]}).`,
     version: '1.0.0',
     compatibility: { minimum: '13', verified: '13' },
     authors: [{ name: 'Atlas & Ink' }],
@@ -998,8 +1009,8 @@ function buildReadme(input: {
     '',
     '## Use',
     '',
-    '- The Compendium tab now has packs for the journal, the maps and the tables. Content links between entries point into the compendium, so they work as soon as the module is on.',
-    `- To bring everything into the world at once, open the "${title}: Import" pack and run the macro in it. It imports the three packs with their original ids, which is what lets map notes open their entries.`,
+    `- The Compendium tab now has packs for ${joinWords(['the journal', ...(counts.maps > 0 ? ['the maps'] : []), ...(counts.tables > 0 ? ['the tables'] : []), ...(counts.actors > 0 ? ['the actors'] : [])])}. Content links between entries point into the compendium, so they work as soon as the module is on.`,
+    `- To bring everything into the world at once, open the "${title}: Import" pack and run the macro in it. It imports every pack with the original ids, which is what lets map notes open their entries.`,
     '- Maps come in as scenes with no grid. Each pin or text label is a map note; a pin tied to an entry opens that entry once the journal has been imported into the world.',
     counts.actors > 0
       ? `- ${plural(counts.actors, 'entry with a stat block comes', 'entries with stat blocks come')} in a second time as an NPC actor of the D&D 5th edition system (dnd5e, version 5 or newer), in the Actors pack, which Foundry shows only in dnd5e worlds. Traits and actions are feature items on the actor. The entry's text is the actor's biography.`

@@ -119,6 +119,7 @@ describe('who sees a stat block and an encounter', () => {
   it('leaves them out of audience exports, names included', () => {
     const data = {
       entityTypes: [{ id: 't1', fieldSchema: schema }],
+      relationshipTypes: [],
       entities: [
         {
           id: 'e1',

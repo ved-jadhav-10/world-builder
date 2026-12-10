@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dateToDay, DEFAULT_CALENDAR } from './calendar';
+import { redactWorldExport } from './export-redact';
 import { safeName, worldToMarkdown } from './export-markdown';
 import { DEFAULT_RELIEF } from './heightfield';
 import type { BoardDoc } from './schemas/boards';
@@ -392,6 +393,30 @@ describe('safeName', () => {
     expect(safeName('???', 'Fallback')).toBe('---');
     expect(safeName('nul')).toBe('nul_');
     expect(safeName('x'.repeat(200))).toHaveLength(80);
+  });
+});
+
+describe('worldToMarkdown: link types', () => {
+  it('never names a link type that only a link to a hidden entry uses in an audience copy', () => {
+    const data = world();
+    data.relationshipTypes.push({
+      id: 'r-secret',
+      key: 'sworn',
+      label: 'sworn to the shadow',
+      inverseLabel: 'shadow patron of',
+      isBuiltin: false,
+    } as WorldExport['relationshipTypes'][number]);
+    // Mira is visible to players; the guild entry is GM-only.
+    data.relationships.find((link) => link.id === 'rel1')!.typeId = 'r-secret';
+    const all = (copy: WorldExport) =>
+      worldToMarkdown(copy, { imagePaths })
+        .map((file) => file.content)
+        .join('\n');
+    expect(all(data)).toContain('sworn to the shadow');
+    const player = all(redactWorldExport(data, 'player'));
+    expect(player).not.toContain('sworn to the shadow');
+    expect(player).not.toContain('shadow patron of');
+    expect(player).toContain('Mira Vey');
   });
 });
 

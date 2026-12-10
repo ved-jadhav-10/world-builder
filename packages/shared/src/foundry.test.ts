@@ -545,6 +545,10 @@ describe('buildFoundryModule: the GM copy', () => {
     expect(macro.command).toContain('"Aerth & Co"');
     expect(build.readme).toContain('Data/modules/atlas-ink-aerth/module.json');
     expect(build.readme).toContain('journal entries, not actors');
+    expect(build.readme).toContain('packs for the journal, the maps and the tables');
+    expect(build.manifest.description).toContain(
+      'journal entries, maps as scenes and rollable tables',
+    );
   });
 
   it('leaves a picture out of the page when it was not included', () => {
@@ -622,6 +626,27 @@ describe('buildFoundryModule: the player copy', () => {
     // Built from the unredacted data on purpose: the builder is the last line of defence.
     const risky = buildFoundryModule(full, { audience: 'player', assets: assets() });
     expect(risky.packs.scenes.map((s) => s.name)).not.toContain('Fogged isle');
+  });
+});
+
+describe('buildFoundryModule: link types', () => {
+  it('never names a link type that only a GM-only link uses in a player copy', () => {
+    const data = world();
+    data.relationshipTypes.push({
+      id: 'r-secret',
+      key: 'sworn',
+      label: 'sworn to the shadow',
+      inverseLabel: 'shadow patron of',
+      isBuiltin: false,
+    } as WorldExport['relationshipTypes'][number]);
+    data.relationships.find((link) => link.id === 'x2')!.typeId = 'r-secret';
+    const text = (build: ReturnType<typeof buildFoundryModule>) =>
+      JSON.stringify([build.packs, build.manifest, build.readme]);
+    expect(text(buildFoundryModule(data, { audience: 'gm' }))).toContain('sworn to the shadow');
+    const player = buildFoundryModule(redactWorldExport(data, 'player'), { audience: 'player' });
+    expect(text(player)).not.toContain('sworn to the shadow');
+    expect(text(player)).not.toContain('shadow patron of');
+    expect(text(player)).toContain('ally of');
   });
 });
 
@@ -736,6 +761,10 @@ describe('buildFoundryModule: actors', () => {
       systems: [{ id: 'dnd5e', type: 'system', compatibility: { minimum: '5.0.0' } }],
     });
     expect(gm.readme).toContain('NPC actor');
+    // The text names the Actors pack only when there is one.
+    expect(gm.manifest.description).toContain('NPC actors for dnd5e');
+    expect(gm.readme).toContain('packs for the journal, the tables and the actors');
+    expect(gm.readme).not.toContain('three packs');
     expect(gm.packs.macros[0]!.command).toContain('"actors"');
 
     const plain = buildFoundryModule(world(), { audience: 'gm' });
@@ -743,6 +772,9 @@ describe('buildFoundryModule: actors', () => {
     expect((plain.manifest.packs as any[]).map((x) => x.name)).not.toContain('actors');
     expect(plain.manifest).not.toHaveProperty('relationships');
     expect(plain.readme).toContain('journal entries, not actors');
+    expect(plain.manifest.description).not.toContain('actors');
+    expect(plain.readme).toContain('packs for the journal and the tables');
+    expect(plain.readme).not.toContain('the actors');
     expect(plain.packs.macros[0]!.command).toContain('["journal", "scenes", "tables"]');
     expect(plain.counts.actors).toBe(0);
   });

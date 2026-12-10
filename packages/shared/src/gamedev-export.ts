@@ -4,6 +4,7 @@ import { DEFAULT_CALENDAR, formatDate } from './calendar';
 import { fieldSchemaFor, fieldValuesFor } from './fields';
 import { richTextToMarkdown } from './markdown';
 import type { CalendarDef } from './schemas/calendar';
+import { VISIBILITIES } from './schemas/common';
 import type { FieldDefinition } from './schemas/entity-type';
 import type { WorldExport } from './types';
 import { buildGameDevHelpers, csvCell, unrealArray, unrealColumns } from './gamedev-helpers';
@@ -441,7 +442,7 @@ export function typeJsonSchema(type: {
           id: { type: 'string' },
           name: { type: 'string' },
           type: { const: type.key },
-          visibility: { enum: ['gm', 'player', 'reader', 'public'] },
+          visibility: { enum: [...VISIBILITIES] },
           aliases: { type: 'array', items: { type: 'string' } },
           summary: { type: 'string' },
           tags: { type: 'array', items: { type: 'string' } },
@@ -518,6 +519,13 @@ export function buildGameDevExport(data: WorldExport, options: GameDevOptions = 
     (link) =>
       entryIds.has(link.sourceId) && entryIds.has(link.targetId) && relType.has(link.typeId),
   );
+
+  // Other audiences only get the link types that a link in their copy uses.
+  const usedTypeIds = new Set(relationships.map((link) => link.typeId));
+  const listedTypes =
+    audience === 'gm'
+      ? data.relationshipTypes
+      : data.relationshipTypes.filter((type) => usedTypeIds.has(type.id));
 
   const linksOf = new Map<string, GameDevLink[]>();
   const addLink = (entryId: string, link: GameDevLink) => {
@@ -616,7 +624,7 @@ export function buildGameDevExport(data: WorldExport, options: GameDevOptions = 
   files.push({
     path: 'relationships.json',
     content: json({
-      types: data.relationshipTypes.map((type) => ({
+      types: listedTypes.map((type) => ({
         key: type.key,
         label: type.label,
         inverseLabel: type.inverseLabel,
