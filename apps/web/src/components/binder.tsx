@@ -9,7 +9,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useState, type DragEvent, type FormEvent } from 'react';
+import { useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import {
@@ -34,6 +34,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input, NativeSelect } from '@/components/ui/inputs';
 import { Spinner } from '@/components/ui/misc';
+import { VirtualScrollList } from '@/components/virtual-list';
+import { visibleBinderRows, type BinderRow } from '@/lib/binder-rows';
 import {
   ancestorTitles,
   formatWords,
@@ -152,9 +154,12 @@ export function Binder({ onNavigate }: { onNavigate?: () => void }) {
     setDrop(null);
   }
 
-  const renderNode = (node: ManuscriptNode, depth: number) => {
+  // Only the lines that are showing, and of those only the ones near the screen are drawn.
+  const rows = useMemo(() => visibleBinderRows(tree.childrenOf, collapsed), [tree, collapsed]);
+  const dragRow = dragId ? rows.findIndex((row) => row.node.id === dragId) : -1;
+
+  const renderRow = ({ node, depth }: BinderRow<ManuscriptNode>) => {
     const Icon = KIND_ICONS[node.kind];
-    const kids = tree.childrenOf(node.id);
     const isOpen = !collapsed.has(node.id);
     const siblings = tree.childrenOf(node.parentId);
     const position = siblings.findIndex((s) => s.id === node.id);
@@ -214,7 +219,7 @@ export function Binder({ onNavigate }: { onNavigate?: () => void }) {
       );
 
     return (
-      <li key={node.id}>
+      <>
         <div
           className={rowClass}
           style={{ paddingLeft: depth * 14 + 4 }}
@@ -349,8 +354,7 @@ export function Binder({ onNavigate }: { onNavigate?: () => void }) {
             </div>
           ) : null}
         </div>
-        {kids.length && isOpen ? <ul>{kids.map((kid) => renderNode(kid, depth + 1))}</ul> : null}
-      </li>
+      </>
     );
   };
 
@@ -378,7 +382,15 @@ export function Binder({ onNavigate }: { onNavigate?: () => void }) {
       ) : books.length === 0 ? (
         <p className="px-1 text-sm text-muted-foreground">No books yet.</p>
       ) : (
-        <ul>{books.map((book) => renderNode(book, 0))}</ul>
+        <VirtualScrollList
+          items={rows}
+          getKey={(row) => row.node.id}
+          estimateSize={32}
+          label="Manuscript"
+          scrollClassName="max-h-[calc(100dvh-10rem)]"
+          keepIndex={dragRow}
+          renderItem={renderRow}
+        />
       )}
 
       <DeleteNodeDialog

@@ -41,4 +41,7 @@ export const commentParamsSchema = z.object({ worldId: idSchema, id: idSchema })
 export const COMMENT_STATUSES = ['open', 'resolved', 'all'] as const;
 export const commentInboxQuerySchema = z.object({
   status: z.enum(COMMENT_STATUSES).default('open'),
+  /** A page of threads, newest first; a short page is the last one. */
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
 });

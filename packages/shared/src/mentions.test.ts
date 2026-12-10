@@ -43,6 +43,97 @@ describe('buildMentionMatcher', () => {
   });
 });
 
+/** The earlier matcher, one big pattern of every name: kept as the reference the fast one must equal. */
+function regexMatcher(list: typeof sources) {
+  const owners = new Map<string, string | null>();
+  for (const source of list) {
+    for (const raw of [source.name, ...source.aliases]) {
+      const term = raw.trim().replace(/\s+/g, ' ').toLowerCase();
+      if (term.length < 2) continue;
+      const owner = owners.get(term);
+      owners.set(term, owner === undefined || owner === source.id ? source.id : null);
+    }
+  }
+  const terms = [...owners].filter(([, owner]) => owner !== null).map(([term]) => term);
+  terms.sort((a, b) => b.length - a.length);
+  const pattern = terms
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+'))
+    .join('|');
+  const regex = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${pattern})(?![\\p{L}\\p{N}_])`, 'giu');
+  return (text: string) =>
+    [...text.matchAll(regex)].map((m) => ({
+      entityId: owners.get(m[0].toLowerCase().replace(/\s+/g, ' '))!,
+      start: m.index,
+      end: m.index + m[0].length,
+    }));
+}
+
+describe('the fast matcher agrees with the pattern matcher', () => {
+  const names = [
+    'Mira Vey',
+    'Mira',
+    'The Gilded Eel',
+    'Eel',
+    'Odo Karr',
+    'Saint-Jean',
+    "O'Brien",
+    'C++ (Old)',
+    '(Old) Quarter',
+    '"Quoted" One',
+    'Ünïcode Straße',
+    'Red Fort',
+    'Red',
+    'Red Fort Road',
+    'ab',
+    ...Array.from({ length: 30 }, (_, n) => `The Gilded Thing ${n % 7} of Place${n}`),
+    'The Gilded',
+    "The Gilded's Own",
+    'The (Old) Gate',
+  ];
+  const pieces = [
+    ...names,
+    ...names.map((n) => n.toUpperCase()),
+    'the',
+    'and',
+    'Miranda',
+    'Eels',
+    'Karr-',
+    ' ',
+    '  ',
+    '\n',
+    ',',
+    '.',
+    '(',
+    ')',
+    '—',
+    '_',
+    '9',
+    'Red-Fort',
+    'foo',
+    'ünïcode straße',
+    'The',
+    'The Gilded Thing 3 of Place3',
+    'the  gilded\nthing 2 of place16',
+  ];
+
+  it('finds the same matches in a lot of mixed text', () => {
+    const list = names.map((name, i) => ({ id: `e${i % 12}`, name, aliases: [] as string[] }));
+    const fast = buildMentionMatcher(list);
+    const slow = regexMatcher(list);
+    let seed = 7;
+    const next = (max: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      return (seed >>> 8) % max;
+    };
+    for (let round = 0; round < 600; round++) {
+      const text = Array.from({ length: 4 + next(20) }, () => pieces[next(pieces.length)]!).join(
+        next(3) === 0 ? '' : ' ',
+      );
+      expect(fast.find(text), JSON.stringify(text)).toEqual(slow(text));
+    }
+  });
+});
+
 describe('helpers', () => {
   it('counts mentions per entity', () => {
     const matcher = buildMentionMatcher(sources);

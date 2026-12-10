@@ -201,6 +201,41 @@ describe('mentions and appearances', () => {
   });
 });
 
+describe('mentions after a name changes', () => {
+  it('rescans only where it could matter, and still finds odd names and renames', async () => {
+    const { api, w, node, entity } = await setup();
+    const book = await node('book', 'Book');
+    const chapter = await node('chapter', 'One', book.id);
+    const sceneA = await node('scene', 'A', chapter.id);
+    const sceneB = await node('scene', 'B', chapter.id);
+    await api.put(`${w}/manuscript/scenes/${sceneA.id}/body`, {
+      body: doc('Zoë met MIRA_VEY at the harbour, then 100% of the Ångström crew.'),
+    });
+    await api.put(`${w}/manuscript/scenes/${sceneB.id}/body`, {
+      body: doc('Nothing of note happened in the market.'),
+    });
+    const appearances = async (id: string) =>
+      (await api.get(`${w}/entities/${id}/appearances`)).json<Appearance[]>();
+
+    // Names with accents, underscores or other odd starts are still found in scenes written first.
+    const zoe = await entity('character', 'Zoë');
+    const odd = await entity('character', 'Mira_Vey');
+    const crew = await entity('faction', 'Ångström crew');
+    for (const found of [zoe, odd, crew]) {
+      expect(
+        (await appearances(found.id)).map((a) => a.sceneTitle),
+        found.name,
+      ).toEqual(['A']);
+    }
+
+    // A rename moves the mention: gone from the old name's scene, found for the new one.
+    await api.patch(`${w}/entities/${odd.id}`, { name: 'Market' });
+    expect((await appearances(odd.id)).map((a) => a.sceneTitle)).toEqual(['B']);
+    await api.patch(`${w}/entities/${odd.id}`, { name: 'Harbour', aliases: ['The Market'] });
+    expect((await appearances(odd.id)).map((a) => a.sceneTitle)).toEqual(['A', 'B']);
+  });
+});
+
 describe('manuscript access and export', () => {
   it("keeps one user's manuscript away from another", async () => {
     const { node } = await setup();

@@ -12,8 +12,11 @@ export function EntityRow({
   entity,
   showType = false,
   selection,
+  as: Wrapper = 'li',
 }: {
   entity: EntityRowData;
+  /** 'div' when a list that is not a <ul> (a virtualised one) holds the row. */
+  as?: 'li' | 'div';
   showType?: boolean;
   /** When given, the row has a checkbox for picking it in bulk edit. */
   selection?: { selected: boolean; onToggle: () => void };
@@ -21,7 +24,7 @@ export function EntityRow({
   const { typeById, base, audience } = useWorld();
   const type = typeById.get(entity.typeId);
   return (
-    <li className={selection ? 'flex items-start' : undefined}>
+    <Wrapper className={selection ? 'flex items-start' : undefined}>
       {selection ? (
         <input
           type="checkbox"
@@ -60,6 +63,6 @@ export function EntityRow({
           {joinMeta(showType && type?.name, entity.updatedAt && timeAgo(entity.updatedAt))}
         </span>
       </Link>
-    </li>
+    </Wrapper>
   );
 }

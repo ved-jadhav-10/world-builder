@@ -1,9 +1,10 @@
 import { MessageSquare } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { COMMENT_STATUSES, commentPlainText } from '@atlas/shared';
 import { useCommentInbox } from '@/api/comment-queries';
 import { EntityIcon } from '@/components/entity-icon';
+import { VirtualList } from '@/components/virtual-list';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { cn, timeAgo } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
@@ -16,8 +17,14 @@ const STATUS_LABELS: Record<Status, string> = { open: 'Open', resolved: 'Resolve
 export function CommentsPage() {
   const { world, base, typeById } = useWorld();
   const [status, setStatus] = useState<Status>('open');
-  const { data, isPending } = useCommentInbox(world.id, status);
-  const threads = data ?? [];
+  const { data, isPending, hasNextPage, fetchNextPage, isFetchingNextPage } = useCommentInbox(
+    world.id,
+    status,
+  );
+  const threads = useMemo(() => data?.pages.flat() ?? [], [data]);
+  const more = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -57,8 +64,15 @@ export function CommentsPage() {
           </p>
         </EmptyState>
       ) : (
-        <ul className="divide-y rounded-xl border">
-          {threads.map(({ comment, replyCount, subject }) => {
+        <VirtualList
+          items={threads}
+          getKey={(thread) => thread.comment.id}
+          estimateSize={110}
+          label="Comment threads"
+          className="overflow-hidden rounded-xl border"
+          rowClassName={(index) => (index > 0 ? 'border-t' : undefined)}
+          onNearEnd={more}
+          renderItem={({ comment, replyCount, subject }) => {
             const type = subject.typeId ? typeById.get(subject.typeId) : undefined;
             const to =
               subject.kind === 'entity'
@@ -66,42 +80,40 @@ export function CommentsPage() {
                 : `${base}/manuscript/s/${subject.id}`;
             const link = `${to}?comment=${comment.id}`;
             return (
-              <li key={comment.id}>
-                <Link to={link} className="block space-y-1 p-4 transition-colors hover:bg-muted/60">
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    {subject.kind === 'entity' ? (
-                      <EntityIcon icon={type?.icon ?? 'file-text'} color={type?.color} />
-                    ) : (
-                      <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                        Scene
-                      </span>
-                    )}
-                    <span className="truncate">{subject.title}</span>
-                    {comment.resolvedAt ? (
-                      <span className="ml-auto text-xs font-normal text-muted-foreground">
-                        Resolved
-                      </span>
-                    ) : null}
-                  </div>
-                  {comment.anchor?.quote ? (
-                    <p className="line-clamp-1 border-l-2 pl-2 text-xs italic text-muted-foreground">
-                      “{comment.anchor.quote}”
-                    </p>
+              <Link to={link} className="block space-y-1 p-4 transition-colors hover:bg-muted/60">
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  {subject.kind === 'entity' ? (
+                    <EntityIcon icon={type?.icon ?? 'file-text'} color={type?.color} />
+                  ) : (
+                    <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                      Scene
+                    </span>
+                  )}
+                  <span className="truncate">{subject.title}</span>
+                  {comment.resolvedAt ? (
+                    <span className="ml-auto text-xs font-normal text-muted-foreground">
+                      Resolved
+                    </span>
                   ) : null}
-                  <p className="line-clamp-2 whitespace-pre-wrap text-sm">
-                    {commentPlainText(comment.body)}
+                </div>
+                {comment.anchor?.quote ? (
+                  <p className="line-clamp-1 border-l-2 pl-2 text-xs italic text-muted-foreground">
+                    “{comment.anchor.quote}”
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    {comment.author?.name ?? 'Someone'} · {timeAgo(comment.createdAt)}
-                    {replyCount > 0
-                      ? ` · ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}`
-                      : ''}
-                  </p>
-                </Link>
-              </li>
+                ) : null}
+                <p className="line-clamp-2 whitespace-pre-wrap text-sm">
+                  {commentPlainText(comment.body)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {comment.author?.name ?? 'Someone'} · {timeAgo(comment.createdAt)}
+                  {replyCount > 0
+                    ? ` · ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}`
+                    : ''}
+                </p>
+              </Link>
             );
-          })}
-        </ul>
+          }}
+        />
       )}
     </div>
   );

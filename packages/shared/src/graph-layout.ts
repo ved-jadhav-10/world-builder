@@ -140,12 +140,12 @@ function layoutFree(
       for (let j = i + 1; j < n; j++) {
         let ex = px[i]! - px[j]!;
         let ey = py[i]! - py[j]!;
-        let dist = Math.hypot(ex, ey);
+        let dist = Math.sqrt(ex * ex + ey * ey);
         if (dist < 0.01) {
           // Exactly on top of each other: nudge apart in a fixed direction per pair.
           ex = ((i + j) % 2 === 0 ? 1 : -1) * 0.01;
           ey = ((i * 7 + j) % 2 === 0 ? 1 : -1) * 0.01;
-          dist = Math.hypot(ex, ey);
+          dist = Math.sqrt(ex * ex + ey * ey);
         }
         const force = (k * k) / dist;
         const fx = (ex / dist) * force;
@@ -160,7 +160,7 @@ function layoutFree(
     for (const [a, b] of links) {
       const ex = px[a]! - px[b]!;
       const ey = py[a]! - py[b]!;
-      const dist = Math.max(0.01, Math.hypot(ex, ey));
+      const dist = Math.max(0.01, Math.sqrt(ex * ex + ey * ey));
       const force = (dist * dist) / k;
       const fx = (ex / dist) * force;
       const fy = (ey / dist) * force;

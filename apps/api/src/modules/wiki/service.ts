@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, isNull, or } from 'drizzle-orm';
 import {
   applyProgressions,
   buildSceneIndex,
@@ -207,7 +207,7 @@ export async function openBook(db: DbOrTx, worldId: string, progress: WikiProgre
 }
 
 type TypeRow = typeof entityTypes.$inferSelect;
-type EntityRow = typeof entities.$inferSelect;
+type EntityRow = Omit<typeof entities.$inferSelect, 'body' | 'searchText' | 'searchVector'>;
 
 export interface Shelf {
   types: Map<string, TypeRow>;
@@ -230,12 +230,21 @@ function toProgression(row: typeof progressions.$inferSelect): Progression {
   };
 }
 
+const {
+  body: _body,
+  searchText: _searchText,
+  searchVector: _searchVector,
+  ...shelfColumns
+} = getTableColumns(entities);
+
 /** Every public entry the reader has reached, resolved at their point. */
 export async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promise<Shelf> {
   const [typeRows, entityRows, progressionRows] = await Promise.all([
     db.select().from(entityTypes).where(eq(entityTypes.worldId, worldId)),
+    // Not the article or the search text: the shelf is every public entry, and only the one being
+    // read needs its article (wikiEntry fetches it).
     db
-      .select()
+      .select(shelfColumns)
       .from(entities)
       .where(
         and(
@@ -361,6 +370,11 @@ export async function wikiEntry(
   // Not public, not reached yet, or not there at all: the same answer for each.
   if (!entry) throw notFound('Entry');
   const type = shelf.types.get(entry.row.typeId)!;
+  // The shelf holds no articles (see fillShelf); this entry is on it, so it is public and reached.
+  const [{ body: article = null } = { body: null }] = await db
+    .select({ body: entities.body })
+    .from(entities)
+    .where(eq(entities.id, entry.row.id));
 
   const fields = fieldSchemaFor(type.fieldSchema, 'public').flatMap((definition) => {
     const text = describeFieldValue(entry.state.fields[definition.key]);
@@ -447,8 +461,8 @@ export async function wikiEntry(
     // unwrapped, so neither the condition nor a hidden branch reaches the page.
     body: resolveSpoilerBlocks(
       resolveConditionalBlocks(
-        stripSecretBlocks(entry.row.body),
-        hasConditionalBlocks(entry.row.body) ? await loadVariableValues(db, world.id) : null,
+        stripSecretBlocks(article),
+        hasConditionalBlocks(article) ? await loadVariableValues(db, world.id) : null,
       ),
       (chapterId) => isSpoilerRevealed(chapterId, book.reader, book.chapters, book.scenes),
     ),

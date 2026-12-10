@@ -410,7 +410,15 @@ export async function buildStoryBiblePdf(
   doc.fillColor('#111827');
 
   // Entries, by type.
-  const relationships = data.relationships;
+  // Each entry's links found once, not by reading every link for every entry.
+  const linksOf = new Map<string, typeof data.relationships>();
+  for (const link of data.relationships) {
+    for (const id of new Set([link.sourceId, link.targetId])) {
+      const list = linksOf.get(id);
+      if (list) list.push(link);
+      else linksOf.set(id, [link]);
+    }
+  }
   for (const type of [...data.entityTypes].sort((a, b) => a.sortOrder - b.sortOrder)) {
     const entries = data.entities
       .filter((e) => e.typeId === type.id)
@@ -448,14 +456,12 @@ export async function buildStoryBiblePdf(
       for (const field of type.fieldSchema) {
         label(doc, field.label, describeFieldValue(entry.fields[field.key]));
       }
-      const related = relationships
-        .filter((r) => r.sourceId === entry.id || r.targetId === entry.id)
-        .map((r) => {
-          const kind = relType.get(r.typeId);
-          const outgoing = r.sourceId === entry.id;
-          const other = names.get(outgoing ? r.targetId : r.sourceId) ?? 'Unknown';
-          return `${outgoing ? kind?.label : kind?.inverseLabel} ${other}`;
-        });
+      const related = (linksOf.get(entry.id) ?? []).map((r) => {
+        const kind = relType.get(r.typeId);
+        const outgoing = r.sourceId === entry.id;
+        const other = names.get(outgoing ? r.targetId : r.sourceId) ?? 'Unknown';
+        return `${outgoing ? kind?.label : kind?.inverseLabel} ${other}`;
+      });
       label(doc, 'Connections', related.join('; '));
       doc.moveDown(0.3);
       bibleBlocks(doc, richTextToBlocks(entry.body));

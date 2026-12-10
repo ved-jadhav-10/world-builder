@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   Comment,
   CommentCreateInput,
@@ -39,10 +39,21 @@ export const useCommentPeople = (worldId: string, subject: CommentSubject, enabl
     staleTime: 60_000,
   });
 
+/** How many threads the inbox asks for at a time. */
+export const INBOX_PAGE = 50;
+
+/** The inbox a page at a time; a page shorter than asked for is the last. */
 export const useCommentInbox = (worldId: string, status: 'open' | 'resolved' | 'all') =>
-  useQuery({
+  useInfiniteQuery({
     queryKey: [...commentKey(worldId), 'inbox', status],
-    queryFn: () => api<InboxThread[]>('GET', `/worlds/${worldId}/comments?status=${status}`),
+    queryFn: ({ pageParam }) =>
+      api<InboxThread[]>(
+        'GET',
+        `/worlds/${worldId}/comments?status=${status}&limit=${INBOX_PAGE}&offset=${pageParam}`,
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) =>
+      last.length < INBOX_PAGE ? undefined : all.length * INBOX_PAGE,
   });
 
 export function useCreateComment(worldId: string, subject: CommentSubject) {

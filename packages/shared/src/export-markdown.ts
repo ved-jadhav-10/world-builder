@@ -133,6 +133,26 @@ export function worldToMarkdown(
       ? ` Travel per day: ${scale.modes.map((m) => `${m.name} ${m.perDay} ${scale.unit}`).join(', ')}.`
       : '';
   const oneLine = (text: string) => text.split(/\s*\r?\n\s*/).join(' ');
+  // Each entry's links, changes, map features and pictures found once, not by reading all of
+  // them for every entry.
+  const groupBy = <T>(items: readonly T[], keys: (item: T) => (string | null)[]) => {
+    const groups = new Map<string, T[]>();
+    for (const item of items) {
+      for (const key of new Set(keys(item))) {
+        if (key === null) continue;
+        const list = groups.get(key);
+        if (list) list.push(item);
+        else groups.set(key, [item]);
+      }
+    }
+    return groups;
+  };
+  const linksOf = groupBy(data.relationships, (r) => [r.sourceId, r.targetId]);
+  const changesOf = groupBy(data.progressions, (p) => [p.entityId]);
+  const featuresOfEntity = groupBy(data.atlas.features, (f) => [f.entityId]);
+  const featuresOfMap = groupBy(data.atlas.features, (f) => [f.mapId]);
+  const mapsOfEntity = groupBy(data.atlas.maps, (m) => [m.entityId]);
+  const picturesOf = groupBy(data.gallery, (image) => [image.entityId]);
   const layerNames = new Map(data.atlas.layers.map((l) => [l.id, l.name]));
 
   // Decide every file's path first, so notes can link to each other.
@@ -178,8 +198,11 @@ export function worldToMarkdown(
       ? ''
       : `${from === null ? '…' : when(from)} to ${to === null ? '…' : when(to)}`;
   const imageEmbeds = (entityId: string | null) =>
-    data.gallery
-      .filter((image) => image.entityId === entityId && options.imagePaths?.has(image.id))
+    (entityId === null
+      ? data.gallery.filter((image) => image.entityId === null)
+      : (picturesOf.get(entityId) ?? [])
+    )
+      .filter((image) => options.imagePaths?.has(image.id))
       .map((image) => {
         const path = options.imagePaths!.get(image.id)!;
         return `![[${path}]]${image.caption ? `\n*${image.caption}*` : ''}`;
@@ -233,48 +256,41 @@ ${statBlockMarkdown(block)}
 `;
     }
 
-    const links = data.relationships
-      .filter((r) => r.sourceId === entity.id || r.targetId === entity.id)
-      .map((r) => {
-        const outgoing = r.sourceId === entity.id;
-        const relType = relTypeById.get(r.typeId);
-        const other = outgoing ? r.targetId : r.sourceId;
-        const label = (outgoing ? relType?.label : relType?.inverseLabel) ?? 'linked to';
-        const period = span(r.validFromDay, r.validToDay);
-        return `- ${label} ${entityLink(other)}${period ? ` (${period})` : ''}${r.notes ? ` — ${r.notes}` : ''}`;
-      });
+    const links = (linksOf.get(entity.id) ?? []).map((r) => {
+      const outgoing = r.sourceId === entity.id;
+      const relType = relTypeById.get(r.typeId);
+      const other = outgoing ? r.targetId : r.sourceId;
+      const label = (outgoing ? relType?.label : relType?.inverseLabel) ?? 'linked to';
+      const period = span(r.validFromDay, r.validToDay);
+      return `- ${label} ${entityLink(other)}${period ? ` (${period})` : ''}${r.notes ? ` — ${r.notes}` : ''}`;
+    });
     if (links.length) note += `## Relationships\n\n${links.join('\n')}\n\n`;
 
-    const history = data.progressions
-      .filter((p) => p.entityId === entity.id)
-      .map((p) => {
-        const anchor = p.sceneId
-          ? link(scenePath.get(p.sceneId), sceneById.get(p.sceneId)?.title ?? 'a deleted scene')
-          : p.day !== null
-            ? when(p.day)
-            : 'not placed';
-        const changes = [
-          ...Object.entries(p.changes.fields ?? {}).map(([key, value]) => {
-            const def = type?.fieldSchema.find((f) => f.key === key);
-            const text = def ? fieldText(def, value) : String(value ?? '');
-            return text ? `${def?.label ?? key}: ${text}` : `${def?.label ?? key} cleared`;
-          }),
-          ...(p.changes.summary !== undefined ? ['summary changed'] : []),
-        ];
-        return `- **${p.title}** (${anchor})${changes.length ? ` — ${changes.join('; ')}` : ''}${p.note ? `\n  ${p.note.replace(/\n/g, '\n  ')}` : ''}`;
-      });
+    const history = (changesOf.get(entity.id) ?? []).map((p) => {
+      const anchor = p.sceneId
+        ? link(scenePath.get(p.sceneId), sceneById.get(p.sceneId)?.title ?? 'a deleted scene')
+        : p.day !== null
+          ? when(p.day)
+          : 'not placed';
+      const changes = [
+        ...Object.entries(p.changes.fields ?? {}).map(([key, value]) => {
+          const def = type?.fieldSchema.find((f) => f.key === key);
+          const text = def ? fieldText(def, value) : String(value ?? '');
+          return text ? `${def?.label ?? key}: ${text}` : `${def?.label ?? key} cleared`;
+        }),
+        ...(p.changes.summary !== undefined ? ['summary changed'] : []),
+      ];
+      return `- **${p.title}** (${anchor})${changes.length ? ` — ${changes.join('; ')}` : ''}${p.note ? `\n  ${p.note.replace(/\n/g, '\n  ')}` : ''}`;
+    });
     if (history.length) note += `## Changes over time\n\n${history.join('\n')}\n\n`;
 
     const onMaps = [
-      ...data.atlas.maps
-        .filter((m) => m.entityId === entity.id)
-        .map((m) => `- ${link(mapPath.get(m.id), m.name)} (the map of this place)`),
-      ...data.atlas.features
-        .filter((f) => f.entityId === entity.id)
-        .map(
-          (f) =>
-            `- ${link(mapPath.get(f.mapId), mapById.get(f.mapId)?.name ?? 'a map')} (${f.kind})`,
-        ),
+      ...(mapsOfEntity.get(entity.id) ?? []).map(
+        (m) => `- ${link(mapPath.get(m.id), m.name)} (the map of this place)`,
+      ),
+      ...(featuresOfEntity.get(entity.id) ?? []).map(
+        (f) => `- ${link(mapPath.get(f.mapId), mapById.get(f.mapId)?.name ?? 'a map')} (${f.kind})`,
+      ),
     ];
     if (onMaps.length) note += `## On the map\n\n${onMaps.join('\n')}\n\n`;
 
@@ -331,7 +347,7 @@ ${statBlockMarkdown(block)}
 
   // ---- Atlas ----
   for (const map of data.atlas.maps) {
-    const features = data.atlas.features.filter((f) => f.mapId === map.id);
+    const features = featuresOfMap.get(map.id) ?? [];
     let note = frontMatter({
       id: map.id,
       parent: map.parentId ? mapById.get(map.parentId)?.name : undefined,

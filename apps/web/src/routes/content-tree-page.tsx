@@ -6,6 +6,8 @@ import { useEntityIndex, useTags } from '@/api/queries';
 import { EntityIcon } from '@/components/entity-icon';
 import { Input } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
+import { VirtualList } from '@/components/virtual-list';
+import { flattenGroups } from '@/lib/content-tree-rows';
 import { openPopout } from '@/lib/popout';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
@@ -57,10 +59,15 @@ function ContentTreePage() {
     ].filter((group) => group.items.length > 0);
   }, [index, types, tags, by, filter]);
 
+  // A search opens everything it found; otherwise groups start open.
+  const searching = Boolean(filter.trim());
+  const rows = useMemo(
+    () => flattenGroups(groups, (key) => searching || !closed.has(key)),
+    [groups, searching, closed],
+  );
+
   if (isPending) return <PageSpinner />;
   const total = index?.length ?? 0;
-  // A search opens everything it found; otherwise groups start open.
-  const isOpen = (key: string) => Boolean(filter.trim()) || !closed.has(key);
   const toggle = (key: string) =>
     setClosed((current) => {
       const next = new Set(current);
@@ -118,48 +125,59 @@ function ContentTreePage() {
           {total === 0 ? 'Add entries in the Codex and they appear here.' : 'Try a different name.'}
         </EmptyState>
       ) : (
-        <ul className="space-y-3">
-          {groups.map((group) => {
-            const open = isOpen(group.key);
-            return (
-              <li key={group.key} className="rounded-xl border bg-card">
+        <VirtualList
+          items={rows}
+          getKey={(row) => row.key}
+          estimateSize={34}
+          label="Articles"
+          renderItem={(row) =>
+            row.kind === 'group' ? (
+              <div className="pt-3">
                 <button
                   type="button"
-                  aria-expanded={open}
-                  onClick={() => toggle(group.key)}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium"
+                  aria-expanded={row.open}
+                  onClick={() => toggle(row.group.key)}
+                  className={cn(
+                    'flex w-full items-center gap-2 border bg-card px-3 py-2 text-left text-sm font-medium',
+                    row.open ? 'rounded-t-xl' : 'rounded-xl',
+                  )}
                 >
-                  {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-                  <EntityIcon icon={group.icon} color={group.color} />
-                  {group.name}
+                  {row.open ? (
+                    <ChevronDown className="size-4" />
+                  ) : (
+                    <ChevronRight className="size-4" />
+                  )}
+                  <EntityIcon icon={row.group.icon} color={row.group.color} />
+                  {row.group.name}
                   <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-                    {group.items.length}
+                    {row.count}
                   </span>
                 </button>
-                {open ? (
-                  <ul className="border-t px-3 py-1.5">
-                    {group.items.map((item) => (
-                      <li key={item.id} className="group flex items-center gap-2 py-1 text-sm">
-                        <Link to={`${base}/e/${item.id}`} className="truncate hover:underline">
-                          {item.name}
-                        </Link>
-                        <button
-                          type="button"
-                          title="Open in its own window"
-                          aria-label={`Open ${item.name} in its own window`}
-                          onClick={() => openPopout(base, item.id)}
-                          className="ml-auto text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus:opacity-100 group-hover:opacity-100"
-                        >
-                          <ExternalLink className="size-3.5" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+              </div>
+            ) : (
+              <div
+                className={cn(
+                  'group flex items-center gap-2 border-x bg-card px-3 py-1 text-sm',
+                  row.item === row.group.items[0] && 'border-t pt-1.5',
+                  row.last && 'rounded-b-xl border-b pb-1.5',
+                )}
+              >
+                <Link to={`${base}/e/${row.item.id}`} className="truncate hover:underline">
+                  {row.item.name}
+                </Link>
+                <button
+                  type="button"
+                  title="Open in its own window"
+                  aria-label={`Open ${row.item.name} in its own window`}
+                  onClick={() => openPopout(base, row.item.id)}
+                  className="ml-auto text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+                >
+                  <ExternalLink className="size-3.5" />
+                </button>
+              </div>
+            )
+          }
+        />
       )}
     </div>
   );

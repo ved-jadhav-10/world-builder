@@ -1,9 +1,20 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   anchorForText,
   anchorText,
-  canSee,
   hasRole,
   HIDDEN_ANCHOR,
   MAX_COMMENTS_PER_SUBJECT,
@@ -340,6 +351,7 @@ export async function listInbox(
   worldId: string,
   audience: Audience,
   status: 'open' | 'resolved' | 'all',
+  page: { limit: number; offset: number } = { limit: 100, offset: 0 },
 ): Promise<InboxThread[]> {
   const statusWhere =
     status === 'open'
@@ -347,29 +359,32 @@ export async function listInbox(
       : status === 'resolved'
         ? isNotNull(comments.resolvedAt)
         : undefined;
-  const rows = await db
+  // Who may see what is decided here, in the query, so a page is always a full page of visible
+  // threads. A trashed entry has no row from the join; only a GM sees scene threads.
+  const seen =
+    audience === 'gm'
+      ? or(isNotNull(entities.id), and(isNull(comments.entityId), isNotNull(manuscriptNodes.id)))
+      : and(
+          isNotNull(comments.entityId),
+          isNotNull(entities.id),
+          visibleTo(entities.visibility, audience),
+        );
+  const visible = await db
     .select({
       comment: comments,
       authorName: user.name,
       entityName: entities.name,
       entityType: entities.typeId,
-      entityVisibility: entities.visibility,
       sceneTitle: manuscriptNodes.title,
     })
     .from(comments)
     .leftJoin(user, eq(user.id, comments.authorId))
     .leftJoin(entities, and(eq(entities.id, comments.entityId), isNull(entities.deletedAt)))
     .leftJoin(manuscriptNodes, eq(manuscriptNodes.id, comments.nodeId))
-    .where(and(eq(comments.worldId, worldId), isNull(comments.parentId), statusWhere))
-    .orderBy(desc(comments.createdAt), desc(comments.id));
-
-  const visible = rows.filter((row) => {
-    if (row.comment.entityId) {
-      // A trashed entry has no row from the join.
-      return row.entityName !== null && canSee(audience, row.entityVisibility!);
-    }
-    return audience === 'gm' && row.sceneTitle !== null;
-  });
+    .where(and(eq(comments.worldId, worldId), isNull(comments.parentId), statusWhere, seen))
+    .orderBy(desc(comments.createdAt), desc(comments.id))
+    .limit(page.limit)
+    .offset(page.offset);
   if (visible.length === 0) return [];
 
   const counts = await db

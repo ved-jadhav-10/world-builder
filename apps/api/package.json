@@ -10,6 +10,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx src/db/seed.ts",
+    "seed:scale": "tsx src/db/scale-world.ts",
     "auth:schema": "better-auth generate --config src/auth.ts --output src/db/auth-schema.ts -y",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

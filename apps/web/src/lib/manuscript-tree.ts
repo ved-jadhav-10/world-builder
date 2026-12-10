@@ -21,8 +21,11 @@ export interface ManuscriptTree {
 
 export function buildTree(nodes: ManuscriptNode[]): ManuscriptTree {
   const children = new Map<string | null, ManuscriptNode[]>();
-  for (const node of nodes)
-    children.set(node.parentId, [...(children.get(node.parentId) ?? []), node]);
+  for (const node of nodes) {
+    const siblings = children.get(node.parentId);
+    if (siblings) siblings.push(node);
+    else children.set(node.parentId, [node]);
+  }
   return {
     nodes,
     byId: new Map(nodes.map((n) => [n.id, n])),

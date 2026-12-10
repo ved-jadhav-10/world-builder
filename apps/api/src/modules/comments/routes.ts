@@ -93,7 +93,10 @@ export const commentRoutes: FastifyPluginAsyncZod = async (app) => {
     '/comments',
     { ...team, schema: { querystring: commentInboxQuerySchema } },
     async (request) =>
-      listInbox(db, currentWorldId(request), currentAudience(request), request.query.status),
+      listInbox(db, currentWorldId(request), currentAudience(request), request.query.status, {
+        limit: request.query.limit,
+        offset: request.query.offset,
+      }),
   );
 
   app.patch(

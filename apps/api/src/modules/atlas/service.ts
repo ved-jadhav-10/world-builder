@@ -175,6 +175,8 @@ export async function listMaps(
   db: DbOrTx,
   worldId: string,
   audience: Audience = 'gm',
+  /** Count the features of just this map (the others show a count of 0): enough to open one. */
+  onlyMapId?: string,
 ): Promise<AtlasMap[]> {
   const rows = await selectMaps(db, audience)
     .where(and(eq(maps.worldId, worldId), visibleTo(maps.visibility, audience)))
@@ -184,12 +186,28 @@ export async function listMaps(
   const visibleIds = new Set(rows.map((row) => row.map.id));
   const counts = new Map<string, number>();
   const [features, fog] = await Promise.all([
-    selectFeatures(db, audience).where(
-      and(eq(mapFeatures.worldId, worldId), featureVisible(audience)),
-    ),
+    // Only the map and the points: nothing else of a feature is needed to count what is seen.
+    db
+      .select({ mapId: mapFeatures.mapId, points: mapFeatures.points })
+      .from(mapFeatures)
+      .leftJoin(
+        entities,
+        and(
+          eq(entities.id, mapFeatures.entityId),
+          isNull(entities.deletedAt),
+          visibleTo(entities.visibility, audience),
+        ),
+      )
+      .where(
+        and(
+          eq(mapFeatures.worldId, worldId),
+          onlyMapId ? eq(mapFeatures.mapId, onlyMapId) : undefined,
+          featureVisible(audience),
+        ),
+      ),
     loadFog(db, worldId, audience),
   ]);
-  for (const { feature } of features) {
+  for (const feature of features) {
     if (hiddenByFog(fog, feature.mapId, feature.points)) continue;
     counts.set(feature.mapId, (counts.get(feature.mapId) ?? 0) + 1);
   }
@@ -208,7 +226,7 @@ export async function getMap(
   audience: Audience = 'gm',
 ): Promise<AtlasMap> {
   if (audience !== 'gm') {
-    const found = (await listMaps(db, worldId, audience)).find((map) => map.id === mapId);
+    const found = (await listMaps(db, worldId, audience, mapId)).find((map) => map.id === mapId);
     if (!found) throw notFound('Map');
     return found;
   }

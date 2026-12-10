@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { CREATURE_TYPE_KEY, VISIBILITIES, type EntitySort, type Visibility } from '@atlas/shared';
 import { useEntityList, useTags } from '@/api/queries';
@@ -12,6 +12,7 @@ import { SrdDialog } from '@/components/srd-dialog';
 import { NewEntityDialog } from '@/components/new-entity-dialog';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/inputs';
+import { VirtualList } from '@/components/virtual-list';
 import { EmptyState, PageSpinner, Spinner } from '@/components/ui/misc';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { VISIBILITY_LABELS } from '@/lib/visibility-labels';
@@ -129,6 +130,10 @@ export function EntityListPage() {
   });
 
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   // Bulk edit: pick rows, then change them all at once.
   const selection = useBulkSelection(items);
 
@@ -258,10 +263,17 @@ export function EntityListPage() {
           </EmptyState>
         ) : (
           <>
-            <ul className="-mx-3 divide-y divide-border/60">
-              {items.map((entity) => (
+            <VirtualList
+              items={items}
+              getKey={(entity) => entity.id}
+              estimateSize={76}
+              label={`${type.name} entries`}
+              className="-mx-3"
+              rowClassName={(index) => (index > 0 ? 'border-t border-border/60' : undefined)}
+              onNearEnd={loadMore}
+              renderItem={(entity) => (
                 <EntityRow
-                  key={entity.id}
+                  as="div"
                   entity={entity}
                   selection={
                     selection.selecting
@@ -272,8 +284,8 @@ export function EntityListPage() {
                       : undefined
                   }
                 />
-              ))}
-            </ul>
+              )}
+            />
             {list.hasNextPage ? (
               <div className="mt-4 flex justify-center">
                 <Button

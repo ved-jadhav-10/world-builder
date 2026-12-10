@@ -110,3 +110,4 @@ export * from './rtf-import';
 export * from './manuscript-import';
 export * from './scrivener-import';
 export * from './homebrewery-import';
+export * from './seeded-rand';

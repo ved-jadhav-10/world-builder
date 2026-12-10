@@ -12,7 +12,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [ ] **Tiling as a real job queue.** It runs inside the API process, one map at a time.
 - [ ] **Deployment:** Mumbai-region hosting plus a CDN for tiles, backups, monitoring. A one-container image, a production compose file and a guide ([DEPLOY.md](DEPLOY.md)) exist (M51); a real server is still to come.
 - [x] **Rate limits and abuse limits** beyond Better Auth's own: invite lookups and joins, invite creation, world creation, uploads, search and exports (M7). Counters are in memory, so several API instances would need a shared store.
-- [ ] **Scale test** with the research's synthetic world (10,000 entries, 500 chapters, 50 maps), then virtualise long lists and cluster pins where it shows.
+- [x] **Scale test** with the research's synthetic world (10,000 entries, 500 chapters, 50 maps), then virtualise long lists and cluster pins where it shows (M92).
 - [ ] **Legal and trust:** terms and privacy policy (drafts in [docs/legal/](docs/legal/), M51, to be reviewed); the AI Charter (no training on user work, AI crawlers blocked on public wikis, AI opt-in with the user's own key); export guaranteed on every plan including lapsed ones; breach-notification flow. (Account deletion and name and password changes shipped in M7.)
 - [ ] **Account extras** (deferred in M7): changing the email address, and downloading all of an account's data in one file (each world still exports on its own).
 - [ ] **Age rule:** minimum age 18, or verifiable parental consent (many fanfic writers and players are teenagers).

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { strToU8, zipSync, type Zippable } from 'fflate';
+import { strToU8, zip, type Zippable } from 'fflate';
 import { safeName, worldToMarkdown, type Audience } from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
 import { fullPath } from '../gallery/files';
@@ -45,10 +45,14 @@ export async function buildMarkdownZip(
         : file.content;
     files[file.path] = strToU8(note);
   }
-  files[`${root}/world.json`] = strToU8(JSON.stringify(data, null, 2));
+  // The big file is compressed lightly: it is most of the world's size and most of the time.
+  files[`${root}/world.json`] = [strToU8(JSON.stringify(data, null, 2)), { level: 1 }];
 
   return {
     filename: `${root}-markdown${audience === 'gm' ? '' : `-${audience}`}-${data.exportedAt.slice(0, 10)}.zip`,
-    data: zipSync(files, { level: 6 }),
+    // Compressed on worker threads, so a big world does not stop the server answering others.
+    data: await new Promise<Uint8Array>((resolve, reject) =>
+      zip(files, { level: 6 }, (error, result) => (error ? reject(error) : resolve(result))),
+    ),
   };
 }

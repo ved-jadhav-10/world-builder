@@ -201,6 +201,30 @@ export function buildFoundryModule(
   const relTypeById = new Map(data.relationshipTypes.map((type) => [type.id, type]));
   const tagById = new Map(data.tags.map((tag) => [tag.id, tag.name]));
   const entityById = new Map(data.entities.map((entity) => [entity.id, entity]));
+  // Each entry's links and pictures found once, not by reading every link for every entry.
+  const linksOf = new Map<string, WorldExport['relationships']>();
+  for (const link of data.relationships) {
+    for (const id of link.sourceId === link.targetId
+      ? [link.sourceId]
+      : [link.sourceId, link.targetId]) {
+      const list = linksOf.get(id);
+      if (list) list.push(link);
+      else linksOf.set(id, [link]);
+    }
+  }
+  const picturesOf = new Map<string, WorldExport['gallery']>();
+  for (const image of data.gallery) {
+    if (image.entityId === null) continue;
+    const list = picturesOf.get(image.entityId);
+    if (list) list.push(image);
+    else picturesOf.set(image.entityId, [image]);
+  }
+  const featuresOf = new Map<string, WorldExport['atlas']['features']>();
+  for (const feature of data.atlas.features) {
+    const list = featuresOf.get(feature.mapId);
+    if (list) list.push(feature);
+    else featuresOf.set(feature.mapId, [feature]);
+  }
 
   // Every document's id first, so links can point forward.
   const entryIds = new Map(data.entities.map((e) => [e.id, idFor('entry', e.id)]));
@@ -211,6 +235,15 @@ export function buildFoundryModule(
     (map) => assets.maps.has(map.id) && (isGm || !map.fogEnabled),
   );
   const sceneIds = new Map(maps.map((m) => [m.id, idFor('scene', m.id)]));
+  const mapById = new Map(maps.map((m) => [m.id, m]));
+  const tableById = new Map(tables.map((t) => [t.id, t]));
+  const mapsByEntity = new Map<string, typeof maps>();
+  for (const map of maps) {
+    if (map.entityId === null) continue;
+    const list = mapsByEntity.get(map.entityId);
+    if (list) list.push(map);
+    else mapsByEntity.set(map.entityId, [map]);
+  }
 
   const uuid = (pack: string, type: string, id: string) =>
     `Compendium.${moduleId}.${pack}.${type}.${id}`;
@@ -221,12 +254,12 @@ export function buildFoundryModule(
   };
   const mapTarget = (mapId: string): FoundryLinkTarget | null => {
     const id = sceneIds.get(mapId);
-    const map = maps.find((m) => m.id === mapId);
+    const map = mapById.get(mapId);
     return id && map ? { uuid: uuid('scenes', 'Scene', id), name: map.name } : null;
   };
   const tableTarget = (tableId: string): FoundryLinkTarget | null => {
     const id = tableIds.get(tableId);
-    const table = tables.find((t) => t.id === tableId);
+    const table = tableById.get(tableId);
     return id && table ? { uuid: uuid('tables', 'RollTable', id), name: table.name } : null;
   };
   const matcher = buildMentionMatcher(
@@ -321,7 +354,7 @@ export function buildFoundryModule(
         : 0,
   );
   const mapsShowing = (entityId: string) => [
-    ...maps.filter((m) => m.entityId === entityId).map((m) => `${m.name} (the map of this place)`),
+    ...(mapsByEntity.get(entityId) ?? []).map((m) => `${m.name} (the map of this place)`),
   ];
   for (const entity of sortedEntities) {
     const entryId = entryIds.get(entity.id)!;
@@ -374,8 +407,7 @@ export function buildFoundryModule(
     if (details) pages.push({ key: 'details', name: 'Details', html: details });
 
     // Relationships, linked to the other entry when it is in the module.
-    const links = data.relationships
-      .filter((r) => r.sourceId === entity.id || r.targetId === entity.id)
+    const links = (linksOf.get(entity.id) ?? [])
       .map((r) => {
         const outgoing = r.sourceId === entity.id;
         const relType = relTypeById.get(r.typeId);
@@ -403,8 +435,8 @@ export function buildFoundryModule(
     }
 
     // Pictures: the portrait first.
-    const pictures = data.gallery
-      .filter((image) => image.entityId === entity.id && assets.images.has(image.id))
+    const pictures = (picturesOf.get(entity.id) ?? [])
+      .filter((image) => assets.images.has(image.id))
       .sort((a, b) => Number(b.isPortrait) - Number(a.isPortrait));
     for (const image of pictures) {
       pages.push({
@@ -518,7 +550,7 @@ export function buildFoundryModule(
   for (const map of maps) {
     const asset = assets.maps.get(map.id)!;
     const sceneId = sceneIds.get(map.id)!;
-    const features = data.atlas.features.filter((f) => f.mapId === map.id);
+    const features = featuresOf.get(map.id) ?? [];
 
     // Notes for pins and text labels. A pin tied to an entry opens it; every pin with a note gets a
     // page of its own in a journal entry for the map (a linked one keeps its words there too).

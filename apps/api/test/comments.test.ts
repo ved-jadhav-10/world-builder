@@ -281,6 +281,41 @@ describe('comments', () => {
     ]);
   });
 
+  it('come in pages of what the person can see, so hidden ones never leave a short page', async () => {
+    const { api, w, entry, say, commenter } = await setup();
+    const open = await entry('Open', 'reader');
+    const secret = await entry('Secret', 'gm');
+    const gone = await entry('Gone', 'reader');
+    await say(`entities/${gone.id}`, 'About gone');
+    for (let i = 1; i <= 4; i++) {
+      await say(`entities/${secret.id}`, `Hidden ${i}`);
+      await say(`entities/${open.id}`, `Open ${i}`);
+    }
+    await api.delete(`${w}/entities/${gone.id}`);
+
+    const page = async (client = api, query = '') =>
+      (await client.get(`${w}/comments?status=all${query}`)).json<InboxThread[]>();
+
+    // The commenter's pages hold only threads they can see, however many are hidden between.
+    const first = await page(commenter.api, '&limit=3');
+    expect(first.map((t) => t.comment.body)).toEqual(['Open 4', 'Open 3', 'Open 2']);
+    const second = await page(commenter.api, '&limit=3&offset=3');
+    expect(second.map((t) => t.comment.body)).toEqual(['Open 1']);
+
+    // The GM sees the hidden ones too, but not the thread on a trashed entry.
+    const all = await page(api, '&limit=100');
+    expect(all).toHaveLength(8);
+    expect(all.map((t) => t.comment.body)).not.toContain('About gone');
+    expect((await page(api, '&limit=5&offset=5')).map((t) => t.comment.body)).toEqual([
+      'Hidden 2',
+      'Open 1',
+      'Hidden 1',
+    ]);
+
+    expect((await api.get(`${w}/comments?limit=0`)).statusCode).toBe(400);
+    expect((await api.get(`${w}/comments?limit=500`)).statusCode).toBe(400);
+  });
+
   it('are in the world export', async () => {
     const { api, w, entry, say } = await setup();
     const mira = await entry('Mira');

@@ -227,6 +227,14 @@ export const entities = pgTable(
     index('entities_world_deleted_idx').on(t.worldId, t.deletedAt),
     index('entities_search_idx').using('gin', t.searchVector),
     index('entities_world_start_idx').on(t.worldId, t.startDay),
+    // The entry lists page by name or by recent change; these let a page of 50 come straight off
+    // the index in a world of any size.
+    index('entities_world_name_idx')
+      .on(t.worldId, sql`lower(${t.name})`, t.id)
+      .where(sql`${t.deletedAt} is null`),
+    index('entities_world_updated_idx')
+      .on(t.worldId, t.updatedAt.desc().nullsFirst(), t.id.desc().nullsFirst())
+      .where(sql`${t.deletedAt} is null`),
   ],
 );
 
@@ -767,6 +775,7 @@ export const revisions = pgTable(
   (t) => [
     index('revisions_entity_idx').on(t.entityId, t.createdAt),
     index('revisions_node_idx').on(t.nodeId, t.createdAt),
+    index('revisions_world_idx').on(t.worldId, t.createdAt),
     check('revisions_one_subject_chk', sql`num_nonnulls(${t.entityId}, ${t.nodeId}) = 1`),
   ],
 );
@@ -959,6 +968,7 @@ export const comments = pgTable(
     index('comments_entity_idx').on(t.entityId, t.createdAt),
     index('comments_node_idx').on(t.nodeId, t.createdAt),
     index('comments_world_idx').on(t.worldId, t.resolvedAt),
+    index('comments_world_created_idx').on(t.worldId, t.createdAt),
     check('comments_one_subject_chk', sql`num_nonnulls(${t.entityId}, ${t.nodeId}) = 1`),
   ],
 );

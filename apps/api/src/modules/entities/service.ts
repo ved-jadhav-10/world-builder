@@ -218,7 +218,7 @@ export async function createEntity(
     .returning();
   // Who may hear that something changed: whoever can see the new entry (see activity-scope.ts).
   noteVisibleChange(row!.visibility);
-  await rebuildSceneMentions(db, worldId);
+  await rebuildSceneMentions(db, worldId, undefined, [row!.name, ...row!.aliases]);
   return toEntity(row!, []);
 }
 
@@ -272,7 +272,14 @@ export async function updateEntity(
   const renamed =
     merged.name !== existing.name ||
     JSON.stringify(merged.aliases) !== JSON.stringify(existing.aliases);
-  if (renamed) await rebuildSceneMentions(db, worldId);
+  if (renamed) {
+    await rebuildSceneMentions(db, worldId, undefined, [
+      existing.name,
+      ...existing.aliases,
+      merged.name,
+      ...merged.aliases,
+    ]);
+  }
   return toEntity(row!, await tagsFor(db, existing.id));
 }
 
@@ -287,10 +294,15 @@ export async function softDeleteEntity(
     .where(
       and(eq(entities.id, entityId), eq(entities.worldId, worldId), isNull(entities.deletedAt)),
     )
-    .returning({ id: entities.id, visibility: entities.visibility });
+    .returning({
+      id: entities.id,
+      visibility: entities.visibility,
+      name: entities.name,
+      aliases: entities.aliases,
+    });
   if (!row) throw notFound('Entity');
   noteVisibleChange(row.visibility);
-  await rebuildSceneMentions(db, worldId);
+  await rebuildSceneMentions(db, worldId, undefined, [row.name, ...row.aliases]);
 }
 
 export async function restoreEntity(
@@ -307,7 +319,7 @@ export async function restoreEntity(
     .returning();
   if (!row) throw notFound('Trashed entity');
   noteVisibleChange(row.visibility);
-  await rebuildSceneMentions(db, worldId);
+  await rebuildSceneMentions(db, worldId, undefined, [row.name, ...row.aliases]);
   return toEntity(row, await tagsFor(db, row.id));
 }
 
@@ -468,7 +480,12 @@ export async function bulkUpdateEntities(
 ): Promise<BulkEntityResult> {
   const ids = [...new Set(input.ids)];
   const live = await db
-    .select({ id: entities.id, visibility: entities.visibility })
+    .select({
+      id: entities.id,
+      visibility: entities.visibility,
+      name: entities.name,
+      aliases: entities.aliases,
+    })
     .from(entities)
     .where(
       and(eq(entities.worldId, worldId), inArray(entities.id, ids), isNull(entities.deletedAt)),
@@ -509,7 +526,12 @@ export async function bulkUpdateEntities(
     case 'trash':
       await db.update(entities).set({ deletedAt: new Date() }).where(inArray(entities.id, liveIds));
       // Names stop counting as mentions while an entry is in the trash.
-      await rebuildSceneMentions(db, worldId);
+      await rebuildSceneMentions(
+        db,
+        worldId,
+        undefined,
+        live.flatMap((row) => [row.name, ...row.aliases]),
+      );
       break;
   }
   return result;
