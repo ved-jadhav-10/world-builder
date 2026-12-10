@@ -3,6 +3,7 @@ import { boardOutline } from './board-markdown';
 import { boardForPlayers } from './boards';
 import { DEFAULT_CALENDAR, dayToDate, formatDate, formatYear } from './calendar';
 import { describeFieldValue } from './fields';
+import { readStatBlock, statBlockMarkdown } from './stat-block';
 import { richTextToMarkdown } from './markdown';
 import type { CalendarDef } from './schemas/calendar';
 import type { FieldDefinition } from './schemas/entity-type';
@@ -104,7 +105,9 @@ const keyFor = (label: string, fallback: string) =>
 
 function fieldText(def: FieldDefinition, value: unknown): string {
   if (value === null || value === undefined || value === '') return '';
-  if (Array.isArray(value) || typeof value === 'boolean') return describeFieldValue(value);
+  if (Array.isArray(value) || typeof value === 'boolean' || typeof value === 'object') {
+    return describeFieldValue(value);
+  }
   if (def.type === 'url' && typeof value === 'string') return `<${value}>`;
   return String(value);
 }
@@ -209,11 +212,25 @@ export function worldToMarkdown(
     const body = richTextToMarkdown(entity.body);
     if (body) note += `${body}\n\n`;
 
+    // A stat block is a section of its own, written out in full; the other fields are a list.
+    const statBlocks = (type?.fieldSchema ?? []).flatMap((def) => {
+      const block = def.type === 'statBlock' ? readStatBlock(entity.fields[def.key]) : null;
+      return block ? [{ label: def.label, block }] : [];
+    });
     const details = (type?.fieldSchema ?? [])
+      .filter((def) => def.type !== 'statBlock')
       .map((def) => [def.label, fieldText(def, entity.fields[def.key])] as const)
       .filter(([, text]) => text);
     if (details.length) {
       note += `## Details\n\n${details.map(([label, text]) => `- **${label}:** ${text}`).join('\n')}\n\n`;
+    }
+
+    for (const { label, block } of statBlocks) {
+      note += `## ${label}
+
+${statBlockMarkdown(block)}
+
+`;
     }
 
     const links = data.relationships

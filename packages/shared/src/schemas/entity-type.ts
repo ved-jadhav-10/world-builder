@@ -15,6 +15,9 @@ export const FIELD_TYPES = [
   'qa',
   'inventory',
   'links',
+  // System packs (see system-pack.ts): a creature's stat block, and an encounter built from creatures.
+  'statBlock',
+  'encounter',
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
@@ -32,6 +35,8 @@ export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   qa: 'Questions and answers',
   inventory: 'Wares for sale',
   links: 'Labelled links',
+  statBlock: 'Stat block',
+  encounter: 'Encounter',
 };
 
 export const fieldDefinitionSchema = z

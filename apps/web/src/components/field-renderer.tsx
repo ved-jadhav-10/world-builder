@@ -7,7 +7,9 @@ import {
   PaletteField,
   QaField,
 } from '@/components/field-lists';
+import { EncounterField } from '@/components/encounter-field';
 import { ShopCard, type SellContext } from '@/components/shop-card';
+import { StatBlockField } from '@/components/stat-block-field';
 import { Input, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
@@ -21,6 +23,8 @@ interface FieldRendererProps {
   invalid?: boolean;
   /** On an entry's own page: lets an editor sell a ware of this list to a character. */
   sell?: SellContext;
+  /** On an entry's own page: the entry a stat block or encounter belongs to. */
+  entry?: { id: string; name: string };
 }
 
 const isHttpUrl = (value: string) => /^https?:\/\/\S+$/i.test(value);
@@ -34,6 +38,7 @@ export function FieldRenderer({
   disabled,
   invalid,
   sell,
+  entry,
 }: FieldRendererProps) {
   const { canEdit } = useWorld();
   const common = { id, disabled, 'aria-invalid': invalid || undefined };
@@ -164,6 +169,27 @@ export function FieldRenderer({
       );
     case 'qa':
       return <QaField id={id} value={value} onChange={onChange} disabled={disabled} />;
+    case 'statBlock':
+      return (
+        <StatBlockField
+          id={id}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          entityName={entry?.name}
+        />
+      );
+    case 'encounter':
+      return (
+        <EncounterField
+          id={id}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          entityId={entry?.id}
+          entityName={entry?.name}
+        />
+      );
     case 'date':
       return (
         <Input

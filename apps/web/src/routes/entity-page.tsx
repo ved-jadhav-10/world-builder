@@ -36,6 +36,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityMaps } from '@/components/entity-maps';
 import { HandoutsPanel } from '@/components/handouts-panel';
+import { useSystemPack } from '@/api/system-pack-queries';
 import { FieldRenderer } from '@/components/field-renderer';
 import { SaveTemplateDialog } from '@/components/save-template-dialog';
 import { InheritedTraits } from '@/components/inherited-traits';
@@ -249,6 +250,10 @@ function EntityEditor({
   const canComment = useCanComment();
   const type = typeById.get(entity.typeId) ?? FALLBACK_TYPE;
   const updateEntity = useUpdateEntity(world.id, entity.id);
+  // Stat blocks and encounters are wide, so they sit under the summary instead of in the side column.
+  // The GM sees them while a game system is on; anyone else sees a stat block only if it has been
+  // revealed (the server leaves the value out otherwise).
+  const pack = useSystemPack(world.id, canEdit);
   const deleteEntity = useDeleteEntity(world.id);
   const navigate = useNavigate();
 
@@ -386,6 +391,14 @@ function EntityEditor({
   }
 
   const fieldErrors = errors.fields as Record<string, { message?: string }> | undefined;
+  const wideFields = type.fieldSchema.filter(
+    (def) => def.type === 'statBlock' || def.type === 'encounter',
+  );
+  const shownWideFields = wideFields.filter((def) =>
+    canEdit
+      ? pack.data !== undefined && pack.data.system !== 'none'
+      : def.type === 'statBlock' && entity.fields[def.key] != null,
+  );
 
   return (
     <form
@@ -557,6 +570,30 @@ function EntityEditor({
                 placeholder="One or two lines that sum this up. Shown in lists and search."
               />
             </div>
+            {shownWideFields.map((fieldDef) => (
+              <div key={fieldDef.key} className="space-y-1.5">
+                <Label htmlFor={`field-${fieldDef.key}`}>{fieldDef.label}</Label>
+                {fieldDef.revealChapterId ? (
+                  <FieldRevealMark chapterId={fieldDef.revealChapterId} />
+                ) : null}
+                <Controller
+                  control={form.control}
+                  name={`fields.${fieldDef.key}`}
+                  render={({ field }) => (
+                    <FieldRenderer
+                      id={`field-${fieldDef.key}`}
+                      field={fieldDef}
+                      value={field.value}
+                      onChange={field.onChange}
+                      disabled={!canEdit}
+                      invalid={Boolean(fieldErrors?.[fieldDef.key])}
+                      entry={{ id: entity.id, name: entity.name }}
+                    />
+                  )}
+                />
+                <FieldError message={fieldErrors?.[fieldDef.key]?.message} />
+              </div>
+            ))}
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Label>Notes</Label>
@@ -631,34 +668,36 @@ function EntityEditor({
                   <FieldError message={errors[name]?.message} />
                 </div>
               ))}
-              {type.fieldSchema.map((fieldDef) => (
-                <div key={fieldDef.key} className="space-y-1.5">
-                  <Label htmlFor={`field-${fieldDef.key}`}>{fieldDef.label}</Label>
-                  {fieldDef.revealChapterId ? (
-                    <FieldRevealMark chapterId={fieldDef.revealChapterId} />
-                  ) : null}
-                  <Controller
-                    control={form.control}
-                    name={`fields.${fieldDef.key}`}
-                    render={({ field }) => (
-                      <FieldRenderer
-                        id={`field-${fieldDef.key}`}
-                        field={fieldDef}
-                        value={field.value}
-                        onChange={field.onChange}
-                        disabled={!canEdit}
-                        invalid={Boolean(fieldErrors?.[fieldDef.key])}
-                        sell={{
-                          entityId: entity.id,
-                          canSell: !isDirty,
-                          onSold: ({ seller }) => form.reset(toFormValues(seller, type)),
-                        }}
-                      />
-                    )}
-                  />
-                  <FieldError message={fieldErrors?.[fieldDef.key]?.message} />
-                </div>
-              ))}
+              {type.fieldSchema
+                .filter((def) => !wideFields.includes(def))
+                .map((fieldDef) => (
+                  <div key={fieldDef.key} className="space-y-1.5">
+                    <Label htmlFor={`field-${fieldDef.key}`}>{fieldDef.label}</Label>
+                    {fieldDef.revealChapterId ? (
+                      <FieldRevealMark chapterId={fieldDef.revealChapterId} />
+                    ) : null}
+                    <Controller
+                      control={form.control}
+                      name={`fields.${fieldDef.key}`}
+                      render={({ field }) => (
+                        <FieldRenderer
+                          id={`field-${fieldDef.key}`}
+                          field={fieldDef}
+                          value={field.value}
+                          onChange={field.onChange}
+                          disabled={!canEdit}
+                          invalid={Boolean(fieldErrors?.[fieldDef.key])}
+                          sell={{
+                            entityId: entity.id,
+                            canSell: !isDirty,
+                            onSold: ({ seller }) => form.reset(toFormValues(seller, type)),
+                          }}
+                        />
+                      )}
+                    />
+                    <FieldError message={fieldErrors?.[fieldDef.key]?.message} />
+                  </div>
+                ))}
               <div className="space-y-1.5">
                 <Label htmlFor="visibility">Visibility</Label>
                 <NativeSelect id="visibility" {...form.register('visibility')} disabled={!canEdit}>

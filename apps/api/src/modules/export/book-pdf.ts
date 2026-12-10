@@ -5,8 +5,11 @@ import {
   describeFieldValue,
   formatDate,
   legalNotices,
+  readStatBlock,
   richTextToBlocks,
   safeName,
+  statBlockFeatureSections,
+  statBlockSections,
   toWinAnsi,
   type BookSettings,
   type ManuscriptBlock,
@@ -18,6 +21,7 @@ import { badRequest } from '../../errors';
 import sharp from '../../lib/sharp';
 import { fullPath } from '../gallery/files';
 import { collect, fontFor } from './pdf';
+import { worldUsesSrd } from '../system-pack/service';
 import { exportWorld } from './service';
 
 /*
@@ -432,8 +436,12 @@ async function loadCover(worldId: string, imageId: string | null, data: WorldExp
 export async function buildBookPdf(
   db: DbOrTx,
   worldId: string,
-  settings: BookSettings,
+  requested: BookSettings,
 ): Promise<{ filename: string; data: Buffer; skipped: number; entries: number }> {
+  // A world with creatures from the SRD always carries the SRD 5.2.1 attribution on the Legal page.
+  const settings: BookSettings = (await worldUsesSrd(db, worldId))
+    ? { ...requested, licences: { ...requested.licences, srd52: true } }
+    : requested;
   const data = await exportWorld(db, worldId, settings.audience);
   const byId = new Map(data.entities.map((entry) => [entry.id, entry]));
   const chosen = [...new Set(settings.entryIds)].flatMap((id) => {
@@ -596,6 +604,7 @@ export async function buildBookPdf(
         return h;
       };
       const details: { label: string; value: string }[] = [];
+      const statBlockBoxes: Draw[] = [];
       if (type) {
         if (entry.startDay !== null) {
           details.push({ label: type.startLabel, value: formatDate(calendar, entry.startDay) });
@@ -604,6 +613,22 @@ export async function buildBookPdf(
           details.push({ label: type.endLabel, value: formatDate(calendar, entry.endDay) });
         }
         for (const field of type.fieldSchema) {
+          if (field.type === 'statBlock') {
+            // A stat block is printed in full, in boxes of its own after the details.
+            const block = readStatBlock(entry.fields[field.key]);
+            if (block) {
+              statBlockBoxes.push(
+                detailsDraw(
+                  statBlockSections(block).map((row) => ({ label: row.label, value: row.text })),
+                  look,
+                ),
+                ...statBlockFeatureSections(block).map((section) =>
+                  detailsDraw([{ label: section.label, value: section.text }], look),
+                ),
+              );
+            }
+            continue;
+          }
           const value = describeFieldValue(entry.fields[field.key]);
           if (value) details.push({ label: field.label, value });
         }
@@ -617,6 +642,7 @@ export async function buildBookPdf(
       flow.place(title);
       if (entry.aliases.length > 0 || entry.summary) flow.place(intro);
       if (details.length > 0) flow.place(detailsDraw(details, look));
+      for (const box of statBlockBoxes) flow.place(box);
       flow.placeAll(richTextToBlocks(entry.body));
       flow.y += 8;
       // A running header names the chapter on every page of it.

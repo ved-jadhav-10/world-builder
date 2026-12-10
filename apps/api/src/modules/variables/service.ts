@@ -2,6 +2,7 @@ import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import {
   conditionsIn,
   conditionVariables,
+  isPackVariableName,
   MAX_VARIABLES_PER_WORLD,
   normalizeVariableValue,
   parseCondition,
@@ -82,9 +83,11 @@ export async function listVariables(db: DbOrTx, worldId: string): Promise<Variab
       .orderBy(asc(sql`lower(${worldVariables.name})`)),
     usageByName(db, worldId),
   ]);
-  const known = new Set(rows.map((row) => row.name.toLowerCase()));
+  // The switches of a game system pack share this table but are not the GM's variables.
+  const own = rows.filter((row) => !isPackVariableName(row.name));
+  const known = new Set(own.map((row) => row.name.toLowerCase()));
   return {
-    variables: rows.map((row) => toVariable(row, used.get(row.name.toLowerCase()) ?? 0)),
+    variables: own.map((row) => toVariable(row, used.get(row.name.toLowerCase()) ?? 0)),
     missing: [...used]
       .filter(([name]) => !known.has(name))
       .map(([name, entryCount]) => ({ name, entryCount }))
@@ -97,7 +100,7 @@ async function getRow(db: DbOrTx, worldId: string, id: string): Promise<Row> {
     .select()
     .from(worldVariables)
     .where(and(eq(worldVariables.id, id), eq(worldVariables.worldId, worldId)));
-  if (!row) throw notFound('Variable');
+  if (!row || isPackVariableName(row.name)) throw notFound('Variable');
   return row;
 }
 

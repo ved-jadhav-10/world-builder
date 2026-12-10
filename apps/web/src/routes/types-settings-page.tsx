@@ -21,6 +21,7 @@ import {
   useRelationshipTypes,
   useUpdateEntityType,
 } from '@/api/queries';
+import { useSystemPack } from '@/api/system-pack-queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EntityIcon } from '@/components/entity-icon';
 import { ENTITY_ICONS } from '@/lib/entity-icons';
@@ -30,6 +31,9 @@ import { Badge } from '@/components/ui/misc';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
+
+/** Field types that belong to a game system pack. */
+const SYSTEM_PACK_FIELD_TYPES: readonly FieldType[] = ['statBlock', 'encounter'];
 
 const COLORS = [
   '#e11d48',
@@ -98,7 +102,10 @@ function TypeEditor({
   type: EntityType | null;
   onDone: (typeId?: string) => void;
 }) {
-  const { world } = useWorld();
+  const { world, canEdit, audience } = useWorld();
+  // Stat block and Encounter fields are offered only while a game system is on (or already used here).
+  const pack = useSystemPack(world.id, canEdit && audience === 'gm');
+  const packOn = pack.data !== undefined && pack.data.system !== 'none';
   const createType = useCreateEntityType(world.id);
   const updateType = useUpdateEntityType(world.id);
   const deleteType = useDeleteEntityType(world.id);
@@ -267,9 +274,18 @@ function TypeEditor({
                   aria-label="Field type"
                   className="w-auto"
                   value={field.type}
-                  onChange={(e) => patchField(index, { type: e.target.value as FieldType })}
+                  onChange={(e) => {
+                    const next = e.target.value as FieldType;
+                    // A new stat block field starts GM-only; the GM can reveal it on purpose.
+                    patchField(
+                      index,
+                      next === 'statBlock' ? { type: next, gmOnly: true } : { type: next },
+                    );
+                  }}
                 >
-                  {FIELD_TYPES.map((t) => (
+                  {FIELD_TYPES.filter(
+                    (t) => !SYSTEM_PACK_FIELD_TYPES.includes(t) || packOn || t === field.type,
+                  ).map((t) => (
                     <option key={t} value={t}>
                       {FIELD_TYPE_LABELS[t]}
                     </option>

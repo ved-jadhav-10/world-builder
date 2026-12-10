@@ -16,6 +16,7 @@ import {
 import { makeBook, saveBlob } from '@/api/book-queries';
 import { useImages } from '@/api/gm-queries';
 import { useEntityIndex, useTags } from '@/api/queries';
+import { useSystemPack } from '@/api/system-pack-queries';
 import { BookLegalPanel } from '@/components/book-legal-panel';
 import { Button } from '@/components/ui/button';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
@@ -32,6 +33,8 @@ import { useWorld } from '@/lib/world-context';
  */
 export function BookPage() {
   const { world, base, canEdit, types, typeById } = useWorld();
+  // Adding SRD monsters puts the SRD notice on the Legal page whatever is ticked.
+  const pack = useSystemPack(world.id, canEdit);
   const index = useEntityIndex(world.id);
   const tags = useTags(world.id);
   const images = useImages(world.id);
@@ -401,7 +404,11 @@ export function BookPage() {
         </div>
       </section>
 
-      <BookLegalPanel value={choices.licences} onChange={(licences) => set({ licences })} />
+      <BookLegalPanel
+        value={choices.licences}
+        onChange={(licences) => set({ licences })}
+        srdLocked={pack.data?.usesSrd === true}
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <Button

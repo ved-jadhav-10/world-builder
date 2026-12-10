@@ -102,3 +102,7 @@ export * from './book-legal';
 export * from './collab-doc';
 export * from './foundry-html';
 export * from './foundry';
+export * from './stat-block';
+export * from './encounter';
+export * from './system-pack';
+export * from './srd-monsters';

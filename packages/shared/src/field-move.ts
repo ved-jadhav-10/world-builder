@@ -1,4 +1,9 @@
-import { buildFieldValuesSchema, describeFieldValue, parseFieldValues } from './fields';
+import {
+  buildFieldValuesSchema,
+  describeFieldValue,
+  isGmOnlyField,
+  parseFieldValues,
+} from './fields';
 import type { RichTextDoc } from './schemas/entity';
 import type { FieldDefinition, FieldType } from './schemas/entity-type';
 import { SECRET_BLOCK_NODE, SPOILER_BLOCK_NODE } from './secret-blocks';
@@ -14,7 +19,15 @@ import { SECRET_BLOCK_NODE, SPOILER_BLOCK_NODE } from './secret-blocks';
 export type FieldMapping = Record<string, string | null>;
 
 const TEXT_LIKE: readonly FieldType[] = ['text', 'long_text', 'date'];
-const LIST_KINDS: readonly FieldType[] = ['palette', 'abilities', 'qa', 'inventory', 'links'];
+const LIST_KINDS: readonly FieldType[] = [
+  'palette',
+  'abilities',
+  'qa',
+  'inventory',
+  'links',
+  'statBlock',
+  'encounter',
+];
 
 /**
  * Can a value of one kind be put in a field of another? The same kind always can. Anything can be
@@ -43,8 +56,8 @@ const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
  * after the move shows it to no one, so it never does.)
  */
 export function exposesValue(field: FieldDefinition, targetField: FieldDefinition): boolean {
-  if (targetField.gmOnly) return false;
-  if (field.gmOnly) return true;
+  if (isGmOnlyField(targetField)) return false;
+  if (isGmOnlyField(field)) return true;
   return (
     field.revealChapterId !== undefined && field.revealChapterId !== targetField.revealChapterId
   );

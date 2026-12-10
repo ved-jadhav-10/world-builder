@@ -69,7 +69,10 @@ function ProgressionForm({
   const { data: links = [] } = useEntityRelationships(world.id, entity.id);
   const { data: relTypes = [] } = useRelationshipTypes(world.id);
 
-  const unused = type.fieldSchema.filter((f) => !(f.key in fields));
+  // Stat blocks and encounters are edited on the entry, not changed in steps.
+  const unused = type.fieldSchema.filter(
+    (f) => !(f.key in fields) && f.type !== 'statBlock' && f.type !== 'encounter',
+  );
   const placed = anchor === 'scene' ? sceneId !== '' : day !== null;
   const busy = create.isPending || update.isPending;
 

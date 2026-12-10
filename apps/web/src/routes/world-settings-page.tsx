@@ -16,6 +16,7 @@ import {
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { DiscordSettingsCard } from '@/components/discord-settings-card';
 import { ImportNotesCard } from '@/components/import-notes-card';
+import { SystemPackCard } from '@/components/system-pack-card';
 import { ManuscriptExportDialog } from '@/components/manuscript-export-dialog';
 import { Button } from '@/components/ui/button';
 import { WikiSettingsCard } from '@/components/wiki-settings-card';
@@ -146,6 +147,8 @@ export function WorldSettingsPage() {
           </Button>
         </section>
       ) : null}
+
+      <SystemPackCard />
 
       <WikiSettingsCard />
 

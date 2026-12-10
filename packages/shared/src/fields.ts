@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { Audience } from './audience';
+import { encounterSchema, readEncounter } from './encounter';
 import { idSchema } from './schemas/common';
+import { readStatBlock, statBlockSchema, statBlockSummary } from './stat-block';
 import type { FieldDefinition } from './schemas/entity-type';
 
 /** How many colours a palette holds. */
@@ -120,6 +122,10 @@ function valueSchemaFor(field: FieldDefinition): z.ZodType {
       return z.array(shopItemSchema).max(100);
     case 'links':
       return z.array(labelledLinkSchema).max(40);
+    case 'statBlock':
+      return statBlockSchema;
+    case 'encounter':
+      return encounterSchema;
   }
 }
 
@@ -130,6 +136,17 @@ function valueSchemaFor(field: FieldDefinition): z.ZodType {
 export function describeFieldValue(value: unknown): string {
   if (value === null || value === undefined || value === '') return '';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'object' && !Array.isArray(value)) {
+    // A stat block or an encounter: one line, so it fits a list or a search result.
+    const block = readStatBlock(value);
+    if (block) return statBlockSummary(block);
+    const encounter = readEncounter(value);
+    if (encounter) {
+      const creatures = encounter.creatures.reduce((sum, item) => sum + item.count, 0);
+      return `${creatures} ${creatures === 1 ? 'creature' : 'creatures'}, party of ${encounter.party.length}`;
+    }
+    return '';
+  }
   if (!Array.isArray(value)) return String(value);
   const parts = value.flatMap((item): string[] => {
     if (typeof item === 'string') return [item];
@@ -192,9 +209,16 @@ export function parseFieldValues(
   );
 }
 
+/**
+ * Whether only the GM may see a field: the ones marked so, and an encounter (it names the
+ * creatures the GM plans to use, so it is the GM's whatever the flag says).
+ */
+export const isGmOnlyField = (field: FieldDefinition): boolean =>
+  field.gmOnly === true || field.type === 'encounter';
+
 /** The keys of fields only the GM may see. */
 export function gmOnlyFieldKeys(fieldSchema: readonly FieldDefinition[]): string[] {
-  return fieldSchema.filter((field) => field.gmOnly).map((field) => field.key);
+  return fieldSchema.filter(isGmOnlyField).map((field) => field.key);
 }
 
 /**
@@ -207,7 +231,7 @@ export function fieldSchemaFor(
 ): FieldDefinition[] {
   if (audience === 'gm') return [...fieldSchema];
   return fieldSchema
-    .filter((field) => !field.gmOnly)
+    .filter((field) => !isGmOnlyField(field))
     .map(({ revealChapterId: _chapter, ...field }) => field);
 }
 

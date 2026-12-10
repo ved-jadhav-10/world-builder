@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isReservedConditionWord, type VariableValue, type VariableValues } from '../conditions';
 import { idSchema } from './common';
+import { isPackVariableName } from '../system-pack';
 
 /*
  * World variables: flags and numbers the GM sets for the whole world (`war_started` = yes,
@@ -30,6 +31,9 @@ export const variableNameSchema = z
     VARIABLE_NAME_PATTERN,
     'Use a simple name: letters, numbers and underscores, starting with a letter (up to 40), like war_started',
   )
+  .refine((name) => !isPackVariableName(name), {
+    message: 'Names that start with two underscores are kept for the app. Pick another',
+  })
   .refine((name) => !isReservedConditionWord(name), {
     message:
       'That word is used to write conditions (and, or, not, true, false, yes, no). Pick another',

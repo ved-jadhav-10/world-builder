@@ -15,11 +15,13 @@ function Check({
   id,
   checked,
   onChange,
+  disabled,
   children,
 }: {
   id: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -29,6 +31,7 @@ function Check({
         type="checkbox"
         className="mt-1"
         checked={checked}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
       />
       <span>{children}</span>
@@ -52,12 +55,15 @@ const blankOrc = (): BookOrcWork => ({ title: '', copyright: '', author: '' });
 export function BookLegalPanel({
   value,
   onChange,
+  srdLocked = false,
 }: {
   value: BookLicences;
   onChange: (next: BookLicences) => void;
+  /** The world has SRD monsters added, so the SRD 5.2 notice is always printed. */
+  srdLocked?: boolean;
 }) {
   const set = (patch: Partial<BookLicences>) => onChange({ ...value, ...patch });
-  const notices = legalNotices(value);
+  const notices = legalNotices(srdLocked ? { ...value, srd52: true } : value);
 
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5">
@@ -70,9 +76,15 @@ export function BookLegalPanel({
       </div>
 
       <div className="space-y-2">
-        <Check id="lic-srd52" checked={value.srd52} onChange={(srd52) => set({ srd52 })}>
+        <Check
+          id="lic-srd52"
+          checked={value.srd52 || srdLocked}
+          disabled={srdLocked}
+          onChange={(srd52) => set({ srd52 })}
+        >
           Material from the <strong>D&amp;D System Reference Document 5.2</strong> (published as
           5.2.1), under Creative Commons Attribution 4.0
+          {srdLocked ? ' (always on: this world has SRD monsters in it)' : ''}
         </Check>
         <Check id="lic-srd51" checked={value.srd51} onChange={(srd51) => set({ srd51 })}>
           Material from the <strong>D&amp;D System Reference Document 5.1</strong>, under Creative

@@ -1,12 +1,14 @@
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { VISIBILITIES, type EntitySort, type Visibility } from '@atlas/shared';
+import { CREATURE_TYPE_KEY, VISIBILITIES, type EntitySort, type Visibility } from '@atlas/shared';
 import { useEntityList, useTags } from '@/api/queries';
+import { useSystemPack } from '@/api/system-pack-queries';
 import { BulkPanel, SelectButton } from '@/components/bulk-bar';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityRow } from '@/components/entity-row';
 import { SavedFiltersBar } from '@/components/saved-filters-bar';
+import { SrdDialog } from '@/components/srd-dialog';
 import { NewEntityDialog } from '@/components/new-entity-dialog';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/inputs';
@@ -105,6 +107,12 @@ export function EntityListPage() {
   const { typeKey = '' } = useParams();
   const { world, typeByKey, canEdit, audience } = useWorld();
   const type = typeByKey.get(typeKey);
+  // "Add monsters from the SRD" belongs on the Creature list, for the GM, while a game system is on.
+  const pack = useSystemPack(
+    world.id,
+    canEdit && audience === 'gm' && typeKey === CREATURE_TYPE_KEY,
+  );
+  const offerSrd = pack.data !== undefined && pack.data.system !== 'none';
   const [sort, setSort] = useState<EntitySort>('name');
   const [tagId, setTagId] = useState('');
   const [visibility, setVisibility] = useState<Visibility | ''>('');
@@ -146,14 +154,19 @@ export function EntityListPage() {
           </div>
         </div>
         {canEdit ? (
-          <NewEntityDialog
-            typeId={type.id}
-            trigger={
-              <Button>
-                <Plus /> New {type.name.toLowerCase()}
-              </Button>
-            }
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {offerSrd ? (
+              <SrdDialog trigger={<Button variant="outline">Add monsters from the SRD</Button>} />
+            ) : null}
+            <NewEntityDialog
+              typeId={type.id}
+              trigger={
+                <Button>
+                  <Plus /> New {type.name.toLowerCase()}
+                </Button>
+              }
+            />
+          </div>
         ) : null}
       </div>
 
