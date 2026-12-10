@@ -261,6 +261,8 @@ export async function countWikiView(
           eq(entities.worldId, world.id),
           eq(entities.visibility, 'public'),
           isNull(entities.deletedAt),
+          // An entry held back until a chapter is not readable from the start, so it is not counted.
+          isNull(entities.revealNodeId),
         ),
       );
     if (!entry) return false;

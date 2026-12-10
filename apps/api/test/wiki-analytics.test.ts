@@ -185,8 +185,27 @@ describe('counting wiki readers', () => {
     });
     const trashed = gone.json<Entity>();
     await gm.api.delete(`${gm.w}/entities/${trashed.id}`);
+    // Public, but held back until a chapter: not readable from the start, so not counted.
+    const book = (
+      await gm.api.post(`${gm.w}/manuscript/nodes`, { kind: 'book', title: 'Book' })
+    ).json<{ id: string }>();
+    const chapter = (
+      await gm.api.post(`${gm.w}/manuscript/nodes`, {
+        kind: 'chapter',
+        title: 'Later',
+        parentId: book.id,
+      })
+    ).json<{ id: string }>();
+    const held = await gm.api.post(`${gm.w}/entities`, {
+      typeId: gm.typeId('character'),
+      name: 'Held back',
+      visibility: 'public',
+      revealNodeId: chapter.id,
+    });
+    expect(held.statusCode, held.body).toBe(201);
+    const gated = held.json<Entity>();
 
-    for (const target of [tam.id, trashed.id, other.mira.id, randomUUID()]) {
+    for (const target of [tam.id, trashed.id, gated.id, other.mira.id, randomUUID()]) {
       expect(await view(slug, { kind: 'entry', target })).toBe(204);
     }
     expect(await view(slug, { kind: 'entry' })).toBe(204);
