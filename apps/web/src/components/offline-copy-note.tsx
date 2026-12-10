@@ -76,7 +76,7 @@ export function OfflineCopyNote({ live }: { live: CopyHolder }) {
       role="alert"
       className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
     >
-      <p className="min-w-0 flex-1">
+      <p className="min-w-[14rem] flex-1">
         Your offline text was kept separately. This text was changed somewhere else while you were
         away, or you can no longer edit it, so what you wrote offline was not merged in.
       </p>

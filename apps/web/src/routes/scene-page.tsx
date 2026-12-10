@@ -730,7 +730,7 @@ function SceneWorkspace({
             role="alert"
             className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
           >
-            <p className="min-w-0 flex-1">
+            <p className="min-w-[14rem] flex-1">
               This scene was changed somewhere else, for example restored from its history. You have
               text here that is not saved yet, so nothing is saved until you choose.
             </p>

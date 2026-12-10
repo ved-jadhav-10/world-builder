@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { MAX_JOURNAL_LENGTH } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import { useJournal, usePlayerJournals, useSaveJournal } from '@/api/journal-queries';
 import { Textarea } from '@/components/ui/inputs';
 import { Spinner } from '@/components/ui/misc';
+import { journalToSave } from '@/lib/journal-save';
 import { useDebounced } from '@/lib/use-debounced';
 import { useWorld } from '@/lib/world-context';
 
@@ -14,23 +15,33 @@ function MyNotes({ entityId }: { entityId: string }) {
   const save = useSaveJournal(world.id, entityId);
   const [text, setText] = useState('');
   const loaded = useRef(false);
-  const saved = useRef('');
+  // Null after a failed save, so the next change (or unmount) sends the text again.
+  const saved = useRef<string | null>('');
+  // What is in the box. Set only by loading and by typing, so it is never a stale blank.
+  const latest = useRef('');
 
   useEffect(() => {
     if (data && !loaded.current) {
       loaded.current = true;
       saved.current = data.body;
+      latest.current = data.body;
       setText(data.body);
     }
   }, [data]);
 
-  const settled = useDebounced(text, 800);
-  useEffect(() => {
-    if (!loaded.current || settled === saved.current) return;
-    const sent = settled;
+  const flush = useEffectEvent(() => {
+    const sent = journalToSave(loaded.current, latest.current, saved.current);
+    if (sent === null) return;
     saved.current = sent;
-    save.mutate(sent, { onError: () => (saved.current = '\u0000') });
-  }, [settled, save]);
+    save.mutate(sent, { onError: () => (saved.current = null) });
+  });
+
+  // Save a moment after typing stops, and once more when the box goes away with text waiting. The
+  // debounced copy only says when to look; what is sent comes from `latest`, so the blank it
+  // starts as can never be saved over a note that has just loaded.
+  const settled = useDebounced(text, 800);
+  useEffect(() => flush(), [settled]);
+  useEffect(() => () => flush(), []);
 
   if (isPending) return <Spinner />;
   if (error) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
@@ -48,7 +59,10 @@ function MyNotes({ entityId }: { entityId: string }) {
         value={text}
         maxLength={MAX_JOURNAL_LENGTH}
         rows={4}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          latest.current = event.target.value;
+          setText(event.target.value);
+        }}
         placeholder="What your character knows or suspects about this. Only you and the GM can read it."
       />
       <p className="text-xs text-muted-foreground" aria-live="polite">

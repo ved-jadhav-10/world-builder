@@ -14,6 +14,7 @@ import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { useSession } from '@/lib/auth-client';
 import { companionPath, readLastCompanionWorld, writeLastCompanionWorld } from '@/lib/companion';
 import { worldManifest } from '@/lib/companion-manifest';
+import { useRaiseToasts } from '@/lib/toast-offset';
 import { useCompanionFight, useCompanionHandouts } from '@/lib/use-companion';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
@@ -70,6 +71,7 @@ export function CompanionPage() {
   const handouts = useCompanionHandouts();
   const fight = useCompanionFight();
   useWorldManifest(world);
+  useRaiseToasts();
 
   const userId = session?.user.id;
   useEffect(() => {
@@ -102,7 +104,7 @@ export function CompanionPage() {
         <OfflineIndicator />
         <Link
           to={base}
-          className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground underline"
+          className="inline-flex min-h-14 items-center px-2 text-sm text-muted-foreground underline"
         >
           Full app
         </Link>

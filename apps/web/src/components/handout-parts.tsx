@@ -38,7 +38,13 @@ export function HandoutViewer({ handout, onClose }: { handout: Handout; onClose:
 }
 
 /** Shows a handout to the players, or takes it back. Only for people who can edit. */
-export function HandoutRevealButton({ handout }: { handout: Handout }) {
+export function HandoutRevealButton({
+  handout,
+  className,
+}: {
+  handout: Handout;
+  className?: string;
+}) {
   const { world } = useWorld();
   const update = useUpdateHandout(world.id);
   const revealed = isRevealed(handout.visibility);
@@ -46,6 +52,7 @@ export function HandoutRevealButton({ handout }: { handout: Handout }) {
     <Button
       size="sm"
       variant={revealed ? 'outline' : 'default'}
+      className={className}
       disabled={update.isPending}
       onClick={() =>
         update.mutate(

@@ -137,7 +137,7 @@ function CharacterPicker({ onDone }: { onDone: () => void }) {
           placeholder="Find a character"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
-          className="h-12 text-base"
+          className="h-14 text-base"
         />
       ) : null}
       {list.isPending ? (
@@ -176,7 +176,7 @@ function CharacterPicker({ onDone }: { onDone: () => void }) {
         </ul>
       )}
       {mine.id ? (
-        <Button variant="outline" className="h-12 w-full text-base" onClick={onDone}>
+        <Button variant="outline" className="h-14 w-full text-base" onClick={onDone}>
           Keep my current character
         </Button>
       ) : null}
@@ -192,9 +192,11 @@ function CharacterSheet({ entityId, onChange }: { entityId: string; onChange: ()
     return (
       <EmptyState title="That character is not available">
         It was deleted, or it is no longer shared with you.
-        <Button className="mt-4 h-12 text-base" onClick={onChange}>
-          Choose again
-        </Button>
+        <div className="mt-4">
+          <Button className="h-14 w-full text-base" onClick={onChange}>
+            Choose again
+          </Button>
+        </div>
       </EmptyState>
     );
   }
@@ -231,12 +233,12 @@ function CharacterSheet({ entityId, onChange }: { entityId: string; onChange: ()
       ) : null}
       {entity.body ? <RichTextView doc={entity.body} className="text-base" /> : null}
       <div className="flex flex-col gap-2 pt-2">
-        <Button asChild variant="outline" className="h-12 text-base">
+        <Button asChild variant="outline" className="h-14 text-base">
           <Link to={`${base}/e/${entity.id}`}>
             <ExternalLink /> Open the full entry
           </Link>
         </Button>
-        <Button variant="ghost" className="h-12 text-base" onClick={onChange}>
+        <Button variant="ghost" className="h-14 text-base" onClick={onChange}>
           This is not my character
         </Button>
       </div>
@@ -321,7 +323,7 @@ export function HandoutsTab({ data }: { data: CompanionHandouts }) {
               </button>
               {isGm ? (
                 <div className="border-t px-3 py-2">
-                  <HandoutRevealButton handout={handout} />
+                  <HandoutRevealButton handout={handout} className="h-14 w-full text-base" />
                 </div>
               ) : null}
             </li>
@@ -406,17 +408,17 @@ export function DiceTab() {
           maxLength={200}
           spellCheck={false}
           autoCapitalize="none"
-          className="h-12 text-base"
+          className="h-14 text-base"
         />
         <Button
           type="submit"
-          className="h-12 px-6 text-base"
+          className="h-14 px-6 text-base"
           disabled={pending || !expression.trim() || !online}
         >
           Roll
         </Button>
       </form>
-      <label className="flex min-h-11 items-center gap-3 text-base">
+      <label className="flex min-h-14 items-center gap-3 text-base">
         <input
           type="checkbox"
           checked={secret}
@@ -583,7 +585,7 @@ export function NotesTab() {
                     <JournalPanel entityId={note.entityId} />
                     <Link
                       to={`/w/${world.slug}/e/${note.entityId}`}
-                      className="inline-flex min-h-11 items-center gap-1.5 text-primary underline"
+                      className="inline-flex min-h-14 items-center gap-1.5 text-primary underline"
                     >
                       <ExternalLink className="size-4" /> Open the entry
                     </Link>
