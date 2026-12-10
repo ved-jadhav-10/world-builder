@@ -205,9 +205,9 @@ export interface CopyOptions {
  * Never copied, whatever the choice: members and invites, the trail of who joined or left,
  * comments and notifications, players' journals, Discord webhooks, saved history of entries and
  * scenes, the roll log, each person's own GM screen, saved filters, writing goals and sprints, where
- * each reader has got to in the wiki, the
+ * each reader has got to in the wiki, the wiki's reader counts, followers and their notices, the
  * checker's dismissed findings (their keys name entries), the public wiki settings (the copy starts
- * with the wiki off and no password), the trash, and anything marked as the sample.
+ * with the wiki off, no password and off the discover page), the trash, and anything marked as the sample.
  *
  * Every id is new, and every pointer inside the copied rows is moved onto the new ids; a pointer to
  * something that was not copied is dropped. The rows go in one transaction and the files are

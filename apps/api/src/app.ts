@@ -18,6 +18,7 @@ import { revisionRoutes } from './modules/revisions/routes';
 import { eventRoutes } from './modules/events/routes';
 import { handoutRoutes } from './modules/handouts/routes';
 import { wikiRoutes, wikiSettingsRoutes } from './modules/wiki/routes';
+import { wikiPublishingRoutes } from './modules/wiki/publishing-routes';
 import { webhookRoutes } from './modules/webhooks/routes';
 import { variableRoutes } from './modules/variables/routes';
 import { systemPackRoutes } from './modules/system-pack/routes';
@@ -197,6 +198,7 @@ export async function buildApp(
   await app.register(accountRoutes, { prefix: '/api/account' });
   // The reader wiki is the one part of the API that needs no account.
   await app.register(wikiRoutes, { prefix: '/api/wiki' });
+  await app.register(wikiPublishingRoutes, { prefix: '/api' });
   await app.register(worldCollectionRoutes, { prefix: '/api/worlds' });
   await app.register(worldScopedRoutes, { prefix: '/api/worlds/:worldId' });
 

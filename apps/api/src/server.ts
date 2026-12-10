@@ -1,9 +1,10 @@
 import { rm } from 'node:fs/promises';
 import { buildApp } from './app';
-import { sql } from './db/client';
+import { db, sql } from './db/client';
 import { env } from './env';
 import { uploadsDir } from './modules/atlas/files';
 import { resumeTiling } from './modules/atlas/tiling';
+import { startWikiDigestJob } from './modules/wiki/follow';
 
 const app = await buildApp({ logger: { level: env.isProduction ? 'info' : 'debug' } });
 
@@ -20,3 +21,6 @@ await rm(uploadsDir(), { recursive: true, force: true });
 await app.listen({ host: env.API_HOST, port: env.API_PORT });
 // Maps that were mid-tiling when the server last stopped start over.
 await resumeTiling(app.log);
+// The emailed summary for people following public wikis (in this process; see modules/wiki/follow).
+// Its timer does not keep the process alive, so shutting down needs no extra step.
+startWikiDigestJob(db, app.log);

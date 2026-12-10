@@ -302,6 +302,13 @@
       "when": 1797094532059,
       "tag": "0042_scale_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797094532060,
+      "tag": "0043_wiki_publishing",
+      "breakpoints": true
     }
   ]
 }

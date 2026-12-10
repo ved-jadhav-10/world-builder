@@ -35,6 +35,10 @@ export const limits = {
   wikiRead: limit(300, '1 minute'),
   /** A wiki map's tiles: panning and zooming asks for dozens at once. */
   wikiTile: limit(1500, '1 minute'),
+  /** A wiki page telling the server it was opened (the reader count); one per page shown. */
+  wikiView: limit(240, '1 minute'),
+  /** Following, unfollowing and the emailed summary's unsubscribe link. */
+  wikiFollow: limit(60, '10 minutes'),
   /** Trying a wiki's password: slows down guessing. */
   wikiUnlock: limit(10, '10 minutes'),
 };

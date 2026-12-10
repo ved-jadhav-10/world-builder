@@ -4,10 +4,13 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
   idSchema,
+  wikiFollowInputSchema,
   wikiProgressSchema,
   wikiSaveProgressSchema,
   wikiSettingsSchema,
+  wikiStatsQuerySchema,
   wikiUnlockSchema,
+  wikiViewSchema,
   type WikiLocked,
 } from '@atlas/shared';
 import { auth } from '../../auth';
@@ -19,6 +22,8 @@ import { limits } from '../../lib/rate-limits';
 import { currentWorldId, requireRole } from '../../plugins/auth-guard';
 import { readTile, readThumbnail } from '../atlas/service';
 import { readImage } from '../gallery/service';
+import { countWikiView, wikiStats, wikiViewBuffer } from './analytics';
+import { followState, followWiki } from './follow';
 import {
   checkWikiPassword,
   getSavedProgress,
@@ -49,11 +54,18 @@ export const wikiSettingsRoutes: FastifyPluginAsyncZod = async (app) => {
     '/wiki-settings',
     { onRequest: requireRole('editor'), schema: { body: wikiSettingsSchema } },
     async (request) => {
-      if (request.body.enabled && !env.publicWikis) {
+      if ((request.body.enabled || request.body.listed) && !env.publicWikis) {
         throw forbidden('Public wikis are switched off on this server');
       }
       return updateWikiSettings(db, currentWorldId(request), request.body);
     },
+  );
+
+  // World settings › Reader wiki › Readers. Counts only, never anything about a reader.
+  app.get(
+    '/wiki-stats',
+    { onRequest: requireRole('editor'), schema: { querystring: wikiStatsQuerySchema } },
+    async (request) => wikiStats(db, currentWorldId(request), request.query.days),
   );
 };
 
@@ -111,6 +123,10 @@ const mapCache = (world: WorldRow, fogged: boolean) =>
 
 /** The public reader wiki. No session: anyone with the address (and the password, if set). */
 export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
+  // Page views are counted in memory and written every few seconds; stopping writes what is left.
+  wikiViewBuffer.start();
+  app.addHook('onClose', async () => wikiViewBuffer.stop());
+
   app.get(
     '/:slug',
     { config: limits.wikiRead, schema: { params: slugParams, querystring: progressQuery } },
@@ -205,6 +221,48 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
         .header('content-type', 'image/webp')
         .header('cache-control', mapCache(world, true))
         .send(image);
+    },
+  );
+
+  // A page of the wiki says it was shown. Nothing is stored about the reader; see analytics.ts.
+  // It always answers 204 (even when the visit is not counted), so the answer tells nothing.
+  app.post(
+    '/:slug/view',
+    { config: limits.wikiView, schema: { params: slugParams, body: wikiViewSchema } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      await countWikiView(db, world, request.body, {
+        ip: request.ip,
+        userAgent: request.headers['user-agent'],
+        userId: await readerId(request),
+        optedOut: request.headers.dnt === '1' || request.headers['sec-gpc'] === '1',
+      });
+      return reply.status(204).send();
+    },
+  );
+
+  // Following the wiki, for a signed-in person who is not in the world. Unfollowing, and the
+  // emailed summary's switch, are under /api/me/wiki-follows so they work at any time.
+  app.get(
+    '/:slug/follow',
+    { config: limits.wikiRead, schema: { params: slugParams } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      return followState(db, world, await readerId(request));
+    },
+  );
+
+  app.put(
+    '/:slug/follow',
+    { config: limits.wikiFollow, schema: { params: slugParams, body: wikiFollowInputSchema } },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      const userId = await readerId(request);
+      if (!userId) throw unauthorized();
+      return followWiki(db, world, userId, request.body);
     },
   );
 

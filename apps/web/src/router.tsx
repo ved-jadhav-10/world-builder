@@ -32,6 +32,9 @@ export const router = createBrowserRouter([
       { path: '/reset-password', element: <ResetPasswordPage /> },
       // An invite link works for visitors too: it asks them to sign in or up, then brings them back.
       { path: '/join/:token', element: <JoinPage /> },
+      // The list of worlds whose owners chose to be found, and the link in the daily summary email.
+      { path: '/discover', lazy: () => import('@/routes/discover-page') },
+      { path: '/unsubscribe/:token', lazy: () => import('@/routes/unsubscribe-page') },
       // A world's public reader wiki: no account needed.
       {
         path: '/wiki/:slug',
@@ -80,6 +83,7 @@ export const router = createBrowserRouter([
               Component: (await import('@/routes/companion-page')).CompanionStart,
             }),
           },
+          { path: '/following', lazy: () => import('@/routes/following-page') },
           {
             path: '/w/:slug',
             element: <WorldLayout />,

@@ -73,6 +73,8 @@ export const worlds = pgTable('worlds', {
   wikiPasswordHash: text('wiki_password_hash'),
   wikiIntro: text('wiki_intro').notNull().default(''),
   wikiShowChapterTitles: boolean('wiki_show_chapter_titles').notNull().default(false),
+  /** On the public discover page (modules/wiki/discover): opt-in, open wikis without a password only. */
+  wikiListed: boolean('wiki_listed').notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
   deletedAt: deletedAt(),
@@ -1158,4 +1160,87 @@ export const worldVariables = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('world_variables_world_name_uq').on(t.worldId, sql`lower(${t.name})`)],
+);
+
+/**
+ * Page views of a world's public wiki, counted a day at a time (UTC) for each page. Nothing about
+ * a reader is kept: no address, no browser, no identifier, only how many times a page was opened.
+ * `target` is an entry's or map's id, or empty for the front page, timeline, connections and the
+ * list of maps. It has no foreign key, so a deleted entry's past counts stay in the totals.
+ * Rows older than 400 days are deleted.
+ */
+export const wikiViews = pgTable(
+  'wiki_views',
+  {
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    day: date('day', { mode: 'string' }).notNull(),
+    kind: text('kind').notNull(),
+    target: text('target').notNull().default(''),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.worldId, t.day, t.kind, t.target] })],
+);
+
+/** A rough count of different readers each day. A number only: the readers behind it are not kept. */
+export const wikiVisitors = pgTable(
+  'wiki_visitors',
+  {
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    day: date('day', { mode: 'string' }).notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.worldId, t.day] })],
+);
+
+/**
+ * Someone who follows a world's public wiki. Followers are not members: they can read only what
+ * the public wiki shows. The owner sees how many there are, never who. `seenAt` is when they last
+ * cleared their notifications; `lastDigestAt` is when the last summary email went out.
+ */
+export const wikiFollows = pgTable(
+  'wiki_follows',
+  {
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    emailDigest: boolean('email_digest').notNull().default(false),
+    seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
+    lastDigestAt: timestamp('last_digest_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.worldId, t.userId] }),
+    index('wiki_follows_user_idx').on(t.userId),
+  ],
+);
+
+/**
+ * An entry that has just become readable on the public wiki, for the people following it. One row
+ * for each entry (not for each follower), written by a trigger on `entities` whenever an entry
+ * turns public, loses its chapter gate or comes back from the Trash while the world has
+ * followers. It holds no text: the name is read when it is listed, and only if the entry is still
+ * public, live and not held back, so a later change to private takes effect at once.
+ */
+export const wikiUpdates = pgTable(
+  'wiki_updates',
+  {
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    entityId: uuid('entity_id')
+      .notNull()
+      .references(() => entities.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.worldId, t.entityId] }),
+    index('wiki_updates_world_idx').on(t.worldId, t.createdAt),
+  ],
 );

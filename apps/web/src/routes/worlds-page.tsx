@@ -1,4 +1,4 @@
-import { Check, Globe, Mail, Plus, X } from 'lucide-react';
+import { BellRing, Check, Globe, Mail, Plus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
@@ -6,6 +6,7 @@ import { ROLE_LABELS, type Invitation, type JoinResult, type WorldCopyMode } fro
 import { errorMessage } from '@/api/client';
 import { useAnswerInvitation, useInvitations } from '@/api/member-queries';
 import { useCopyWorld, useCreateWorld, useWorlds } from '@/api/queries';
+import { useWikiUnreadCount } from '@/api/wiki-publishing-queries';
 import { AmbienceControl } from '@/components/ambience-control';
 import { Brand } from '@/components/brand';
 import { Button } from '@/components/ui/button';
@@ -290,6 +291,29 @@ function InvitationsSection() {
   );
 }
 
+/** A line to the wikis this person follows, with how many entries are new. */
+function FollowingLink() {
+  const unread = useWikiUnreadCount();
+  const count = unread.data?.count ?? 0;
+  return (
+    <p className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+      <Link
+        to="/following"
+        className="inline-flex items-center gap-2 font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+      >
+        <BellRing className="size-4" /> Wikis you follow
+        {count > 0 ? <Badge>{count} new</Badge> : null}
+      </Link>
+      <Link
+        to="/discover"
+        className="font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+      >
+        Discover worlds
+      </Link>
+    </p>
+  );
+}
+
 export function WorldsPage() {
   const { data: worlds, isPending } = useWorlds();
 
@@ -325,6 +349,8 @@ export function WorldsPage() {
         </div>
 
         <InvitationsSection />
+
+        <FollowingLink />
 
         <div className="mt-8">
           {isPending ? (

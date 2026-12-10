@@ -120,6 +120,8 @@ function toSettings(world: WorldRow): WikiSettings {
     intro: world.wikiIntro,
     showChapterTitles: world.wikiShowChapterTitles,
     hasPassword: world.wikiPasswordHash !== null,
+    // Listing needs an open wiki without a password; anything else reads as "not listed".
+    listed: world.wikiListed && world.wikiEnabled && world.wikiPasswordHash === null,
     available: env.publicWikis,
   };
 }
@@ -142,11 +144,26 @@ export async function updateWikiSettings(
   worldId: string,
   input: WikiSettingsInput,
 ): Promise<WikiSettings> {
-  await worldRow(db, worldId);
+  const current = await worldRow(db, worldId);
   const password =
     input.password === undefined
       ? {}
       : { wikiPasswordHash: input.password === '' ? null : await hashWikiPassword(input.password) };
+  // The discover page is for open wikis anyone can read: closing the wiki or locking it with a
+  // password takes the world off the page, and it cannot be put on while either is so.
+  const enabled = input.enabled ?? current.wikiEnabled;
+  const locked =
+    'wikiPasswordHash' in password
+      ? password.wikiPasswordHash !== null
+      : current.wikiPasswordHash !== null;
+  if (input.listed === true && (!enabled || locked)) {
+    throw badRequest(
+      !enabled
+        ? 'Open the wiki before listing it on the discover page'
+        : 'A wiki with a password cannot be listed on the discover page',
+    );
+  }
+  const listed = !enabled || locked ? false : (input.listed ?? current.wikiListed);
   const [row] = await db
     .update(worlds)
     .set({
@@ -156,6 +173,7 @@ export async function updateWikiSettings(
         ? {}
         : { wikiShowChapterTitles: input.showChapterTitles }),
       ...password,
+      wikiListed: listed,
     })
     .where(eq(worlds.id, worldId))
     .returning();

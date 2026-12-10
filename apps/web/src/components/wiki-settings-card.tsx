@@ -1,5 +1,6 @@
 import { BookOpen, Copy, ExternalLink } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { hasRole } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
@@ -130,6 +131,36 @@ export function WikiSettingsCard() {
                   <span className="block text-muted-foreground">
                     Off, readers pick “Chapter 7”. On, they see its title too, which can give things
                     away.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-primary"
+                  checked={data.listed}
+                  disabled={update.isPending || data.hasPassword}
+                  onChange={(event) =>
+                    change(
+                      { listed: event.target.checked },
+                      event.target.checked
+                        ? 'Listed on the discover page'
+                        : 'Taken off the discover page',
+                    )
+                  }
+                />
+                <span>
+                  <span className="font-medium">List this world on the discover page</span>
+                  <span className="block text-muted-foreground">
+                    Shows its name, description, a picture, how many entries it has and when it last
+                    changed on a public page where anyone can find it, once it has an entry that is
+                    Public. Off by default, and not possible with a password. Closing the wiki or
+                    setting a password takes it off again.{' '}
+                    <Link to="/discover" className="underline underline-offset-4">
+                      See the page
+                    </Link>
+                    .
                   </span>
                 </span>
               </label>

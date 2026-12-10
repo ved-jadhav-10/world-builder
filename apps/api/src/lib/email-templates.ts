@@ -84,3 +84,45 @@ export function inviteEmail(
       "The link was made for you, so please don't forward it. If you weren't expecting this, you can ignore it.",
   });
 }
+
+export interface WikiDigestSection {
+  worldName: string;
+  /** The wiki's front page. */
+  wikiUrl: string;
+  /** Names of entries the public can read, newest first. */
+  names: string[];
+  /** How many more there are beyond the names shown. */
+  more: number;
+  /** Stops the emails for this wiki; works without signing in. */
+  unsubscribeUrl: string;
+}
+
+/** The daily summary for someone following one or more public wikis. */
+export function wikiDigestEmail(to: string, sections: WikiDigestSection[]): Mail {
+  const only = sections.length === 1 ? sections[0]! : null;
+  const subject = only ? `New in ${only.worldName}` : 'New in the wikis you follow';
+  const textParts = sections.map((section) => {
+    const lines = section.names.map((name) => `  - ${name}`);
+    if (section.more > 0) lines.push(`  - and ${section.more} more`);
+    return `${section.worldName}\n${lines.join('\n')}\nRead it: ${section.wikiUrl}\nStop these emails: ${section.unsubscribeUrl}`;
+  });
+  const text = `New in the wikis you follow on Atlas & Ink.\n\n${textParts.join('\n\n')}\n\nAtlas & Ink`;
+  const htmlParts = sections
+    .map((section) => {
+      const items = section.names.map((name) => `<li>${escapeHtml(name)}</li>`);
+      if (section.more > 0) items.push(`<li>and ${section.more} more</li>`);
+      return `<h2 style="font-size:20px;margin:28px 0 8px">${escapeHtml(section.worldName)}</h2>
+<ul style="font-size:16px;line-height:1.6;padding-left:20px;margin:0">${items.join('')}</ul>
+<p style="margin:16px 0"><a href="${escapeHtml(section.wikiUrl)}" style="background:#7a3e1d;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-family:Arial,sans-serif;font-size:14px">Read the wiki</a></p>
+<p style="font-family:Arial,sans-serif;font-size:12px;color:#6b6258;margin:0"><a href="${escapeHtml(section.unsubscribeUrl)}" style="color:#6b6258">Stop these emails for ${escapeHtml(section.worldName)}</a></p>`;
+    })
+    .join('\n');
+  const html = `<!doctype html>
+<html><body style="margin:0;background:#f6f3ee;font-family:Georgia,serif;color:#241f1a">
+<div style="max-width:480px;margin:0 auto;padding:32px 20px">
+<p style="font-size:18px;line-height:1.5">New in the wikis you follow.</p>
+${htmlParts}
+<p style="font-family:Arial,sans-serif;font-size:13px;color:#6b6258;margin-top:32px">Atlas &amp; Ink</p>
+</div></body></html>`;
+  return { to, subject, text, html };
+}

@@ -90,7 +90,8 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **Public reader wiki** of a world's public entries, with an optional **password** for beta readers; AI crawlers asked to stay out (M49). Off in production until `PUBLIC_WIKIS=true`. The timeline came in M59, maps in M61 and the relationship graph in M68. Still to do: a password per page, server-side rendering for search engines.
 - [x] **Progression-driven spoiler-safe wiki:** readers say which chapter they have reached and see every entry, name and link as it stood then (M49). A signed-in reader's place is remembered on their account (M79).
 - [x] **Export only what players can see:** the JSON and Markdown exports take an audience (players, readers or the public) and hold only what that audience can see (M43). The story-bible PDF follows the same choice, and the manuscript exports can leave out secret blocks for beta readers (M58).
-- [ ] **Later publishing:** per-world analytics, white-label, followers and notifications, featured worlds, challenges and prompts [v2]; custom domains, supporter tiers, a reading storefront [v3].
+- [x] **Publishing:** per-world reader counts, followers with notices and an email summary, a discover page (M96).
+- [ ] **Later publishing:** white-label, featured worlds, challenges and prompts [v2]; custom domains, supporter tiers, a reading storefront [v3].
 
 ## G. Collaboration and platform
 

@@ -657,6 +657,7 @@ export function LandingPage() {
           <a href="#atlas">Atlas</a>
           <a href="#codex">Codex</a>
           <a href="#manuscript">Manuscript</a>
+          <Link to="/discover">Discover worlds</Link>
           <Link to="/sign-up">Start a world</Link>
         </p>
         <p className="credits">

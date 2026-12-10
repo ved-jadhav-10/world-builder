@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   Link,
   Outlet,
+  useLocation,
   useNavigate,
   useOutletContext,
   useParams,
@@ -26,12 +27,14 @@ import {
   WikiLockedError,
   type WikiHomeData,
 } from '@/api/wiki-queries';
+import { reportWikiView } from '@/api/wiki-publishing-queries';
 import { BrandMark } from '@/components/brand';
 import { EntityIcon } from '@/components/entity-icon';
 import { RichTextView } from '@/components/rich-text-view';
 import { Button } from '@/components/ui/button';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
 import { PageSpinner } from '@/components/ui/misc';
+import { WikiFollowButton } from '@/components/wiki-follow-button';
 import { WikiGraphView } from '@/components/wiki-graph-view';
 import { MapTransitionStage } from '@/components/atlas/map-transition-stage';
 import { WikiMapViewer } from '@/components/wiki-map-view';
@@ -149,6 +152,21 @@ export function WikiLayout() {
   const { slug = '' } = useParams();
   const { progress, set: setProgress, signedIn, waiting } = useProgress(slug);
   const home = useWikiHome(slug, progress, !waiting);
+  const { pathname } = useLocation();
+  const shown = Boolean(home.data);
+
+  // Tells the server which page was opened, for the owner's reader count: a kind of page and an
+  // entry or map id, nothing about the reader. Once per page shown, after the wiki has opened.
+  useEffect(() => {
+    if (!shown) return;
+    const rest = pathname.replace(`/wiki/${slug}`, '').split('/').filter(Boolean);
+    const [part, id] = rest;
+    if (!part) reportWikiView(slug, { kind: 'home' });
+    else if (part === 'e' && id) reportWikiView(slug, { kind: 'entry', target: id });
+    else if (part === 'maps') reportWikiView(slug, { kind: 'map', ...(id ? { target: id } : {}) });
+    else if (part === 'timeline') reportWikiView(slug, { kind: 'timeline' });
+    else if (part === 'connections') reportWikiView(slug, { kind: 'graph' });
+  }, [shown, slug, pathname]);
 
   useEffect(() => {
     if (home.data) document.title = `${home.data.world.name}: a reader's wiki`;
@@ -193,6 +211,9 @@ export function WikiLayout() {
           <Link to={href()} className="font-serif text-3xl font-medium leading-tight">
             {world.name}
           </Link>
+          <div className="mt-2">
+            <WikiFollowButton slug={slug} />
+          </div>
         </div>
         {chapters.length ? (
           <div className="space-y-1">

@@ -22,6 +22,7 @@ import { SystemPackCard } from '@/components/system-pack-card';
 import { ImportScrivenerCard } from '@/components/import-scrivener-card';
 import { ManuscriptExportDialog } from '@/components/manuscript-export-dialog';
 import { Button } from '@/components/ui/button';
+import { WikiReadersCard } from '@/components/wiki-readers-card';
 import { WikiSettingsCard } from '@/components/wiki-settings-card';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { useWorld } from '@/lib/world-context';
@@ -154,6 +155,8 @@ export function WorldSettingsPage() {
       <SystemPackCard />
 
       <WikiSettingsCard />
+
+      <WikiReadersCard />
 
       <DiscordSettingsCard />
 

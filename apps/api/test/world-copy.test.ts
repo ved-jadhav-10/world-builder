@@ -99,6 +99,10 @@ const NEVER_COPIED = [
   'writing_sprints',
   'continuity_dismissals',
   'reader_progress',
+  'wiki_views',
+  'wiki_visitors',
+  'wiki_follows',
+  'wiki_updates',
 ];
 const ACCOUNT_TABLES = ['user', 'session', 'account', 'verification'];
 

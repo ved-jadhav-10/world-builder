@@ -39,6 +39,8 @@ export const wikiSettingsSchema = z.object({
   showChapterTitles: z.boolean().optional(),
   /** A new password; an empty string removes it; leave out to keep the current one. */
   password: z.string().max(200).optional(),
+  /** List the world on the public discover page. Only while the wiki is open and has no password. */
+  listed: z.boolean().optional(),
 });
 export type WikiSettingsInput = z.infer<typeof wikiSettingsSchema>;
 
@@ -49,6 +51,8 @@ export interface WikiSettings {
   intro: string;
   showChapterTitles: boolean;
   hasPassword: boolean;
+  /** Whether the world is on the discover page (always false while closed or password-protected). */
+  listed: boolean;
   /** False when the server has public wikis switched off altogether. */
   available: boolean;
 }
