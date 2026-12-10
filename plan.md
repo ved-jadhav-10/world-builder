@@ -1075,6 +1075,17 @@ A writer on a train keeps writing a scene or an entry's article with no connecti
 - **Verified:** unit tests for the stat block numbers, dice parsing, XP budgets and the monster data; 17 API tests for the pack switch, roles and every audience path (player, reader, preview, wiki, search, the player book PDF); full suites.
 - **Limits:** Pathfinder (ORC) and Daggerheart are not done. Stat blocks are not searchable. Progressions cannot target stat block or encounter fields.
 
+## Milestone 91 (Import from Scrivener and Homebrewery): done
+
+- **Scrivener projects become books:** choose a .scriv folder or a zip of one (Scrivener 2 and 3). The Draft becomes a book: folders become parts and chapters, documents become scenes, with their text, formatting and synopsis (as the scene's summary). Scrivener 1 is refused with a plain message.
+- **Notes are kept and never leak:** a scene's notes, inline annotations and footnotes go in a GM-only block at the end of the scene, so a reader's copy leaves them out, and they are not counted as words.
+- **Research becomes entries:** Research, Characters and Places become GM-only entries, by group, and the person picks the type for each group or leaves it out. Labels, status and keywords become tags. The Trash is never imported; pictures, PDFs and web pages are skipped and counted.
+- **Homebrewery brews become entries:** paste the text or choose a .md or .txt file (a link is never fetched). A brew is cut at page breaks, at headings, both, or not at all. Note and descriptive boxes become quotes, stat-block lines keep their labels, and tables become aligned text. Pictures are listed in the preview and never linked, and all HTML is stripped.
+- **Safe by construction:** a pure RTF reader with depth and size caps, an XML reader that never expands entities, and zips checked before unpacking (a list of allowed names, no path escapes, caps on file size, total size and count, no zip inside a zip).
+- **Server:** `POST /import/manuscript` takes up to 300 nodes in one transaction, for editors in the GM view only, rate-limited, placement-checked against the same rules as making a node by hand, and scoped to the world.
+- **Verified:** tests against four real MIT-licensed Scrivener projects (three Scrivener 3 for Mac, one Scrivener 2 for Windows; sources in the fixtures' README), and hand-written Homebrewery samples in the documented V3 syntax; 13 API tests for the route; full suites.
+- **Limits:** notes, annotations and footnotes were read from the format's documentation and tested with hand-made input, since no licensed real project has them; no real brew was tested. Up to 3,000 manuscript nodes, 1,500 entries, 3 MB of brew text, 20 MB a file and 120 MB a project. Not done: World Anvil and Campfire, word targets, nested lists in RTF, tables as tables, character styles, Homebrewery variables, Scrivener snapshots.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

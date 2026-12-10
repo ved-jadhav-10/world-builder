@@ -104,7 +104,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 
 ## H. Integrations
 
-- [ ] **Importers** [v1]. Markdown notes and Obsidian vaults import as entries with their links (M51); Notion exports and Word or Google Docs documents too, with properties going into the type's fields (M53); Kanka campaign exports too (M56). Still to do, building first whichever the research's interviews say users most want to leave: World Anvil (needs a real export file), Campfire, Scrivener, Homebrewery. (vvd already imports from World Anvil, Obsidian, Notion, Google Docs and Word.)
+- [ ] **Importers** [v1]. Markdown notes and Obsidian vaults import as entries with their links (M51); Notion exports and Word or Google Docs documents too, with properties going into the type's fields (M53); Kanka campaign exports too (M56). Scrivener projects and Homebrewery brews too (M91). Still to do, building first whichever the research's interviews say users most want to leave: World Anvil (needs a real export file), Campfire. (vvd already imports from World Anvil, Obsidian, Notion, Google Docs and Word.)
 - [x] **Discord webhooks** (handouts shown, shared rolls, and entries or session recaps posted by the GM) (M64); a **Discord bot** for lore lookups and table rolls [v2].
 - [x] **Foundry VTT module** (journal entries, scenes with pins as notes, rollable tables; GM and audience copies) (M87).
 - [ ] **VTT exports, still open:** Foundry actor packs, an Owlbear extension, Roll20 handouts [v2].

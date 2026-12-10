@@ -29,6 +29,8 @@ export const limits = {
   graph: limit(60, '1 minute'),
   /** An export reads the whole world. */
   export: limit(6, '10 minutes'),
+  /** A manuscript import arrives in batches, each one writing up to 300 items. */
+  import: limit(60, '10 minutes'),
   /** Reading a public wiki; counted by address, since readers have no account. */
   wikiRead: limit(300, '1 minute'),
   /** A wiki map's tiles: panning and zooming asks for dozens at once. */

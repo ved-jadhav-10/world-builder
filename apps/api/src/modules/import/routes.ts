@@ -2,18 +2,26 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import {
   entityCreateSchema,
+  manuscriptImportSchema,
   markdownImportSchema,
   mapProperties,
   markdownLinksSchema,
   matchTypeKey,
   parseMarkdownNote,
   withPropertyList,
+  type ManuscriptImportResult,
   type MarkdownImportResult,
 } from '@atlas/shared';
 import { db } from '../../db/client';
 import { entities, relationships, relationshipTypes } from '../../db/schema';
 import { limits } from '../../lib/rate-limits';
-import { currentUser, currentWorldId, requireRole } from '../../plugins/auth-guard';
+import {
+  currentUser,
+  currentWorldId,
+  requireAudience,
+  requireRole,
+} from '../../plugins/auth-guard';
+import { importManuscript } from '../manuscript/import';
 import { createEntity } from '../entities/service';
 import { listEntityTypes } from '../entity-types/service';
 import { createRelationshipType } from '../relationships/service';
@@ -95,6 +103,18 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       return result;
     },
+  );
+
+  // A manuscript is the author's own workspace, so, like reading it, only the GM's view brings one in.
+  app.post(
+    '/import/manuscript',
+    {
+      onRequest: [requireRole('editor'), requireAudience('gm')],
+      config: limits.import,
+      schema: { body: manuscriptImportSchema },
+    },
+    async (request): Promise<ManuscriptImportResult> =>
+      importManuscript(db, currentWorldId(request), request.body.nodes),
   );
 
   app.post(

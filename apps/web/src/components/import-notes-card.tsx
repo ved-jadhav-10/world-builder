@@ -2,37 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FolderInput, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
-import {
-  MAX_IMPORT_NOTES,
-  parseMarkdownNote,
-  type DocxSplit,
-  type MarkdownImportResult,
-} from '@atlas/shared';
+import { parseMarkdownNote, type DocxSplit, type MarkdownImportResult } from '@atlas/shared';
 import { api, errorMessage } from '@/api/client';
-import { readImportFiles, type ImportNote } from '@/lib/import-files';
+import { readImportFiles } from '@/lib/import-files';
+import { noteBatches } from '@/lib/import-batches';
 import { Button } from '@/components/ui/button';
 import { Label, NativeSelect } from '@/components/ui/inputs';
 import { useWorld } from '@/lib/world-context';
-
-/** A request stays well under the server's size limit. */
-const BATCH_BYTES = 1_200_000;
-function batches(notes: ImportNote[]): ImportNote[][] {
-  const out: ImportNote[][] = [];
-  let current: ImportNote[] = [];
-  let size = 0;
-  for (const note of notes) {
-    const bytes = note.content.length * 2 + note.path.length + 40;
-    if (current.length && (size + bytes > BATCH_BYTES || current.length >= MAX_IMPORT_NOTES)) {
-      out.push(current);
-      current = [];
-      size = 0;
-    }
-    current.push(note);
-    size += bytes;
-  }
-  if (current.length) out.push(current);
-  return out;
-}
 
 /** World settings › Import: bring a folder of Markdown notes (an Obsidian vault, say) in as entries. */
 export function ImportNotesCard() {
@@ -96,7 +72,7 @@ export function ImportNotesCard() {
         ignored: read.ignored,
         warnings: read.warnings,
       };
-      const groups = batches(notes);
+      const groups = noteBatches(notes);
       for (const [index, group] of groups.entries()) {
         setBusy(`Making entries… (${index + 1} of ${groups.length})`);
         const part = await api<MarkdownImportResult>(
