@@ -48,6 +48,8 @@ export const combatantSchema = z
     conditions: z.array(z.string().trim().min(1).max(40)).max(MAX_CONDITIONS).default([]),
     /** A pinned character or monster entry this combatant came from. */
     entityId: idSchema.nullable().default(null),
+    /** Kept out of the order players are shown (an ambush, a monster not yet met). */
+    hidden: z.boolean().optional(),
   })
   .refine((c) => c.hp === null || c.maxHp === null || c.hp <= c.maxHp, {
     path: ['hp'],
@@ -115,6 +117,8 @@ export const gmWidgetSchema = z.discriminatedUnion('type', [
     combatants: z.array(combatantSchema).max(MAX_COMBATANTS).default([]),
     round: z.number().int().min(1).max(999).default(1),
     turn: z.number().int().min(0).max(MAX_COMBATANTS).default(0),
+    /** Players may see the order (names, rolls and whose turn), never HP or conditions. */
+    shareWithPlayers: z.boolean().optional(),
   }),
   z.object({
     ...base,

@@ -22,6 +22,7 @@ import {
   NotebookPen,
   PenLine,
   ScrollText,
+  Smartphone,
   Search,
   Settings,
   ShieldCheck,
@@ -61,6 +62,7 @@ import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { OfflineIndicator } from '@/components/offline-watcher';
 import { UserMenu } from '@/components/user-menu';
 import { PreviewBanner, ViewAsSwitcher } from '@/components/view-as-switcher';
+import { isCompanionPath } from '@/lib/companion';
 import { isHandoutTablePath } from '@/lib/handout-table';
 import { isPopoutPath } from '@/lib/popout';
 import { useWorldShortcuts } from '@/lib/use-shortcuts';
@@ -234,6 +236,7 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
   const play: NavEntry[] = [
     { to: `${base}/quests`, label: 'Quests', icon: ScrollText },
     ...(gm ? [{ to: `${base}/screen`, label: 'GM screen', icon: LayoutDashboard }] : []),
+    ...(atTable ? [{ to: `${base}/companion`, label: 'At the table', icon: Smartphone }] : []),
     ...(atTable
       ? [
           { to: `${base}/sessions`, label: 'Sessions', icon: NotebookPen },
@@ -411,6 +414,15 @@ export function WorldLayout() {
   }
   // The table view of a handout is the handout and nothing else, for a shared screen.
   if (isHandoutTablePath(pathname, ctx.base)) {
+    return (
+      <WorldContext.Provider value={ctx}>
+        <Outlet />
+        {ctx.previewing && viewAs ? <PreviewBanner audience={viewAs} /> : null}
+      </WorldContext.Provider>
+    );
+  }
+  // The phone companion has a frame of its own (tabs along the bottom) instead of the sidebar.
+  if (isCompanionPath(pathname, ctx.base)) {
     return (
       <WorldContext.Provider value={ctx}>
         <Outlet />

@@ -1,5 +1,12 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { gmScreenSchema, type GmScreen, type GmScreenInput, type GmWidget } from '@atlas/shared';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import {
+  gmScreenSchema,
+  playerInitiative,
+  type GmScreen,
+  type GmScreenInput,
+  type GmWidget,
+  type SharedInitiative,
+} from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
 import { entities, gmScreens } from '../../db/schema';
 import { summaryColumns, toSummary } from '../entities/service';
@@ -50,4 +57,28 @@ export async function saveGmScreen(
       set: { widgets, updatedAt: new Date() },
     });
   return { widgets, entries: await resolveEntries(db, worldId, widgets) };
+}
+
+/**
+ * The initiative order a GM has chosen to show the players, or null. A world can have several
+ * GMs, each with their own screen; the one most recently saved that shares an initiative widget
+ * wins. Only what `playerInitiative` lets through leaves here: no HP, conditions or hidden names.
+ */
+export async function getSharedInitiative(
+  db: DbOrTx,
+  worldId: string,
+): Promise<SharedInitiative | null> {
+  const rows = await db
+    .select({ widgets: gmScreens.widgets })
+    .from(gmScreens)
+    .where(eq(gmScreens.worldId, worldId))
+    .orderBy(desc(gmScreens.updatedAt));
+  for (const { widgets } of rows) {
+    for (const widget of widgets) {
+      if (widget.type !== 'initiative') continue;
+      const shared = playerInitiative(widget);
+      if (shared) return shared;
+    }
+  }
+  return null;
 }

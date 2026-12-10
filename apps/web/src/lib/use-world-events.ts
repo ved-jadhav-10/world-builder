@@ -51,7 +51,13 @@ interface Refetch {
 const KEYS: Record<string, (worldId: string) => Refetch[]> = {
   handouts: (worldId) => [{ key: ['handouts', worldId] }],
   rolls: (worldId) => [{ key: ['rolls', worldId] }],
-  activity: (worldId) => [{ key: ['activity', worldId] }],
+  // Any change this person may see. An open entry asks again too, so a page with nothing unsaved
+  // takes what was changed in another browser (see entry-remote.ts for the page with edits).
+  // The hint is already limited to those who could see the change, and what the entry request
+  // answers is still decided by the server for this person: a hidden entry is a 404.
+  activity: (worldId) => [{ key: ['activity', worldId] }, { key: ['entities', worldId, 'one'] }],
+  // The order of play the GM shares changed (sent to the GM side and players only).
+  initiative: (worldId) => [{ key: ['initiative', worldId] }],
   // A world variable changed: text that depends on it reads differently now. The GM's variable
   // list and every open article, board card and list of entries ask again; what each person gets
   // is still decided by the server for them. The hint carries no name or value.

@@ -73,6 +73,13 @@ export const router = createBrowserRouter([
         element: <RequireAuth />,
         children: [
           { path: '/account', lazy: () => import('@/routes/account-page') },
+          // Where the installed phone app starts: the world used last (see lib/companion.ts).
+          {
+            path: '/companion',
+            lazy: async () => ({
+              Component: (await import('@/routes/companion-page')).CompanionStart,
+            }),
+          },
           {
             path: '/w/:slug',
             element: <WorldLayout />,
@@ -111,6 +118,8 @@ export const router = createBrowserRouter([
               { path: 'boards', lazy: () => import('@/routes/boards-page') },
               { path: 'boards/:boardId', lazy: () => import('@/routes/board-page') },
               { path: 'handouts', lazy: () => import('@/routes/handouts-page') },
+              // The phone-sized "At the table" view, with no sidebar.
+              { path: 'companion', lazy: () => import('@/routes/companion-page') },
               // One handout alone and large, for a screen the table can see (GM only).
               {
                 path: 'handouts/:handoutId/table',

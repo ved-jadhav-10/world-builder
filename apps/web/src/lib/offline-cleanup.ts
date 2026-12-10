@@ -1,3 +1,4 @@
+import { clearCompanionPrefs } from '@/lib/companion';
 import { cachesToDrop, META_CACHE } from '@/lib/offline-keys';
 import { forgetCachedUser, readOwner, writeOwner } from '@/lib/offline-session';
 import { kvClear } from '@/lib/offline-kv';
@@ -29,6 +30,8 @@ async function deleteCaches(names: (all: string[]) => string[]) {
 export async function clearOfflineData(): Promise<void> {
   forgetCachedUser();
   writeOwner(null);
+  // The character chosen for the table companion and which handouts were opened.
+  clearCompanionPrefs();
   await Promise.all([
     kvClear(),
     allRoomDbs().then((rooms) => Promise.all(rooms.map(deleteRoomDb))),

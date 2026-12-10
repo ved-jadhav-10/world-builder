@@ -4,7 +4,10 @@ import {
   SHELL_CACHE_PREFIX,
   TILE_CACHE_PREFIX,
   cachesToDrop,
+  copyKey,
+  copyKeyPrefix,
   draftKey,
+  parseCopyKey,
   roomKey,
   tileCacheName,
 } from './offline-keys';
@@ -48,5 +51,29 @@ describe('cachesToDrop', () => {
 
   it('never touches caches that are not ours', () => {
     expect(cachesToDrop(['workbox-x', 'atlas-shell-abc'], null)).toEqual([]);
+  });
+});
+
+describe('kept-copy keys', () => {
+  const key = (user: string, doc: string) => copyKey(roomKey(user, doc));
+
+  it('are found by one person’s prefix and read back into the document they name', () => {
+    expect(key('u1', 'scene:abc').startsWith(copyKeyPrefix('u1'))).toBe(true);
+    expect(parseCopyKey(key('u1', 'scene:abc'), 'u1')).toEqual({
+      docName: 'scene:abc',
+      kind: 'scene',
+      id: 'abc',
+    });
+    expect(parseCopyKey(key('u1', 'entity:e-1'), 'u1')?.kind).toBe('entity');
+    expect(parseCopyKey(key('u1', 'note:x'), 'u1')?.kind).toBe('other');
+  });
+
+  it('never read another person’s copy, nor something that is not a copy key', () => {
+    expect(parseCopyKey(key('u2', 'scene:abc'), 'u1')).toBeNull();
+    // A prefix of someone else’s id is not the same person.
+    expect(parseCopyKey(key('u10', 'scene:abc'), 'u1')).toBeNull();
+    expect(parseCopyKey(`base:${roomKey('u1', 'scene:abc')}`, 'u1')).toBeNull();
+    expect(parseCopyKey(copyKeyPrefix('u1'), 'u1')).toBeNull();
+    expect(parseCopyKey(key('u1', 'scene'), 'u1')).toBeNull();
   });
 });

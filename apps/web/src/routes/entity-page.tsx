@@ -1,5 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRightLeft, BookCopy, ExternalLink, History, Save, Trash2 } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  BookCopy,
+  ExternalLink,
+  History,
+  Save,
+  Trash2,
+  UserCheck,
+  UserRound,
+} from 'lucide-react';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Controller, useForm, type Control, type Resolver } from 'react-hook-form';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -53,9 +62,12 @@ import { useCanComment } from '@/lib/use-can-comment';
 import { timeAgo } from '@/lib/utils';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { hasLiveDraft } from '@/lib/live-rest';
-import { OfflineCopyNote } from '@/components/offline-copy-note';
+import { KeptCopyAlone, KeptCopyNote } from '@/components/offline-copy-note';
+import { companionPath } from '@/lib/companion';
+import { entryRemoteChange } from '@/lib/entry-remote';
 import { liveLabel } from '@/lib/live-phase';
 import { useLiveEditing } from '@/lib/use-live-editing';
+import { useMyCharacter } from '@/lib/use-my-character';
 import { openPopout } from '@/lib/popout';
 import { queryGone } from '@/lib/query-gone';
 import { VISIBILITY_LABELS } from '@/lib/visibility-labels';
@@ -212,6 +224,41 @@ const FALLBACK_TYPE: EntityType = {
 const valueOnly = (onChange: (event: { target: { value: unknown } }) => void) => (value: unknown) =>
   onChange({ target: { value } });
 
+/**
+ * "This is my character": which entry the table companion opens for this person. Kept on this
+ * device only (see lib/companion.ts). Offered on Character entries to players and the GM.
+ */
+function MyCharacterToggle({ entityId, isCharacter }: { entityId: string; isCharacter: boolean }) {
+  const { world, previewing, base } = useWorld();
+  const mine = useMyCharacter(world.id);
+  const atTable = world.role === 'player' || world.role === 'owner' || world.role === 'editor';
+  if (!isCharacter || !atTable || previewing) return null;
+  if (mine.id === entityId) {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 text-foreground">
+          <UserCheck className="size-3.5" /> Your character
+        </span>
+        <Link to={companionPath(base)} className="hover:text-foreground">
+          At the table
+        </Link>
+        <button type="button" className="hover:text-foreground" onClick={() => mine.set(null)}>
+          Not mine
+        </button>
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-1 hover:text-foreground"
+      onClick={() => mine.set(entityId)}
+    >
+      <UserRound className="size-3.5" /> This is my character
+    </button>
+  );
+}
+
 export function EntityPage() {
   const { entityId = '' } = useParams();
   const { world } = useWorld();
@@ -233,7 +280,10 @@ export function EntityPage() {
   if (query.isPending) return <PageSpinner />;
   if (queryGone(query) || !query.data) {
     return (
-      <EmptyState title="Entry not found">It may have been deleted or moved to Trash.</EmptyState>
+      <div className="space-y-4">
+        <EmptyState title="Entry not found">It may have been deleted or moved to Trash.</EmptyState>
+        <KeptCopyAlone docName={`entity:${entityId}`} />
+      </div>
     );
   }
   return (
@@ -295,14 +345,15 @@ function EntityEditor({
   });
   const { isDirty, isSubmitting, errors } = form.formState;
   // The page can open on a kept copy (saved on this device for offline use) that is older than
-  // the server's; when the fresh entry arrives, or it changes elsewhere, a form with no unsaved
-  // changes takes it, so an old copy is never shown or saved back over the new one.
-  const shownVersion = useRef(entity.updatedAt);
-  useEffect(() => {
-    if (entity.updatedAt === shownVersion.current) return;
-    shownVersion.current = entity.updatedAt;
-    if (!form.formState.isDirty) form.reset(toFormValues(entity, type));
-  }, [entity, type, form]);
+  // the server's, and the entry is asked for again when a live hint says the world changed (see
+  // use-world-events.ts). When a fresh version differs from what the form last took, a form with
+  // no unsaved changes takes it, so an old copy is never shown or saved back over the new one; a
+  // form with edits keeps them and offers the new version (see entry-remote.ts).
+  // What the form last took from the server or saved is its default values, which is what a fresh
+  // version is compared with. The judgement is made while rendering and not kept in state; only
+  // "keep my edits" is remembered, by the version it was said about.
+  const [keptEditsFor, setKeptEditsFor] = useState<string | null>(null);
+  const adopt = useCallback((next: Entity) => form.reset(toFormValues(next, type)), [form, type]);
   // Bumped after a restore, so the notes editor reloads its text.
   const [editorKey, setEditorKey] = useState(0);
 
@@ -333,6 +384,17 @@ function EntityEditor({
     },
     true,
   );
+  const incoming = useMemo(() => toFormValues(entity, type), [entity, type]);
+  const taken = form.formState.defaultValues as FormValues | undefined;
+  // A save under way brings the entry back too: that is ours, and the form is reset right after.
+  const change =
+    taken && !updateEntity.isPending
+      ? entryRemoteChange(taken, incoming, isDirty, live.active)
+      : 'same';
+  useEffect(() => {
+    if (change === 'reload') form.reset(incoming);
+  }, [change, incoming, form]);
+  const remote = change === 'ask' && keptEditsFor !== entity.updatedAt ? entity : null;
   const historyBlocks = useCallback(
     (content: unknown) => entityBlocks(content as EntityRevisionContent, type),
     [type],
@@ -356,7 +418,7 @@ function EntityEditor({
       const saved = await updateEntity.mutateAsync(
         (live.active ? withoutBody : values) as EntityUpdateInput,
       );
-      form.reset(toFormValues(saved, type));
+      adopt(saved);
       toast.success('Saved');
     } catch (error) {
       toast.error(errorMessage(error));
@@ -468,7 +530,7 @@ function EntityEditor({
                 : undefined
             }
             onRestored={(restored) => {
-              form.reset(toFormValues(restored as Entity, type));
+              adopt(restored as Entity);
               setEditorKey((key) => key + 1);
             }}
           />
@@ -503,11 +565,39 @@ function EntityEditor({
             }
           />
         ) : null}
+        <MyCharacterToggle entityId={entity.id} isCharacter={type.key === 'character'} />
         <PostToDiscordButton entity={entity} />
         <span className="ml-auto">
           <AsOfControl value={asOf} onChange={onAsOfChange} />
         </span>
       </div>
+
+      {remote ? (
+        <div
+          role="alert"
+          className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          <p className="min-w-0 flex-1">
+            This entry was changed somewhere else. You have edits here that are not saved, so
+            nothing was replaced. Saving now would write over the other version.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <ConfirmDialog
+              trigger={<Button size="sm">Load the new version</Button>}
+              title="Load the new version?"
+              description="Your unsaved edits on this page are thrown away and the version saved elsewhere is shown."
+              confirmLabel="Load it"
+              onConfirm={() => {
+                adopt(remote);
+                setEditorKey((key) => key + 1);
+              }}
+            />
+            <Button size="sm" variant="outline" onClick={() => setKeptEditsFor(remote.updatedAt)}>
+              Keep my edits
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {asOf ? (
         <div className="mt-4">
@@ -631,7 +721,7 @@ function EntityEditor({
                   </span>
                 ) : null}
               </div>
-              {canEdit ? <OfflineCopyNote live={live} /> : null}
+              <KeptCopyNote docName={`entity:${entity.id}`} live={live} />
               <Controller
                 control={form.control}
                 name="body"
@@ -709,7 +799,7 @@ function EntityEditor({
                           sell={{
                             entityId: entity.id,
                             canSell: !isDirty,
-                            onSold: ({ seller }) => form.reset(toFormValues(seller, type)),
+                            onSold: ({ seller }) => adopt(seller),
                           }}
                         />
                       )}

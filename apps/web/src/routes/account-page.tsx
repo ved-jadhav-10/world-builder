@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useAccountDeletionPreview } from '@/api/member-queries';
 import { Brand } from '@/components/brand';
 import { Button } from '@/components/ui/button';
+import { KeptTextCard } from '@/components/kept-text-card';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { FieldError, Input, Label } from '@/components/ui/inputs';
 import { UserMenu } from '@/components/user-menu';
@@ -272,6 +273,7 @@ export function AccountPage() {
         </div>
         <ProfileSection />
         <PasswordSection />
+        <KeptTextCard />
         <DangerSection />
       </main>
     </div>

@@ -9,7 +9,7 @@ import {
   currentWorldId,
   requireRole,
 } from '../../plugins/auth-guard';
-import { getJournal, listJournals, saveJournal } from './service';
+import { getJournal, listJournals, listMyJournals, saveJournal } from './service';
 
 /**
  * Private notes on entries. Players (and everyone above them) keep their own; only the GM can read
@@ -23,6 +23,11 @@ const keepsNotes = async (request: FastifyRequest, reply: FastifyReply) => {
 
 export const journalRoutes: FastifyPluginAsyncZod = async (app) => {
   const params = worldItemParamsSchema;
+
+  // All of the caller's own notes in this world, for a list of them.
+  app.get('/journals', { onRequest: keepsNotes }, async (request) =>
+    listMyJournals(db, currentWorldId(request), currentUser(request).id, currentAudience(request)),
+  );
 
   app.get('/entities/:id/journal', { onRequest: keepsNotes, schema: { params } }, async (request) =>
     getJournal(

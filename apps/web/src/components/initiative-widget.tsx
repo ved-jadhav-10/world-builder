@@ -1,4 +1,4 @@
-import { ChevronRight, Heart, Plus, Shuffle, X } from 'lucide-react';
+import { ChevronRight, Eye, EyeOff, Heart, Plus, Shuffle, X } from 'lucide-react';
 import { useState } from 'react';
 import {
   MAX_COMBATANTS,
@@ -79,6 +79,22 @@ function CombatantRow({
             {combatant.maxHp !== null ? ` / ${combatant.maxHp}` : ''}
           </span>
         ) : null}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-pressed={combatant.hidden === true}
+          aria-label={
+            combatant.hidden
+              ? `${combatant.name} is hidden from players. Show them`
+              : `Hide ${combatant.name} from players`
+          }
+          title={
+            combatant.hidden ? 'Hidden from players' : 'Shown to players when you share the order'
+          }
+          onClick={() => onChange({ ...combatant, hidden: !combatant.hidden })}
+        >
+          {combatant.hidden ? <EyeOff /> : <Eye />}
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -226,6 +242,15 @@ export function InitiativeWidget({
           Clear
         </Button>
       </div>
+      <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={widget.shareWithPlayers === true}
+          onChange={(event) => onChange({ shareWithPlayers: event.target.checked })}
+          className="size-4 accent-primary"
+        />
+        Show the order to players (names, rolls and whose turn; never HP or conditions)
+      </label>
 
       {widget.combatants.length === 0 ? (
         <p className="text-sm text-muted-foreground">

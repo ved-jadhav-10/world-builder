@@ -25,6 +25,8 @@ export const WORLD_EVENT_TYPES = [
   'manuscript',
   // A world variable changed: pages that show text decided by variables ask for it again.
   'variables',
+  // The initiative order the GM shares with players changed (M97). Players and GMs only.
+  'initiative',
 ] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 

@@ -64,6 +64,35 @@ describe('what each live hint asks for again', () => {
     expect(stale(['manuscript', 'another-world', 'scene', 's1'])).toBe(false);
   });
 
+  it('asks for the open entries again on an activity hint, but not the lists or other worlds', () => {
+    const { qc, stale } = cacheWith([
+      ['activity', W],
+      ['entities', W, 'one', 'e1'],
+      ['entities', W, 'list', {}],
+      ['entities', 'another-world', 'one', 'e1'],
+      ['journal', W, 'e1'],
+    ]);
+    refresh(qc, W, 'activity');
+    expect(stale(['activity', W])).toBe(true);
+    expect(stale(['entities', W, 'one', 'e1'])).toBe(true);
+    expect(stale(['entities', W, 'list', {}])).toBe(false);
+    expect(stale(['entities', 'another-world', 'one', 'e1'])).toBe(false);
+    // What a person wrote in their own notes is theirs alone and never changes from outside.
+    expect(stale(['journal', W, 'e1'])).toBe(false);
+  });
+
+  it('asks for the shared initiative on an initiative hint', () => {
+    const { qc, stale } = cacheWith([
+      ['initiative', W],
+      ['handouts', W],
+      ['initiative', 'another-world'],
+    ]);
+    refresh(qc, W, 'initiative');
+    expect(stale(['initiative', W])).toBe(true);
+    expect(stale(['handouts', W])).toBe(false);
+    expect(stale(['initiative', 'another-world'])).toBe(false);
+  });
+
   it('ignores a hint it does not know', () => {
     const { qc, stale } = cacheWith([['activity', W]]);
     refresh(qc, W, 'nonsense');

@@ -15,6 +15,23 @@ export const roomKey = (userId: string, docName: string) => `${ROOM_DB_PREFIX}${
 export const baseKey = (room: string) => `base:${room}`;
 export const copyKey = (room: string) => `copy:${room}`;
 export const roomListKey = (room: string) => `room:${room}`;
+
+/** The start of every kept-copy key of one person (see `parseCopyKey`). */
+export const copyKeyPrefix = (userId: string) => `${copyKey(ROOM_DB_PREFIX)}${userId}:`;
+
+/** What a kept-copy key names: the kind of document and its id, or null if it is not this person's. */
+export function parseCopyKey(
+  key: string,
+  userId: string,
+): { docName: string; kind: 'entity' | 'scene' | 'other'; id: string } | null {
+  const prefix = copyKeyPrefix(userId);
+  if (!key.startsWith(prefix)) return null;
+  const docName = key.slice(prefix.length);
+  const [kind, ...rest] = docName.split(':');
+  const id = rest.join(':');
+  if (!docName || !id) return null;
+  return { docName, kind: kind === 'entity' || kind === 'scene' ? kind : 'other', id };
+}
 export const draftKey = (userId: string, sceneId: string) => `draft:${userId}:scene:${sceneId}`;
 export const queryCacheKey = (userId: string) => `queries:${userId}`;
 

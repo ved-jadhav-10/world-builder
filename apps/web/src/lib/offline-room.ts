@@ -2,7 +2,15 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { COLLAB_FIELD, readGeneration, readRichText, type RichTextDoc } from '@atlas/shared';
 import { kvDelete, kvGet, kvKeys, kvSet } from '@/lib/offline-kv';
-import { baseKey, copyKey, ROOM_DB_PREFIX, roomListKey } from '@/lib/offline-keys';
+import {
+  baseKey,
+  copyKey,
+  copyKeyPrefix,
+  parseCopyKey,
+  ROOM_DB_PREFIX,
+  roomKey,
+  roomListKey,
+} from '@/lib/offline-keys';
 import { hasOfflineEdits } from '@/lib/offline-merge';
 
 /*
@@ -119,6 +127,28 @@ export const readKeptCopy = (room: string) => kvGet<KeptCopy>(copyKey(room));
 export const saveKeptCopy = (room: string, text: RichTextDoc | null) =>
   kvSet(copyKey(room), { text, at: Date.now() } satisfies KeptCopy);
 export const forgetKeptCopy = (room: string) => kvDelete(copyKey(room));
+
+/** A copy set aside on this device, with the document it was written for. */
+export interface KeptCopyListing extends KeptCopy {
+  docName: string;
+  kind: 'entity' | 'scene' | 'other';
+  id: string;
+}
+
+/** Every copy kept on this device for one person, newest first. */
+export async function listKeptCopies(userId: string): Promise<KeptCopyListing[]> {
+  const out: KeptCopyListing[] = [];
+  for (const key of await kvKeys(copyKeyPrefix(userId))) {
+    const parsed = parseCopyKey(key, userId);
+    const copy = parsed ? await kvGet<KeptCopy>(key) : undefined;
+    if (parsed && copy) out.push({ ...copy, ...parsed });
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+/** Forgets one person's kept copy of a document by its name (`entity:<id>`, `scene:<id>`). */
+export const forgetKeptCopyOf = (userId: string, docName: string) =>
+  forgetKeptCopy(roomKey(userId, docName));
 
 /** Every live document's database this device holds, for clearing them all. */
 export async function allRoomDbs(): Promise<string[]> {

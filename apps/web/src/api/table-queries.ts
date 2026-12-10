@@ -3,6 +3,7 @@ import type {
   DiceRollInput,
   Entity,
   RollLogEntry,
+  PlayerRollInput,
   RollTable,
   RollTableCreateInput,
   RollTableSummary,
@@ -83,6 +84,16 @@ export function useRollDice(worldId: string) {
   return useMutation({
     mutationFn: (input: DiceRollInput) =>
       api<RollLogEntry>('POST', `/worlds/${worldId}/dice/roll`, input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: tableKeys.rolls(worldId) }),
+  });
+}
+
+/** A player's own roll: logged for the table, or for the GM alone. */
+export function usePlayerRoll(worldId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PlayerRollInput) =>
+      api<RollLogEntry>('POST', `/worlds/${worldId}/dice/player-roll`, input),
     onSuccess: () => void qc.invalidateQueries({ queryKey: tableKeys.rolls(worldId) }),
   });
 }

@@ -54,7 +54,7 @@ import { HandoutsPanel } from '@/components/handouts-panel';
 import { LinksField } from '@/components/field-lists';
 import { HistoryDialog } from '@/components/history-dialog';
 import { LivePresence } from '@/components/live-presence';
-import { OfflineCopyNote } from '@/components/offline-copy-note';
+import { KeptCopyAlone, KeptCopyNote } from '@/components/offline-copy-note';
 import { MentionHoverLayer } from '@/components/mention-hover-layer';
 import { WordHighlightControl } from '@/components/word-highlight-control';
 import { WritingChip } from '@/components/writing-chip';
@@ -151,7 +151,12 @@ export function ScenePage() {
 
   if (query.isPending || looking) return <PageSpinner />;
   if (queryGone(query) || !query.data) {
-    return <EmptyState title="Scene not found">It may have been deleted.</EmptyState>;
+    return (
+      <div className="space-y-4">
+        <EmptyState title="Scene not found">It may have been deleted.</EmptyState>
+        <KeptCopyAlone docName={`scene:${sceneId}`} />
+      </div>
+    );
   }
   // The shared text is being set up, or live editing was just given up and its replacement is.
   if ((live.wanted && !live.session) || (live.phase === 'paused' && !resting)) {
@@ -718,7 +723,7 @@ function SceneWorkspace({
           </div>
         </div>
 
-        {canEdit ? <OfflineCopyNote live={live} /> : null}
+        <KeptCopyNote docName={`scene:${scene.id}`} live={live} />
 
         {changedElsewhere ? (
           <div

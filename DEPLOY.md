@@ -76,6 +76,8 @@ serves the pages), and nothing needs setting up, but the proxy must not get in i
 - **Switching it off** for everyone: serve a `/sw.js` that unregisters itself, or remove the file
   from the web directory (browsers drop a worker whose script is gone, after their next check).
 
+**Installing the phone companion.** The site also has a web app manifest (`/manifest.webmanifest`, icons under `/icons/`), so a phone can add "At the table" to its home screen and open it full screen. It needs the same HTTPS as the worker. The manifest and icons are plain files in the build; serve them as they are (`application/manifest+json` for the manifest is what the app sends).
+
 In the dev server the worker is off, and one left over from trying it is removed. To try it there,
 start the web server with `VITE_ENABLE_SW=true`; or build (`pnpm --filter @atlas/web build`) and
 serve the build from the API with `WEB_DIST` set, as in production.

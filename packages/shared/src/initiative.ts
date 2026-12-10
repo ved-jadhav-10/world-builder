@@ -60,3 +60,43 @@ export function removeCombatant(state: InitiativeState, id: string): InitiativeS
   const turn = index < state.turn ? state.turn - 1 : state.turn;
   return { ...state, combatants, turn: clampTurn(turn, combatants.length) };
 }
+
+/** One line of the turn order as players see it: a name, what was rolled, and whose turn. */
+export interface SharedCombatant {
+  id: string;
+  name: string;
+  initiative: number | null;
+  active: boolean;
+}
+
+/** The fight as players see it. Never any HP, conditions or entry links. */
+export interface SharedInitiative {
+  round: number;
+  combatants: SharedCombatant[];
+}
+
+/**
+ * What a GM's initiative widget shows the players, or null while it is not shared. Combatants
+ * the GM marked hidden are left out, and when one of them has the turn nobody is marked.
+ */
+export function playerInitiative(widget: {
+  combatants: Combatant[];
+  round: number;
+  turn: number;
+  shareWithPlayers?: boolean;
+}): SharedInitiative | null {
+  if (!widget.shareWithPlayers) return null;
+  const turn = clampTurn(widget.turn, widget.combatants.length);
+  return {
+    round: widget.round,
+    combatants: widget.combatants
+      .map((c, index) => ({ c, index }))
+      .filter(({ c }) => !c.hidden)
+      .map(({ c, index }) => ({
+        id: c.id,
+        name: c.name,
+        initiative: c.initiative,
+        active: index === turn,
+      })),
+  };
+}

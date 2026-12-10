@@ -3,6 +3,7 @@ import {
   TABLE_EXAMPLES,
   diceRollSchema,
   exampleParamsSchema,
+  playerRollSchema,
   rollLogQuerySchema,
   rollParamsSchema,
   rollToEntrySchema,
@@ -153,6 +154,26 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
       onRequest: [requireRole('editor'), requireAudience('gm')],
       config: limits.roll,
       schema: { body: diceRollSchema },
+    },
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const roll = await rollDiceExpression(db, worldId, currentUser(request).id, request.body);
+      postRollShared(db, worldId, roll);
+      announceRoll(worldId, roll);
+      return roll;
+    },
+  );
+
+  // A player rolls dice for the table: the roll goes in the log, shared by default or for the GM
+  // alone. Dice only (never a table, which can hold GM-only rows). Only the player audience: the
+  // GM has the route above, readers and commenters have no part in the game, and a GM previewing
+  // as a player is refused by the role guard.
+  app.post(
+    '/dice/player-roll',
+    {
+      onRequest: [requireRole('player'), requireAudience('player')],
+      config: limits.roll,
+      schema: { body: playerRollSchema },
     },
     async (request) => {
       const worldId = currentWorldId(request);

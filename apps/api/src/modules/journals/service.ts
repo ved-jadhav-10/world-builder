@@ -1,5 +1,5 @@
-import { and, asc, eq, isNull, ne } from 'drizzle-orm';
-import type { Audience, Journal, PlayerJournal } from '@atlas/shared';
+import { and, asc, desc, eq, isNull, ne } from 'drizzle-orm';
+import type { Audience, Journal, MyJournal, PlayerJournal } from '@atlas/shared';
 import { user } from '../../db/auth-schema';
 import type { DbOrTx } from '../../db/client';
 import { entities, entityJournals } from '../../db/schema';
@@ -95,4 +95,38 @@ export async function listJournals(
     updatedAt: row.updatedAt.toISOString(),
     author: { id: row.authorId, name: row.authorName },
   }));
+}
+
+/**
+ * Every note this person has written in a world, newest first, with the entry it is on. Only
+ * notes on entries they can still see: an entry that was hidden from them, or trashed, drops out
+ * of the list (its note is kept, and comes back if the entry does).
+ */
+export async function listMyJournals(
+  db: DbOrTx,
+  worldId: string,
+  userId: string,
+  audience: Audience,
+): Promise<MyJournal[]> {
+  const rows = await db
+    .select({
+      entityId: entities.id,
+      entityName: entities.name,
+      typeId: entities.typeId,
+      body: entityJournals.body,
+      updatedAt: entityJournals.updatedAt,
+    })
+    .from(entityJournals)
+    .innerJoin(entities, eq(entities.id, entityJournals.entityId))
+    .where(
+      and(
+        eq(entityJournals.userId, userId),
+        eq(entityJournals.worldId, worldId),
+        eq(entities.worldId, worldId),
+        isNull(entities.deletedAt),
+        visibleTo(entities.visibility, audience),
+      ),
+    )
+    .orderBy(desc(entityJournals.updatedAt));
+  return rows.map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() }));
 }

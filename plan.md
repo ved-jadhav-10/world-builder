@@ -1123,6 +1123,19 @@ Batch 9 (M89 to M92) was tried in real Chrome. What turned up, and what changed:
 - **Verified:** shared tests for the mapping (all 43 SRD monsters checked number by number, plus edge cases) and the module build; API tests that unzip every copy and read the packs back with Foundry's own extractor; roll label tests; full shared, web and API suites.
 - **Limits:** not installed in a real Foundry. Spells are text only. Legendary actions do not spend uses. No weapon or armour items, no tokens on scenes. Pathfinder and Daggerheart not done.
 
+## Milestone 97 (Mobile companion for players, and entry-page leftovers): done
+
+A phone-sized "At the table" page for players (and a GM with a phone), plus two leftovers on the entry page.
+
+- **The page:** `/w/:slug/companion`, with no sidebar and five big tabs: Character, Handouts, Dice, Fight, Notes. For players and the GM; readers and commenters are told it is not for them. Everything comes from the usual audience-filtered endpoints. Works at 360 to 430 px, in dark mode, with touch targets of at least 56 px.
+- **Which character is mine:** nothing on the server links a player to a character, so the choice is kept on the device, per person and world ("This is my character" on a Character entry, or the picker). It is only a pointer: the entry is always fetched as the viewer. Cleared on sign-out. The sheet is read-only.
+- **Handouts, dice, fight, notes:** handouts newest first with a "New" mark, and Show/Hide for a GM. `POST /dice/player-roll` lets a player roll dice (never tables) into the shared log, or for the GM alone. The GM's initiative widget has "Show the order to players" and a per-combatant hide; `GET /initiative` returns only names, rolls, round and whose turn, and an `initiative` hint is sent only when what players see changes. `GET /journals` lists the person's own notes on entries they can still see.
+- **Installable:** a web app manifest (standalone, icons 192/512/maskable, apple-touch icon) starting at `/companion`, which opens the world used last. While a world's companion is open the page swaps in a manifest named for that world. Uses the M90 service worker and kept queries; rolling needs a connection.
+- **Entry page, other browsers (M93 leftover):** an open entry now refetches on every activity hint. A form with nothing unsaved takes the fresh version; a form with edits keeps them and shows "This entry was changed somewhere else" with "Load the new version" and "Keep my edits".
+- **Kept offline text without edit rights (M93 leftover):** the "kept separately" note now shows read-only (View it, Copy it, Let it go) for anyone with a kept copy on the device, on entries, scenes and not-found pages. All kept copies are listed under "Text kept on this device" on the account page.
+- **Verified:** 12 new API tests (roll rights and refusals, private rolls reaching only GMs, initiative content and hints, the notes list and its audience rules), web tests for the pure parts, the manifest and the hint mapping, a static-serving test, and the full API suite.
+- **Limits:** stat-block roll buttons are still GM-only; a kept copy for something unreachable has no link back; a player's GM-only roll is not shown to them; no per-player handouts.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.
