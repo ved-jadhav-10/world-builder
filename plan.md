@@ -1170,6 +1170,8 @@ Batch 10 (M94 to M97) was tried in real Chrome. What turned up, and what changed
 - **Amber notes on phones:** the "changed somewhere else", kept-copy and scene notes squeezed their text to about 80 px at 390 px; the buttons now wrap below the text.
 - **Companion:** the GM's Show/Hide handout button, the dice box and Roll, "Open the full entry", "This is not my character", "Full app" and the secret-roll row are now at least 56 px high. "Choose again" sits under its text. Toasts sit above the tab bar while the companion is open.
 - **Foundry text (M94):** the module's README and description now name the packs that really exist, actors included, and the World settings help says every entry still comes in as a journal entry, stat blocks also as dnd5e NPC actors, encounters only in the GM copy.
+- **Quick clear right after opening a note (recheck):** clearing a note within 800 ms of opening it was only saved when the box closed, and the box said "Saved". Each change now restarts its own save timer, and the status follows it (`journal-panel.tsx`).
+- **Big map timing after the fixes:** on the 1,500-pin scale map, lines and areas now draw on one canvas (no SVG paths) and panning has no long tasks; a zoom step still has about two 55 to 70 ms long tasks and frame gaps of 100 to 350 ms, mostly the 300 or so pins and 200 cluster markers left on the page at mid zooms.
 - **Still open:** a closed wiki drops off the follower's "Wikis you follow" page, so unfollowing it then needs the email link. `/discover` is cached for a minute. Player rolls from stat-block buttons are still GM-only. The engine helpers and the Foundry actors were not tried in a real engine or Foundry.
 
 ## Roadmap: what's left

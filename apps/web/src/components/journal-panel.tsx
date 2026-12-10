@@ -5,7 +5,6 @@ import { useJournal, usePlayerJournals, useSaveJournal } from '@/api/journal-que
 import { Textarea } from '@/components/ui/inputs';
 import { Spinner } from '@/components/ui/misc';
 import { journalToSave } from '@/lib/journal-save';
-import { useDebounced } from '@/lib/use-debounced';
 import { useWorld } from '@/lib/world-context';
 
 /** The signed-in person's own notes on this entry. Autosaves a moment after typing stops. */
@@ -36,18 +35,26 @@ function MyNotes({ entityId }: { entityId: string }) {
     save.mutate(sent, { onError: () => (saved.current = null) });
   });
 
-  // Save a moment after typing stops, and once more when the box goes away with text waiting. The
-  // debounced copy only says when to look; what is sent comes from `latest`, so the blank it
-  // starts as can never be saved over a note that has just loaded.
-  const settled = useDebounced(text, 800);
-  useEffect(() => flush(), [settled]);
+  // Save a moment after typing stops, and once more when the box goes away with text waiting. Each
+  // change restarts the timer, and what is sent comes from `latest`, so nothing is sent before
+  // the note has loaded and a quick clear right after opening is saved like any other change.
+  const [edits, setEdits] = useState(0);
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (edits === 0) return;
+    const timer = setTimeout(() => {
+      setWaiting(false);
+      flush();
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [edits]);
   useEffect(() => () => flush(), []);
 
   if (isPending) return <Spinner />;
   if (error) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
   const status = save.isError
     ? 'Not saved'
-    : text !== settled || save.isPending
+    : waiting || save.isPending
       ? 'Saving…'
       : save.isSuccess || data?.updatedAt
         ? 'Saved'
@@ -62,6 +69,8 @@ function MyNotes({ entityId }: { entityId: string }) {
         onChange={(event) => {
           latest.current = event.target.value;
           setText(event.target.value);
+          setWaiting(true);
+          setEdits((count) => count + 1);
         }}
         placeholder="What your character knows or suspects about this. Only you and the GM can read it."
       />
