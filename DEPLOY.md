@@ -50,6 +50,36 @@ The websocket must arrive on the same address as `PUBLIC_URL` (the app refuses a
 Origin). If the proxy blocks upgrades, nothing breaks: editors fall back to the older autosave
 and see "Live editing paused".
 
+### Working offline (the service worker)
+
+The built app installs a small service worker, `/sw.js`, so the app opens with no network and the
+map tiles a person has looked at still show. The app serves it for you (the same container that
+serves the pages), and nothing needs setting up, but the proxy must not get in its way:
+
+- **Same address, root scope.** `/sw.js` must be reachable at the top of the site (it controls
+  everything below it). A proxy that serves the site under a prefix would need
+  `Service-Worker-Allowed` and a different registration; do not do that, serve the app at the root.
+- **Never cache `/sw.js` or the front page.** The app already sends `Cache-Control: no-cache` for
+  both, so a new version is noticed at the next visit. If your proxy adds its own caching (a CDN,
+  nginx `proxy_cache`), exclude `/sw.js` and `/index.html`; keep the hashed files under `/assets/`
+  cacheable as usual.
+- **HTTPS.** Browsers only run service workers on HTTPS (and on `localhost`). Behind the proxy
+  from the first section this is already the case.
+- **What it keeps.** The app's own files (scripts, styles, fonts: about 5 MB) and, per signed-in
+  person, up to 4,000 map tiles or 200 MB, least recently used first. The cache is named after the
+  person's id, and is deleted when they sign out or someone else signs in on that browser. It
+  never keeps anything under `/api/` except map tiles: no pages of data, no sign-in answers, nothing
+  that sets a cookie. Writing is kept separately, in the browser's own database (IndexedDB), also
+  per person and also cleared on sign-out.
+- **Updating.** A new version waits until every tab of the old one is closed, then takes over.
+  To see it at once, close all tabs of the site and open it again.
+- **Switching it off** for everyone: serve a `/sw.js` that unregisters itself, or remove the file
+  from the web directory (browsers drop a worker whose script is gone, after their next check).
+
+In the dev server the worker is off, and one left over from trying it is removed. To try it there,
+start the web server with `VITE_ENABLE_SW=true`; or build (`pnpm --filter @atlas/web build`) and
+serve the build from the API with `WEB_DIST` set, as in production.
+
 Check it: `curl https://atlas.example.com/api/health` should answer `{"ok":true}`, and the address
 in a browser should show the front page.
 

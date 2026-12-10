@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
 import { Badge, EmptyState, PageSpinner } from '@/components/ui/misc';
+import { OfflineIndicator } from '@/components/offline-watcher';
 import { UserMenu } from '@/components/user-menu';
 import { WorldCover } from '@/components/world-cover';
 import { defaultCopySource } from '@/lib/world-copy';
@@ -297,6 +298,7 @@ export function WorldsPage() {
       <header className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-4">
         <Brand />
         <div className="flex items-center gap-2">
+          <OfflineIndicator />
           <AmbienceControl variant="icon" />
           <div className="w-52">
             <UserMenu />

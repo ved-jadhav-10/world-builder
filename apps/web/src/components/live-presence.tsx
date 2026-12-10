@@ -6,6 +6,8 @@ const DOT: Record<LivePhase, string> = {
   connecting: 'bg-muted-foreground/60',
   live: 'bg-emerald-500',
   reconnecting: 'bg-amber-500',
+  offline: 'bg-amber-500',
+  syncing: 'bg-sky-500',
   paused: 'bg-amber-500',
 };
 
@@ -21,10 +23,18 @@ export function LivePresence({ live, className }: { live: LiveEditing; className
       className={cn('inline-flex items-center gap-2 text-xs text-muted-foreground', className)}
       aria-live="polite"
     >
-      <span className="inline-flex items-center gap-1.5" title={liveLabel(live.phase)}>
+      <span
+        className="inline-flex items-center gap-1.5"
+        title={liveLabel(live.phase, live.hasCopy)}
+      >
         <span className={cn('size-2 rounded-full', DOT[live.phase])} aria-hidden />
-        <span className={cn(live.phase === 'paused' && 'text-amber-700 dark:text-amber-300')}>
-          {liveLabel(live.phase)}
+        <span
+          className={cn(
+            (live.phase === 'paused' || live.phase === 'offline') &&
+              'text-amber-700 dark:text-amber-300',
+          )}
+        >
+          {liveLabel(live.phase, live.hasCopy)}
         </span>
       </span>
       {live.phase === 'live' || live.phase === 'reconnecting' ? (

@@ -6,6 +6,7 @@ import {
   CircleAlert,
   Cloud,
   CloudCheck,
+  CloudOff,
   History,
   LoaderCircle,
   Maximize2,
@@ -51,6 +52,7 @@ import { HandoutsPanel } from '@/components/handouts-panel';
 import { LinksField } from '@/components/field-lists';
 import { HistoryDialog } from '@/components/history-dialog';
 import { LivePresence } from '@/components/live-presence';
+import { OfflineCopyNote } from '@/components/offline-copy-note';
 import { MentionHoverLayer } from '@/components/mention-hover-layer';
 import { WordHighlightControl } from '@/components/word-highlight-control';
 import { WritingChip } from '@/components/writing-chip';
@@ -65,7 +67,15 @@ import { MentionHighlight, mentionHighlightKey } from '@/lib/mention-highlight';
 import { sceneBlocks } from '@/lib/revision-text';
 import { useCommentAnchors } from '@/lib/use-comment-anchors';
 import { liveExtensions } from '@/lib/live-extensions';
-import { canTypeLive, liveLabel } from '@/lib/live-phase';
+import { liveLabel } from '@/lib/live-phase';
+import { isOfflineFailure } from '@/lib/offline-merge';
+import {
+  draftAsLeftover,
+  dropSceneDraft,
+  keepSceneDraft,
+  readSceneDraft,
+  type SceneDraft,
+} from '@/lib/scene-draft';
 import { useDebounced } from '@/lib/use-debounced';
 import { useLiveEditing, type LiveEditing, type LivePausedInfo } from '@/lib/use-live-editing';
 import { useSession } from '@/lib/auth-client';
@@ -77,7 +87,9 @@ import { bodyKey, remoteChange } from '@/lib/scene-remote';
 import { useWorld } from '@/lib/world-context';
 
 const AUTOSAVE_DELAY_MS = 1000;
-type SaveStatus = 'saved' | 'pending' | 'saving' | 'error';
+type SaveStatus = 'saved' | 'pending' | 'saving' | 'error' | 'offline';
+/** How often a save that waits for the network is tried again, besides when it comes back. */
+const OFFLINE_RETRY_MS = 20_000;
 
 export function ScenePage() {
   const { sceneId = '' } = useParams();
@@ -85,6 +97,26 @@ export function ScenePage() {
   const [restored, setRestored] = useState(0);
   const { world, canEdit } = useWorld();
   const query = useScene(world.id, sceneId);
+  const { data: auth } = useSession();
+  const userId = auth?.user.id ?? null;
+  // Text kept on this device because a save could not reach the server (undefined while it is
+  // looked up). It is picked up here: the page then starts from it, saving the old way, under the
+  // same rules as any unsaved text.
+  const draftOf = userId ? `${userId}:${sceneId}` : null;
+  const [found, setFound] = useState<{ of: string; draft: SceneDraft | null }>();
+  const [checkedOf, setCheckedOf] = useState<string | null>(null);
+  useEffect(() => {
+    if (!userId || !draftOf) return;
+    let current = true;
+    void readSceneDraft(userId, sceneId).then(
+      (draft) => current && setFound({ of: draftOf, draft: draft ?? null }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [userId, sceneId, draftOf]);
+  // undefined while it is looked up.
+  const stored = !draftOf ? null : found?.of === draftOf ? found.draft : undefined;
   // Bumped when the chapter this scene is in is restored from the contents.
   const epoch = useRestoreEpoch(world.id);
 
@@ -93,14 +125,27 @@ export function ScenePage() {
   // always has, with what this tab holds: `rest` is that text and what the server last agreed on.
   // It lasts until the page is reloaded.
   const [rest, setRest] = useState<{ sceneId: string; info: LivePausedInfo | null }>();
-  const resting = rest?.sceneId === sceneId ? rest : undefined;
   const refetch = query.refetch;
-  const live = useLiveEditing(canEdit && !resting ? `scene:${sceneId}` : null, (info) => {
-    // Fetch what the server has now first, so the writer's text is weighed against it.
-    void refetch().then(() => setRest({ sceneId, info }));
-  });
+  // Before saving a kept draft the scene is read again, so the draft is weighed against what the
+  // server has now and never written over a change made elsewhere. With no network the save waits.
+  const mustReread = Boolean(stored) && navigator.onLine;
+  const storedChecked = !mustReread || checkedOf === draftOf;
+  useEffect(() => {
+    if (!mustReread || checkedOf === draftOf) return;
+    void refetch().finally(() => setCheckedOf(draftOf));
+  }, [mustReread, checkedOf, draftOf, refetch]);
+  const storedRest = stored ? { sceneId, info: draftAsLeftover(stored) } : undefined;
+  const resting = rest?.sceneId === sceneId ? rest : storedRest;
+  const looking = stored === undefined || (stored !== null && !storedChecked);
+  const live = useLiveEditing(
+    canEdit && !resting && !looking ? `scene:${sceneId}` : null,
+    (info) => {
+      // Fetch what the server has now first, so the writer's text is weighed against it.
+      void refetch().then(() => setRest({ sceneId, info }));
+    },
+  );
 
-  if (query.isPending) return <PageSpinner />;
+  if (query.isPending || looking) return <PageSpinner />;
   if (query.isError) {
     return <EmptyState title="Scene not found">It may have been deleted.</EmptyState>;
   }
@@ -114,7 +159,9 @@ export function ScenePage() {
       scene={query.data}
       live={live}
       restDraft={resting?.info ?? null}
-      paused={Boolean(resting)}
+      paused={rest?.sceneId === sceneId}
+      userId={userId}
+      onReread={async () => (await refetch()).data ?? null}
       onRestored={() => {
         // Whatever was held from the live session is replaced by what was just loaded or restored.
         setRest((current) => (current?.sceneId === sceneId ? { sceneId, info: null } : current));
@@ -127,6 +174,7 @@ export function ScenePage() {
 function SaveIndicator({ status }: { status: SaveStatus }) {
   const states: Record<SaveStatus, [ReactNode, string]> = {
     saved: [<CloudCheck key="i" />, 'Saved'],
+    offline: [<CloudOff key="i" />, 'Offline: saved on this device'],
     pending: [<Cloud key="i" />, 'Unsaved'],
     saving: [<LoaderCircle key="i" className="animate-spin" />, 'Saving…'],
     error: [<CircleAlert key="i" className="text-destructive" />, 'Not saved'],
@@ -273,6 +321,8 @@ function SceneWorkspace({
   live,
   restDraft,
   paused,
+  userId,
+  onReread,
   onRestored,
 }: {
   scene: Scene;
@@ -281,6 +331,10 @@ function SceneWorkspace({
   restDraft: LivePausedInfo | null;
   /** Live editing was given up on this page, so saving is the old way until it is reloaded. */
   paused: boolean;
+  /** Who is writing, for keeping a draft that could not be saved on this device. */
+  userId: string | null;
+  /** Reads the scene from the server again; null when that failed. */
+  onReread: () => Promise<Scene | null>;
   onRestored: () => void;
 }) {
   const { world, canEdit, base } = useWorld();
@@ -326,6 +380,8 @@ function SceneWorkspace({
   const queue = useRef<Promise<void>>(Promise.resolve());
   // The text this tab loaded or last saved, to tell a change made elsewhere from our own save.
   const known = useRef(bodyKey(startKnown));
+  // The same, as text: what a draft kept on the device is based on.
+  const knownDoc = useRef<RichTextDoc | null>(startKnown);
   const sending = useRef(0);
   // Texts this tab has replaced with a save that has not finished. The scene may be read again
   // meanwhile and still hold one of them: that is the text our own save is replacing, not a change
@@ -336,11 +392,31 @@ function SceneWorkspace({
   const [changedElsewhere, setChangedElsewhere] = useState(false);
   const held = useRef(false);
 
+  // The text could not be sent because there is no network: kept on this device, tried again when
+  // the network is back and from time to time, and picked up at the next open.
+  const keepOnDevice = (doc: RichTextDoc | null) => {
+    dirty.current = true;
+    known.current = bodyKey(knownDoc.current);
+    setStatus('offline');
+    if (userId) {
+      void keepSceneDraft(userId, scene.id, {
+        body: doc,
+        known: knownDoc.current,
+        at: Date.now(),
+      });
+    }
+  };
+
   const flush = useEffectEvent(() => {
     window.clearTimeout(timer.current);
     if (!dirty.current || held.current) return queue.current;
-    dirty.current = false;
     const doc = latestDoc.current;
+    // A request made now would only wait for the network; keep the text instead.
+    if (!navigator.onLine) {
+      keepOnDevice(doc);
+      return queue.current;
+    }
+    dirty.current = false;
     setStatus('saving');
     sending.current += 1;
     const next = bodyKey(doc);
@@ -351,14 +427,17 @@ function SceneWorkspace({
         await saveBody.mutateAsync(doc, {
           onSuccess: (saved) => {
             known.current = bodyKey(saved.body);
+            knownDoc.current = saved.body;
           },
         });
         sending.current -= 1;
         if (sending.current === 0) superseded.current.clear();
+        if (userId && !dirty.current) void dropSceneDraft(userId, scene.id);
         setStatus(dirty.current ? 'pending' : 'saved');
       } catch (error) {
         sending.current -= 1;
         if (sending.current === 0) superseded.current.clear();
+        if (isOfflineFailure(error, navigator.onLine)) return keepOnDevice(doc);
         dirty.current = true;
         setStatus('error');
         toast.error(`Scene not saved: ${errorMessage(error)}`);
@@ -385,7 +464,7 @@ function SceneWorkspace({
     timer.current = window.setTimeout(() => void flush(), AUTOSAVE_DELAY_MS);
   });
 
-  const canTypeNow = canEdit && (!shared || canTypeLive(live.phase as 'live'));
+  const canTypeNow = canEdit && (!shared || live.typable);
   const editor = useEditor(
     {
       extensions: [
@@ -449,11 +528,37 @@ function SceneWorkspace({
     if (dirty.current) timer.current = window.setTimeout(() => void flush(), 0);
   }, []);
 
+  // Waiting for the network: when it is back (and now and then, in case the browser misses it),
+  // the scene is read again first, so text kept offline is never saved over a change made
+  // elsewhere, and then saved.
+  const retryOffline = useEffectEvent(async () => {
+    if (status !== 'offline' || held.current || !navigator.onLine) return;
+    const fresh = await onReread();
+    if (!fresh || held.current) return;
+    const change = remoteChange(known.current, fresh.body, true);
+    if (change === 'ask') {
+      held.current = true;
+      setChangedElsewhere(true);
+      return;
+    }
+    void flush();
+  });
+  useEffect(() => {
+    const retry = () => void retryOffline();
+    window.addEventListener('online', retry);
+    const interval = window.setInterval(retry, OFFLINE_RETRY_MS);
+    return () => {
+      window.removeEventListener('online', retry);
+      window.clearInterval(interval);
+    };
+  }, []);
+
   /** Drops the unsaved text here and shows the other version. */
   const loadTheirs = () => {
     window.clearTimeout(timer.current);
     dirty.current = false;
     held.current = false;
+    if (userId) void dropSceneDraft(userId, scene.id);
     onRestored();
   };
   /** Keeps the text here, and saves it over the other version. */
@@ -605,6 +710,8 @@ function SceneWorkspace({
             </Button>
           </div>
         </div>
+
+        {canEdit ? <OfflineCopyNote live={live} /> : null}
 
         {changedElsewhere ? (
           <div

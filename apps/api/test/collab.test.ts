@@ -6,6 +6,8 @@ import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/pro
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   COLLAB_FIELD,
+  generationToken,
+  readGeneration,
   readRichText,
   richTextBlocks,
   type Appearance,
@@ -78,7 +80,7 @@ afterEach(() => {
   for (const client of open.splice(0)) client.close();
 });
 
-function connect(cookie: string, name: string): Client {
+function connect(cookie: string, name: string, token = 'x'): Client {
   const frames: Buffer[] = [];
   class CookieSocket extends WebSocket {
     constructor(address: string | URL, protocols?: string | string[]) {
@@ -92,7 +94,7 @@ function connect(cookie: string, name: string): Client {
     name,
     document: ydoc,
     websocketProvider: socket,
-    token: 'x',
+    token,
   });
   provider.attach();
   let denied: string | null = null;
@@ -144,8 +146,8 @@ function connect(cookie: string, name: string): Client {
   return client;
 }
 
-async function connected(cookie: string, name: string) {
-  const client = connect(cookie, name);
+async function connected(cookie: string, name: string, token = 'x') {
+  const client = connect(cookie, name, token);
   expect(await client.outcome).toBe('synced');
   return client;
 }
@@ -765,6 +767,117 @@ describe('keeping the saved text right', () => {
       expect(new Set(heard)).toEqual(new Set(['gm']));
     } finally {
       stop();
+    }
+  });
+});
+
+// ---- Offline copies --------------------------------------------------------------------
+
+describe('copies kept offline', () => {
+  const generationOf = (client: Client) => readGeneration(client.ydoc);
+
+  it('gives a document a generation, the same for everyone who opens it', async () => {
+    const { cookie, coGm, sceneDoc } = await setup();
+    const a = await connected(cookie, sceneDoc);
+    const b = await connected(coGm.cookie, sceneDoc);
+    expect(generationOf(a)).toBeTruthy();
+    expect(generationOf(b)).toBe(generationOf(a));
+  });
+
+  it('starts a new generation when the content is replaced, and tells the editors', async () => {
+    const { cookie, coGm, sceneDoc, writeScene } = await setup();
+    const a = await connected(cookie, sceneDoc);
+    const b = await connected(coGm.cookie, sceneDoc);
+    const before = generationOf(a);
+    expect((await writeScene(doc('Restored text.'))).statusCode).toBe(200);
+    await waitFor(
+      () => a.text() === 'Restored text.' && b.text() === 'Restored text.',
+      'the change',
+    );
+    expect(generationOf(a)).not.toBe(before);
+    expect(generationOf(b)).toBe(generationOf(a));
+  });
+
+  it('keeps the generation when people only type', async () => {
+    const { cookie, coGm, sceneDoc } = await setup();
+    const a = await connected(cookie, sceneDoc);
+    const b = await connected(coGm.cookie, sceneDoc);
+    const before = generationOf(a);
+    a.type(' More.');
+    await waitFor(() => b.text().endsWith('More.'), 'the typing');
+    // Saved by the server meanwhile: still the same document, so still the same generation.
+    await pause(500);
+    expect(generationOf(a)).toBe(before);
+  });
+
+  it('lets in a copy from the generation the server has, and one with no copy', async () => {
+    const { cookie, sceneDoc } = await setup();
+    const holder = await connected(cookie, sceneDoc);
+    const generation = generationOf(holder);
+    const same = await connected(cookie, sceneDoc, generationToken(generation));
+    expect(same.text()).toBe(holder.text());
+    const none = await connected(cookie, sceneDoc, generationToken(null));
+    expect(none.text()).toBe(holder.text());
+  });
+
+  it('refuses a copy from before the content was replaced, before it can merge anything', async () => {
+    const { cookie, sceneDoc, writeScene, getScene } = await setup();
+    const holder = await connected(cookie, sceneDoc);
+    const old = generationOf(holder);
+    expect((await writeScene(doc('The restored version.'))).statusCode).toBe(200);
+    await waitFor(() => holder.text() === 'The restored version.', 'the replacement');
+
+    const stale = connect(cookie, sceneDoc, generationToken(old));
+    // The text this browser typed while it was offline, made on the old generation.
+    stale.type(' Typed on the train.');
+    expect(await stale.outcome).toBe('denied');
+    expect(stale.denial()).toBe('stale-generation');
+    await pause(300);
+    expect(holder.text()).toBe('The restored version.');
+    expect(richTextBlocks((await getScene()).body).join('')).not.toContain('train');
+  });
+
+  it('refuses a copy when the server has dropped the document and built it again', async () => {
+    const { cookie, sceneDoc } = await setup();
+    const first = await connected(cookie, sceneDoc);
+    const old = generationOf(first);
+    first.close();
+    await waitFor(() => app.collab.hocuspocus.documents.size === 0, 'the document to unload');
+    const late = connect(cookie, sceneDoc, generationToken(old));
+    expect(await late.outcome).toBe('denied');
+    expect(late.denial()).toBe('stale-generation');
+    // The same browser starting again with no copy gets the text and a generation of its own.
+    const again = await connected(cookie, sceneDoc);
+    expect(generationOf(again)).toBeTruthy();
+    expect(generationOf(again)).not.toBe(old);
+  });
+
+  it('works the same for an entry', async () => {
+    const { cookie, entry, api, w } = await setup();
+    const mira = await entry();
+    const name = `entity:${mira.id}`;
+    const holder = await connected(cookie, name);
+    const old = generationOf(holder);
+    expect(
+      (await api.patch(`${w}/entities/${mira.id}`, { body: doc('Rewritten.') })).statusCode,
+    ).toBe(200);
+    await waitFor(() => holder.text() === 'Rewritten.', 'the rewrite');
+    const stale = connect(cookie, name, generationToken(old));
+    expect(await stale.outcome).toBe('denied');
+    expect(stale.denial()).toBe('stale-generation');
+  });
+
+  it('tells people who may not edit nothing about generations', async () => {
+    const { cookie, player, reader, commenter, outsider, sceneDoc } = await setup();
+    const holder = await connected(cookie, sceneDoc);
+    const token = generationToken(generationOf(holder));
+    const stale = generationToken('not-the-generation');
+    for (const who of [player, reader, commenter, outsider]) {
+      for (const t of [token, stale]) {
+        const denied = connect(who.cookie, sceneDoc, t);
+        expect(await denied.outcome).toBe('denied');
+        expect(denied.denial()).toBe('permission-denied');
+      }
     }
   });
 });

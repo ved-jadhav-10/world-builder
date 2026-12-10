@@ -21,6 +21,9 @@ import type { RichTextDoc } from './schemas/entity';
 /** The fragment of a shared document that holds the text. */
 export const COLLAB_FIELD = 'default';
 
+/** The map of a shared document that holds what is about the document, not the text. */
+export const COLLAB_META = 'meta';
+
 interface JsonMark {
   type: string;
   attrs?: Record<string, unknown>;
@@ -230,3 +233,56 @@ export function normalizeRichText(body: RichTextDoc | null | undefined): RichTex
   if (isEmptyContent(content)) return null;
   return { type: 'doc', content } as RichTextDoc;
 }
+
+// ---- Generations --------------------------------------------------------------------
+
+/*
+ * Which "life" of the shared document a copy belongs to. The server builds a document from the
+ * saved text each time it loads one into memory, and again whenever it replaces the content (a
+ * restore, an import, a move). Copies made from different builds have no history in common, so a
+ * browser that held a copy while offline must not merge it into a newer build: the text would
+ * appear twice, or in pieces. Every build gets a new generation, kept in the document itself (the
+ * `meta` map), and a browser says which generation its copy is from when it connects.
+ */
+
+const GENERATION_KEY = 'generation';
+
+/** A new, unique generation. */
+export const newGeneration = (): string =>
+  (globalThis as unknown as { crypto: { randomUUID(): string } }).crypto.randomUUID();
+
+/** The generation a copy of the document is from; null before the server has built it. */
+export function readGeneration(doc: Y.Doc): string | null {
+  const value = doc.getMap(COLLAB_META).get(GENERATION_KEY);
+  return typeof value === 'string' && value ? value : null;
+}
+
+/** Starts a new generation. Call it in the same transaction that rebuilds the content. */
+export function bumpGeneration(doc: Y.Doc): string {
+  const generation = newGeneration();
+  doc.getMap(COLLAB_META).set(GENERATION_KEY, generation);
+  return generation;
+}
+
+/** What a browser sends when it connects: the generation its copy is from, if it has a copy. */
+export const generationToken = (generation: string | null): string =>
+  JSON.stringify({ generation });
+
+/** The generation a connecting browser said its copy is from; null for no copy or anything odd. */
+export function claimedGeneration(token: unknown): string | null {
+  if (typeof token !== 'string' || !token.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(token) as { generation?: unknown };
+    return typeof parsed.generation === 'string' && parsed.generation ? parsed.generation : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a browser's copy may join the server's document: a browser with no copy always may; one
+ * with a copy only when the server's document (`current`, null when it is not in memory, which
+ * means it will be built again) is the same generation.
+ */
+export const mayJoinGeneration = (claimed: string | null, current: string | null): boolean =>
+  claimed === null || claimed === current;

@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { signOut, useSession } from '@/lib/auth-client';
+import { clearOfflineData } from '@/lib/offline-cleanup';
 import {
   setThemeChoice,
   THEME_CHOICES,
@@ -53,6 +54,8 @@ export function UserMenu() {
   async function handleSignOut() {
     await signOut();
     queryClient.clear();
+    // Nothing kept on this device (text, drafts, maps) outlives the sign-out.
+    await clearOfflineData();
     void navigate('/sign-in');
   }
 

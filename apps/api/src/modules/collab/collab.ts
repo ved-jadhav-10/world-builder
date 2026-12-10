@@ -14,8 +14,12 @@ import {
 } from '@hocuspocus/server';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
+  bumpGeneration,
+  claimedGeneration,
   COLLAB_FIELD,
+  mayJoinGeneration,
   normalizeRichText,
+  readGeneration,
   readRichText,
   replaceRichText,
   writeRichText,
@@ -54,10 +58,18 @@ import { parseDocName, type DocTarget } from './doc-names';
  * replacement is marked so it is not saved again. Deleting the scene or entry, or someone losing
  * the right to edit (removed, role changed, signed out), closes their connection.
  *
+ * Offline copies: a browser keeps its copy of a document on the device (IndexedDB), so text typed
+ * without a connection survives and is sent when the connection is back. A copy can only be merged
+ * into the document it came from: each time the server builds a document (loading it, or
+ * replacing its content as above) it gives it a new generation, kept in the document's `meta`
+ * map (see collab-doc.ts), and a connecting browser says in its token which generation its copy
+ * is from. A copy from another generation is refused with 'stale-generation' before anything is
+ * exchanged, and the browser decides what to do with its text (web/src/lib/offline-merge.ts).
+ *
  * Limits: documents live in the memory of this one process, like the world event bus
  * (lib/world-events.ts); with more than one API instance a document would need to live on one of
- * them (or Hocuspocus's Redis extension). There is no offline editing: a browser that cannot
- * reach the server falls back to the REST save.
+ * them (or Hocuspocus's Redis extension). A browser that cannot reach the server keeps working
+ * on its own copy; a browser that cannot use websockets at all falls back to the REST save.
  */
 
 export const COLLAB_PATH = '/api/collab';
@@ -100,6 +112,8 @@ const SERVER_CHANGE = { source: 'local', skipStoreHooks: true } as const;
 
 /** What the browser is told when it is refused; the same words for every reason. */
 const REFUSED = Object.freeze({ reason: 'permission-denied' });
+/** What a browser with an out-of-date offline copy is told, once it has proved it may edit. */
+export const STALE_GENERATION = Object.freeze({ reason: 'stale-generation' });
 const CLOSED = { code: 4403, reason: 'permission-denied' };
 
 /** Colours for carets and initials; readable on a light and a dark page. */
@@ -157,12 +171,17 @@ export function createCollab(app: { server: Server; log: FastifyBaseLogger }): C
     debounce: collabSettings.debounceMs,
     maxDebounce: collabSettings.maxDebounceMs,
 
-    async onAuthenticate({ documentName, requestHeaders }: onAuthenticatePayload) {
+    async onAuthenticate({ documentName, requestHeaders, token }: onAuthenticatePayload) {
       const target = parseDocName(documentName);
       if (!target) throw REFUSED;
       const session = await auth.api.getSession({ headers: requestHeaders }).catch(() => null);
       if (!session) throw REFUSED;
       if (!(await editableWorld(session.user.id, target))) throw REFUSED;
+      // Only someone who may edit is told their copy is out of date, so this reveals nothing.
+      const claimed = claimedGeneration(token);
+      if (claimed && !mayJoinGeneration(claimed, await generationOf(documentName))) {
+        throw STALE_GENERATION;
+      }
       const context: CollabContext = {
         userId: session.user.id,
         userName: session.user.name,
@@ -176,7 +195,11 @@ export function createCollab(app: { server: Server; log: FastifyBaseLogger }): C
       const target = parseDocName(documentName);
       const row = target ? await readTarget(target) : null;
       if (!target || !row) throw REFUSED;
-      writeRichText(document.getXmlFragment(COLLAB_FIELD), row.body);
+      // A document built now has nothing in common with copies built earlier.
+      document.transact(() => {
+        writeRichText(document.getXmlFragment(COLLAB_FIELD), row.body);
+        bumpGeneration(document);
+      });
       live.set(documentName, {
         ...target,
         worldId: row.worldId,
@@ -250,6 +273,14 @@ export function createCollab(app: { server: Server; log: FastifyBaseLogger }): C
     }
   }
 
+  /** The generation of the document in memory (waiting for it if it is loading); null if none. */
+  async function generationOf(name: string): Promise<string | null> {
+    const document =
+      hocuspocus.documents.get(name) ??
+      (await hocuspocus.loadingDocuments.get(name)?.catch(() => undefined));
+    return document && !document.isDestroyed ? readGeneration(document) : null;
+  }
+
   function closeAll(document: Document) {
     for (const connection of document.getConnections()) connection.close(CLOSED);
   }
@@ -289,8 +320,12 @@ export function createCollab(app: { server: Server; log: FastifyBaseLogger }): C
 
       const saved = normalizeRichText(row.body);
       if (!sameBody(saved, info.stored)) {
-        // Marked as the server's own, so it is shown to the editors but never saved again.
-        replaceRichText(document.getXmlFragment(COLLAB_FIELD), row.body, SERVER_CHANGE);
+        // Marked as the server's own, so it is shown to the editors but never saved again. The
+        // generation changes with it: copies kept offline from before are not this text's history.
+        document.transact(() => {
+          replaceRichText(document.getXmlFragment(COLLAB_FIELD), row.body);
+          bumpGeneration(document);
+        }, SERVER_CHANGE);
         info.stored = saved;
       }
     });

@@ -57,6 +57,7 @@ import { SearchPalette } from '@/components/search-palette';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
 import { Button } from '@/components/ui/button';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
+import { OfflineIndicator } from '@/components/offline-watcher';
 import { UserMenu } from '@/components/user-menu';
 import { PreviewBanner, ViewAsSwitcher } from '@/components/view-as-switcher';
 import { isHandoutTablePath } from '@/lib/handout-table';
@@ -334,6 +335,7 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
         {world.role !== 'owner' ? <LeaveWorld ctx={ctx} /> : null}
         <div className="mt-2 space-y-0.5 border-t pt-2">
           <AmbienceControl />
+          <OfflineIndicator className="mx-2 my-1 flex w-fit items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950/60 dark:text-amber-200" />
           <UserMenu />
         </div>
       </div>
@@ -451,7 +453,8 @@ export function WorldLayout() {
               <span className="sr-only">Open menu</span>
             </Button>
             <span className="truncate font-serif font-semibold">{ctx.world.name}</span>
-            <span className="ml-auto flex items-center">
+            <span className="ml-auto flex items-center gap-1">
+              <OfflineIndicator />
               <NotificationsBell />
               <AmbienceControl variant="icon" />
             </span>

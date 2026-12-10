@@ -4,6 +4,9 @@ import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router/dom';
 import { Toaster } from 'sonner';
 import { ApiError } from '@/api/client';
+import { OfflineOwner } from '@/components/offline-watcher';
+import { persistQueries, restoreQueries } from '@/lib/query-persist';
+import { registerServiceWorker } from '@/lib/register-sw';
 import { watchSystemTheme } from '@/lib/theme';
 import { router } from '@/router';
 import './index.css';
@@ -34,11 +37,28 @@ const queryClient = new QueryClient({
   },
 });
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-      <Toaster position="bottom-right" richColors closeButton />
-    </QueryClientProvider>
-  </StrictMode>,
-);
+// What was last seen is put back first (briefly: a slow device must not hold the page up), so a
+// page opened with no network has something to show.
+async function start() {
+  await Promise.race([
+    restoreQueries(queryClient),
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ]).catch(() => undefined);
+  persistQueries(queryClient);
+  registerServiceWorker();
+  render();
+}
+
+function render() {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <OfflineOwner />
+        <RouterProvider router={router} />
+        <Toaster position="bottom-right" richColors closeButton />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}
+
+void start();

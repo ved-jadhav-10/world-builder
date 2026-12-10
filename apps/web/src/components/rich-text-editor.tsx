@@ -46,7 +46,6 @@ import { NativeSelect } from '@/components/ui/inputs';
 import { CommentAnchors } from '@/lib/comment-anchors';
 import { useSession } from '@/lib/auth-client';
 import { liveExtensions } from '@/lib/live-extensions';
-import { canTypeLive } from '@/lib/live-phase';
 import type { LiveEditing } from '@/lib/use-live-editing';
 import { useCommentAnchors } from '@/lib/use-comment-anchors';
 import { useWorld } from '@/lib/world-context';
@@ -396,7 +395,7 @@ function RichTextEditorBody({
 }) {
   const { data: auth } = useSession();
   const shared = live?.active ? live.session : null;
-  const canType = editable && (!shared || canTypeLive(live!.phase as 'live'));
+  const canType = editable && (!shared || live!.typable);
   const editor = useEditor(
     {
       extensions: [

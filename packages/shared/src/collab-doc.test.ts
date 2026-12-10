@@ -2,7 +2,12 @@ import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
 import {
   COLLAB_FIELD,
+  bumpGeneration,
+  claimedGeneration,
+  generationToken,
+  mayJoinGeneration,
   normalizeRichText,
+  readGeneration,
   readRichText,
   replaceRichText,
   writeRichText,
@@ -174,5 +179,55 @@ describe('normalizeRichText', () => {
     expect(normalizeRichText(doc())).toBeNull();
     expect(normalizeRichText(doc({ type: 'paragraph' }))).toBeNull();
     expect(normalizeRichText(doc({ type: 'paragraph' }, p(t('x'))))).not.toBeNull();
+  });
+});
+
+describe('generations', () => {
+  it('starts with none, and a bump gives a new one each time', () => {
+    const shared = new Y.Doc();
+    expect(readGeneration(shared)).toBeNull();
+    const first = bumpGeneration(shared);
+    expect(readGeneration(shared)).toBe(first);
+    const second = bumpGeneration(shared);
+    expect(second).not.toBe(first);
+    expect(readGeneration(shared)).toBe(second);
+  });
+
+  it('travels with the document to another copy', () => {
+    const server = new Y.Doc();
+    const generation = bumpGeneration(server);
+    const browser = new Y.Doc();
+    Y.applyUpdate(browser, Y.encodeStateAsUpdate(server));
+    expect(readGeneration(browser)).toBe(generation);
+  });
+
+  it('is changed together with the text by one transaction', () => {
+    const server = new Y.Doc();
+    const seen: string[] = [];
+    server.on('update', () => seen.push('update'));
+    server.transact(() => {
+      replaceRichText(server.getXmlFragment(COLLAB_FIELD), doc({ type: 'paragraph' }));
+      bumpGeneration(server);
+    });
+    expect(seen).toHaveLength(1);
+  });
+
+  it('reads what a browser claims, and nothing odd', () => {
+    expect(claimedGeneration(generationToken('abc'))).toBe('abc');
+    expect(claimedGeneration(generationToken(null))).toBeNull();
+    expect(claimedGeneration('session')).toBeNull();
+    expect(claimedGeneration('{not json')).toBeNull();
+    expect(claimedGeneration('{"generation":5}')).toBeNull();
+    expect(claimedGeneration('{"generation":""}')).toBeNull();
+    expect(claimedGeneration(undefined)).toBeNull();
+  });
+
+  it('lets a copy join only the generation it is from', () => {
+    expect(mayJoinGeneration(null, 'a')).toBe(true);
+    expect(mayJoinGeneration(null, null)).toBe(true);
+    expect(mayJoinGeneration('a', 'a')).toBe(true);
+    expect(mayJoinGeneration('a', 'b')).toBe(false);
+    // The server has dropped the document from memory: it will be built again.
+    expect(mayJoinGeneration('a', null)).toBe(false);
   });
 });

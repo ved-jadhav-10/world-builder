@@ -7,6 +7,7 @@ import { AuthShell } from '@/components/auth-shell';
 import { Button } from '@/components/ui/button';
 import { PageSpinner } from '@/components/ui/misc';
 import { signOut, useSession } from '@/lib/auth-client';
+import { clearOfflineData } from '@/lib/offline-cleanup';
 
 function JoinShell({ children }: { children: React.ReactNode }) {
   return <AuthShell chart="hven">{children}</AuthShell>;
@@ -82,7 +83,7 @@ export function JoinPage() {
             <button
               type="button"
               className="underline hover:text-foreground"
-              onClick={() => void signOut()}
+              onClick={() => void signOut().then(clearOfflineData)}
             >
               Not you?
             </button>

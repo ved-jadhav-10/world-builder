@@ -165,7 +165,16 @@ export async function buildApp(
   // address that is not a file or an API route gets the app, which does its own routing.
   const webDist = env.WEB_DIST ? resolve(env.WEB_DIST) : null;
   if (webDist) {
-    await app.register(fastifyStatic, { root: webDist, wildcard: false, maxAge: '1h' });
+    await app.register(fastifyStatic, {
+      root: webDist,
+      wildcard: false,
+      maxAge: '1h',
+      // The service worker and the page that names the built files must be asked for every time,
+      // or a new version of the app would not be noticed for an hour.
+      setHeaders: (reply, path) => {
+        if (/[\\/](?:sw\.js|index\.html)$/.test(path)) reply.header('cache-control', 'no-cache');
+      },
+    });
   }
   app.setNotFoundHandler((request, reply) => {
     if (webDist && request.method === 'GET' && !request.url.startsWith('/api/')) {

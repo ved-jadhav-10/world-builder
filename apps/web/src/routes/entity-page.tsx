@@ -52,6 +52,7 @@ import { useCanComment } from '@/lib/use-can-comment';
 import { timeAgo } from '@/lib/utils';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { hasLiveDraft } from '@/lib/live-rest';
+import { OfflineCopyNote } from '@/components/offline-copy-note';
 import { liveLabel } from '@/lib/live-phase';
 import { useLiveEditing } from '@/lib/use-live-editing';
 import { openPopout } from '@/lib/popout';
@@ -287,30 +288,44 @@ function EntityEditor({
   // cannot be had (or is ended), the notes go back to being a field of the form, with what was
   // typed so far, and are saved with the rest.
   const [livePaused, setLivePaused] = useState(false);
-  const live = useLiveEditing(canEdit && !livePaused ? `entity:${entity.id}` : null, (left) => {
-    // When the text never arrived, the shared document is empty and is not the writer's text:
-    // the form keeps the stored article.
-    let changed = false;
-    if (hasLiveDraft(left)) {
-      const mine = form.getValues('body') as RichTextDoc | null;
-      changed =
-        canonicalJson(normalizeRichText(left.draft)) !== canonicalJson(normalizeRichText(mine));
-      if (changed) form.setValue('body', left.draft, { shouldDirty: true });
-    }
-    setLivePaused(true);
-    setEditorKey((key) => key + 1);
-    toast.warning(
-      changed
-        ? 'Live editing paused. Your notes are kept here: save to keep them, or reload to rejoin.'
-        : 'Live editing paused. Reload the page to rejoin.',
-    );
-  });
+  const live = useLiveEditing(
+    canEdit && !livePaused ? `entity:${entity.id}` : null,
+    (left) => {
+      // When the text never arrived, the shared document is empty and is not the writer's text:
+      // the form keeps the stored article.
+      let changed = false;
+      if (hasLiveDraft(left)) {
+        const mine = form.getValues('body') as RichTextDoc | null;
+        changed =
+          canonicalJson(normalizeRichText(left.draft)) !== canonicalJson(normalizeRichText(mine));
+        if (changed) form.setValue('body', left.draft, { shouldDirty: true });
+      }
+      setLivePaused(true);
+      setEditorKey((key) => key + 1);
+      toast.warning(
+        changed
+          ? 'Live editing paused. Your notes are kept here: save to keep them, or reload to rejoin.'
+          : 'Live editing paused. Reload the page to rejoin.',
+      );
+    },
+    true,
+  );
   const historyBlocks = useCallback(
     (content: unknown) => entityBlocks(content as EntityRevisionContent, type),
     [type],
   );
 
   const save = form.handleSubmit(async (values) => {
+    // Only the article text is kept on this device while offline (by the live document); the
+    // other fields wait for the network, so say so instead of a request that cannot go.
+    if (!navigator.onLine) {
+      toast.error(
+        live.active
+          ? 'You are offline. The article text is kept on this device; save the other fields when you are back online.'
+          : 'You are offline. Save when you are back online.',
+      );
+      return;
+    }
     try {
       // The notes are saved by the live document while it is in use; sending the form's older
       // copy with the other fields would write over what has been typed since.
@@ -560,6 +575,7 @@ function EntityEditor({
                   </span>
                 ) : null}
               </div>
+              {canEdit ? <OfflineCopyNote live={live} /> : null}
               <Controller
                 control={form.control}
                 name="body"

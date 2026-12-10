@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components
 import { FieldError, Input, Label } from '@/components/ui/inputs';
 import { UserMenu } from '@/components/user-menu';
 import { authClient, useSession } from '@/lib/auth-client';
+import { clearOfflineData } from '@/lib/offline-cleanup';
 
 function ProfileSection() {
   const { data: session } = useSession();
@@ -148,6 +149,7 @@ function DeleteAccountDialog({
     setBusy(false);
     if (error) return setError(error.message ?? 'Could not delete your account');
     queryClient.clear();
+    await clearOfflineData();
     toast.success('Your account was deleted');
     void navigate('/sign-in', { replace: true });
   }
