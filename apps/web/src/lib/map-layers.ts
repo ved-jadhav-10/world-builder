@@ -9,11 +9,13 @@ import { doubleClickAction } from '@/lib/map-dblclick';
 import {
   boxHolds,
   featureBox,
+  featureShape,
   NEAR_SCREEN,
   nearScreen,
   padBox,
   planVisibility,
   type Box,
+  type ShapeGeometry,
   type VisibilityPlan,
 } from '@/lib/map-visibility';
 import {
@@ -71,6 +73,11 @@ export interface MapView {
   /** The zoom at which the whole map fits the screen; "show from" levels count up from here. */
   fitZoom: number;
   featureLayer: L.LayerGroup;
+  /**
+   * Draws every line, area, circle and stop dot on one canvas instead of one SVG element each.
+   * Without it (null) Leaflet's own SVG renderer is used.
+   */
+  renderer: L.Renderer | null;
   handleLayer: L.LayerGroup;
   draftLayer: L.LayerGroup;
   /** The round "5 places" markers that stand in for pins too close together. */
@@ -97,6 +104,17 @@ interface BuildOptions {
   handlers: FeatureHandlers;
 }
 
+/**
+ * A canvas renderer for a map's lines and areas. Hundreds of SVG paths each cost a style update and
+ * a re-projection on every zoom step; on a canvas they are only redrawn, and what is off the screen
+ * is skipped. The padding keeps a little more than the screen drawn, so a short drag shows no gap.
+ */
+export const makeVectorRenderer = (): L.Renderer => L.canvas({ padding: 0.25 });
+
+/** The option that puts a shape on the map's shared renderer. */
+const onRenderer = (view: MapView): Pick<L.PathOptions, 'renderer'> =>
+  view.renderer ? { renderer: view.renderer } : {};
+
 /** A triangle at the head of an arrow, turned to point along it. */
 function arrowHead(latlngs: L.LatLng[], color: string, weight: number): L.Marker {
   const [from, to] = [latlngs[0]!, latlngs[1]!];
@@ -116,8 +134,15 @@ function arrowHead(latlngs: L.LatLng[], color: string, weight: number): L.Marker
 }
 
 /** A small dot at a stop of a journey; filled when the stop has a date. */
-function stopDot(at: L.LatLng, color: string, index: number, dated: boolean): L.CircleMarker {
+function stopDot(
+  view: MapView,
+  at: L.LatLng,
+  color: string,
+  index: number,
+  dated: boolean,
+): L.CircleMarker {
   return L.circleMarker(at, {
+    ...onRenderer(view),
     radius: index === 0 ? 6 : 4,
     color,
     weight: 2,
@@ -139,6 +164,7 @@ function buildJourneyAsOf(
   const toLatLngs = (points: MapPoint[]) => points.map((p) => project(p, view.size));
   const parts: L.Layer[] = [];
   const ahead = L.polyline(toLatLngs(progress.ahead), {
+    ...onRenderer(view),
     color,
     weight: 3,
     opacity: 0.3,
@@ -149,6 +175,7 @@ function buildJourneyAsOf(
   if (progress.travelled.length > 1) {
     parts.push(
       L.polyline(toLatLngs(progress.travelled), {
+        ...onRenderer(view),
         color,
         weight: selected ? 5 : 4,
         interactive: false,
@@ -158,6 +185,7 @@ function buildJourneyAsOf(
   if (progress.position) {
     parts.push(
       L.circleMarker(project(progress.position, view.size), {
+        ...onRenderer(view),
         radius: 8,
         color: '#fff',
         weight: 3,
@@ -168,6 +196,7 @@ function buildJourneyAsOf(
     );
   }
   const hit = L.polyline(latlngs, {
+    ...onRenderer(view),
     weight: 18,
     opacity: 0,
     interactive,
@@ -267,6 +296,7 @@ export function buildFeature(feature: MapFeature, opts: BuildOptions): FeatureEn
   const closed = feature.kind === 'region' || feature.kind === 'reveal';
   const weight = closed ? Math.max(2, LINE_WEIGHT[feature.size] - 1) : LINE_WEIGHT[feature.size];
   const shapeOptions: L.PolylineOptions = {
+    ...onRenderer(view),
     color: style.color,
     weight: selected ? weight + 1 : weight,
     dashArray: dashFor(feature.lineStyle, weight),
@@ -304,6 +334,7 @@ export function buildFeature(feature: MapFeature, opts: BuildOptions): FeatureEn
   // A pale outline marks the selection; a fat invisible line makes thin roads easy to hit.
   if (selected && feature.kind !== 'circle') {
     const haloOptions: L.PolylineOptions = {
+      ...onRenderer(view),
       color: '#fff',
       weight: weight + 6,
       opacity: 0.9,
@@ -319,6 +350,7 @@ export function buildFeature(feature: MapFeature, opts: BuildOptions): FeatureEn
   // A circle is dragged by two handles (centre and edge), which reshape this line between them.
   if (feature.kind === 'circle') {
     const radius = L.polyline(latlngs, {
+      ...onRenderer(view),
       weight: 1,
       opacity: selected ? 0.8 : 0,
       color: style.color,
@@ -331,11 +363,12 @@ export function buildFeature(feature: MapFeature, opts: BuildOptions): FeatureEn
   if (feature.kind === 'arrow') parts.push(arrowHead(latlngs, style.color, weight));
   if (feature.kind === 'journey') {
     for (const [index, stop] of latlngs.entries()) {
-      parts.push(stopDot(stop, style.color, index, feature.pointDays?.[index] != null));
+      parts.push(stopDot(view, stop, style.color, index, feature.pointDays?.[index] != null));
     }
   }
   if (!closed && feature.kind !== 'circle') {
     const hit = L.polyline(latlngs, {
+      ...onRenderer(view),
       weight: 18,
       opacity: 0,
       interactive,
@@ -443,6 +476,25 @@ function clusterMarker(view: MapView, members: FeatureEntry[], point: MapPoint):
 }
 
 /**
+ * Replaces the entries of the given features with freshly built ones, leaving the rest as they
+ * are. For a change that touches only a few features (which one is selected), so the whole map is
+ * not rebuilt. Call `syncVisibility` afterwards.
+ */
+export function rebuildEntries(
+  view: MapView,
+  ids: readonly (string | null)[],
+  build: (feature: MapFeature) => FeatureEntry,
+) {
+  const wanted = new Set(ids.filter((id): id is string => id !== null));
+  if (wanted.size === 0) return;
+  view.entries = view.entries.map((entry) => {
+    if (!wanted.has(entry.feature.id)) return entry;
+    view.featureLayer.removeLayer(entry.layer);
+    return build(entry.feature);
+  });
+}
+
+/**
  * What the last call of `syncVisibility` worked out, so a pan or a resize does not redo it: the
  * plan (what is drawn at this zoom, and how pins group) only changes with the zoom, the features,
  * the layers switched off and the selection.
@@ -455,6 +507,8 @@ interface SyncState {
   fitZoom: number;
   plan: VisibilityPlan;
   boxes: Map<string, Box>;
+  /** The outlines of lines and areas, for a closer test than the box. */
+  shapes: Map<string, ShapeGeometry>;
   byId: Map<string, FeatureEntry>;
   /** Cluster markers made so far for this plan, by the pins in them. */
   clusterMarkers: Map<string, L.Marker>;
@@ -495,6 +549,15 @@ function planFor(view: MapView, selectedId: string | null): SyncState {
             featureBox(feature.kind, feature.points, view.size),
           ]),
         );
+  const shapes =
+    sameEntries && old
+      ? old.shapes
+      : new Map(
+          view.entries.flatMap(({ feature }): [string, ShapeGeometry][] => {
+            const shape = featureShape(feature.kind, feature.points, view.size);
+            return shape ? [[feature.id, shape]] : [];
+          }),
+        );
   const byId =
     sameEntries && old ? old.byId : new Map(view.entries.map((entry) => [entry.feature.id, entry]));
   const plan = planVisibility(
@@ -526,6 +589,7 @@ function planFor(view: MapView, selectedId: string | null): SyncState {
     fitZoom: view.fitZoom,
     plan,
     boxes,
+    shapes,
     byId,
     clusterMarkers: new Map(),
     shownClusters: new Set(),
@@ -538,14 +602,14 @@ function planFor(view: MapView, selectedId: string | null): SyncState {
 /**
  * Decides what is drawn: each feature only once the map is zoomed in far enough (a feature set to
  * "Always" at any zoom), and not when its layer is off; the selected one always shows. Pins that
- * would overlap become one cluster. Only what is near the screen is put on the page, so a map
- * with thousands of pins stays quick to zoom; `watchView` calls this again as the view moves.
+ * would overlap become one cluster. Only what is near the screen is put on the page (a line or
+ * area by its outline, not its box), so a map with thousands of features stays quick to zoom; `watchView` calls this again as the view moves.
  */
 export function syncVisibility(view: MapView, selectedId: string | null) {
   const state = planFor(view, selectedId);
   const area = padBox(toBox(view.map.getBounds()), NEAR_SCREEN);
   state.area = area;
-  const near = nearScreen(state.plan, state.boxes, area, view.size, selectedId);
+  const near = nearScreen(state.plan, state.boxes, area, view.size, selectedId, state.shapes);
 
   const wanted = new Set<L.Layer>();
   for (const id of near.others) wanted.add(state.byId.get(id)!.layer);

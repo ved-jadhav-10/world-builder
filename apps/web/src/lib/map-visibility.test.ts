@@ -4,10 +4,13 @@ import {
   boxHolds,
   boxesOverlap,
   featureBox,
+  featureShape,
   NEAR_SCREEN,
   nearScreen,
   padBox,
   planVisibility,
+  segmentTouchesBox,
+  shapeTouchesBox,
   shownAtZoom,
   type Box,
   type PlanContext,
@@ -212,5 +215,188 @@ describe('nearScreen', () => {
     // Nothing near the screen is missed: every shape whose box meets the area is kept.
     const expected = plan.others.filter((id) => boxesOverlap(boxes.get(id)!, area));
     expect(near.others.sort()).toEqual(expected.sort());
+  });
+});
+
+describe('outlines', () => {
+  const area: Box = { south: -300, north: -100, west: 100, east: 300 };
+
+  it('tests a line against a box by where it passes, not by its own box', () => {
+    expect(segmentTouchesBox([-500, 0], [0, 400], area)).toBe(true); // crosses the middle
+    expect(segmentTouchesBox([-200, 0], [-200, 50], area)).toBe(false); // stops short
+    expect(segmentTouchesBox([-150, 150], [-250, 250], area)).toBe(true); // wholly inside
+    expect(segmentTouchesBox([0, 0], [-1000, 90], area)).toBe(false); // runs alongside
+    expect(segmentTouchesBox([-100, 0], [-100, 400], area)).toBe(true); // along the edge
+    expect(segmentTouchesBox([-50, 0], [-50, 400], area)).toBe(false); // parallel, outside
+  });
+
+  it('keeps an area that covers the box, or whose name falls in it, but not one that is apart', () => {
+    const big = featureShape(
+      'region',
+      [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ],
+      SIZE,
+    )!;
+    // No edge comes near the box, but the box is inside the area.
+    expect(shapeTouchesBox(big, { south: -3100, north: -2900, west: 3900, east: 4100 })).toBe(true);
+    const small = featureShape(
+      'region',
+      [
+        [0.5, 0.5],
+        [0.6, 0.5],
+        [0.55, 0.6],
+      ],
+      SIZE,
+    )!;
+    expect(shapeTouchesBox(small, { south: -300, north: -100, west: 100, east: 300 })).toBe(false);
+    expect(shapeTouchesBox(small, { south: -3100, north: -2900, west: 4000, east: 4200 })).toBe(
+      true,
+    );
+    // A C-shaped area whose centre of mass lies in the notch still keeps its name on screen.
+    const c = featureShape(
+      'region',
+      [
+        [0, 0],
+        [1, 0],
+        [1, 0.3],
+        [0.3, 0.3],
+        [0.3, 0.7],
+        [1, 0.7],
+        [1, 1],
+        [0, 1],
+      ],
+      SIZE,
+    )!;
+    const [lat, lng] = c.anchor!;
+    const notch: Box = { south: lat - 10, north: lat + 10, west: lng - 10, east: lng + 10 };
+    expect(shapeTouchesBox(c, notch)).toBe(true);
+  });
+
+  it('tests a circle by the nearest point of the box', () => {
+    const circle = featureShape(
+      'circle',
+      [
+        [0.5, 0.5],
+        [0.55, 0.5],
+      ],
+      SIZE,
+    )!; // centre (4000, -3000), radius 400
+    expect(shapeTouchesBox(circle, { south: -3100, north: -2900, west: 3900, east: 4100 })).toBe(
+      true,
+    );
+    expect(shapeTouchesBox(circle, { south: -3100, north: -2900, west: 4300, east: 4600 })).toBe(
+      true,
+    );
+    expect(shapeTouchesBox(circle, { south: -3100, north: -2900, west: 4500, east: 4700 })).toBe(
+      false,
+    );
+    // Its box corner is within reach of the box, but the circle is not.
+    expect(shapeTouchesBox(circle, { south: -2600, north: -2500, west: 4350, east: 4500 })).toBe(
+      false,
+    );
+  });
+
+  it('has no outline for a pin or a label', () => {
+    expect(featureShape('pin', [[0.5, 0.5]], SIZE)).toBeNull();
+    expect(featureShape('label', [[0.5, 0.5]], SIZE)).toBeNull();
+  });
+});
+
+describe('nearScreen with outlines', () => {
+  const items: PlanItem[] = [];
+  const boxes = new Map<string, Box>();
+  const shapes = new Map<string, NonNullable<ReturnType<typeof featureShape>>>();
+  const add = (id: string, kind: FeatureKind, points: [number, number][]) => {
+    items.push({ id, kind, layerId: null, minZoom: 0, point: points[0]! });
+    boxes.set(id, featureBox(kind, points, SIZE));
+    const shape = featureShape(kind, points, SIZE);
+    if (shape) shapes.set(id, shape);
+  };
+  // A road from the top-left to the bottom-right corner: its box is the whole map, but it only
+  // passes near the screen at the middle. A second road runs corner to corner the other way.
+  add('road', 'path', [
+    [0, 0],
+    [1, 1],
+  ]);
+  add('road2', 'path', [
+    [0, 1],
+    [1, 0],
+  ]);
+  add('border', 'region', [
+    [0.05, 0.05],
+    [0.95, 0.05],
+    [0.95, 0.95],
+    [0.05, 0.95],
+  ]);
+  add('inside', 'label', [[0.5, 0.5]]);
+  add('far-label', 'label', [[0.05, 0.9]]);
+  add('hill', 'circle', [
+    [0.9, 0.1],
+    [0.95, 0.1],
+  ]);
+  const plan = planVisibility(items, ctx({ zoom: 1 }));
+  // A 1200 x 800 screen at zoom 1 (600 x 400 map units), in the upper right of the map.
+  const upperRight: Box = { south: -1000, north: -600, west: 6800, east: 7400 };
+  const area = padBox(upperRight, NEAR_SCREEN);
+
+  it('drops a long line whose box meets the screen but whose path does not', () => {
+    const boxOnly = nearScreen(plan, boxes, area, SIZE, null);
+    expect(boxOnly.others).toContain('road');
+    const exact = nearScreen(plan, boxes, area, SIZE, null, shapes);
+    expect(exact.others).not.toContain('road');
+    expect(exact.others).toContain('road2'); // this one does cross the corner
+    expect(exact.others).not.toContain('inside');
+    expect(exact.others).not.toContain('far-label');
+    expect(exact.others).toContain('hill');
+    // The border runs round the map edge; its right edge is at x = 7600, which is near.
+    expect(exact.others).toContain('border');
+  });
+
+  it('keeps an area that surrounds the screen and drops one whose outline is far from it', () => {
+    const middle = padBox({ south: -3200, north: -2800, west: 3700, east: 4300 }, NEAR_SCREEN);
+    const near = nearScreen(plan, boxes, middle, SIZE, null, shapes);
+    expect(near.others).toContain('road');
+    expect(near.others).toContain('inside');
+    expect(near.others).toContain('border'); // the screen is inside it
+    expect(near.others).not.toContain('hill');
+    expect(near.others).not.toContain('far-label');
+  });
+
+  it('always keeps the selected line, wherever it is', () => {
+    const exact = nearScreen(plan, boxes, area, SIZE, 'road', shapes);
+    expect(exact.others).toContain('road');
+  });
+
+  it('puts a few of a scale-test style map on the page when zoomed in', () => {
+    let seed = 5;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+    const many: PlanItem[] = [];
+    const manyBoxes = new Map<string, Box>();
+    const manyShapes = new Map<string, NonNullable<ReturnType<typeof featureShape>>>();
+    for (let i = 0; i < 236; i++) {
+      const kind: FeatureKind = i % 3 ? 'path' : 'region';
+      const count = 4 + (i % 5);
+      const points: [number, number][] = Array.from({ length: count }, () => [rand(), rand()]);
+      many.push({ id: `s${i}`, kind, layerId: null, minZoom: 0, point: points[0]! });
+      manyBoxes.set(`s${i}`, featureBox(kind, points, SIZE));
+      manyShapes.set(`s${i}`, featureShape(kind, points, SIZE)!);
+    }
+    const manyPlan = planVisibility(many, ctx({ zoom: 1 }));
+    const nearArea = padBox({ south: -3050, north: -2950, west: 3925, east: 4075 }, NEAR_SCREEN);
+    const byBox = nearScreen(manyPlan, manyBoxes, nearArea, SIZE, null).others.length;
+    const byOutline = nearScreen(manyPlan, manyBoxes, nearArea, SIZE, null, manyShapes).others
+      .length;
+    expect(byOutline).toBeLessThan(byBox * 0.5);
+    // What the outline test drops is never on the screen: every one it keeps is a real crossing.
+    for (const id of nearScreen(manyPlan, manyBoxes, nearArea, SIZE, null, manyShapes).others) {
+      expect(shapeTouchesBox(manyShapes.get(id)!, nearArea)).toBe(true);
+    }
   });
 });

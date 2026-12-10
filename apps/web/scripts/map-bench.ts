@@ -1,18 +1,26 @@
 /*
- * Times the map's "what is drawn at this zoom" work on a crowded map (1,500 pins and 400 shapes,
- * in clumps like the scale test world), with no browser, and counts how many things each approach
- * puts on the page. The page count is the part that made zooming slow: Leaflet moves every marker
- * on the page at every zoom step.
+ * Times the map's "what is drawn at this zoom" work on a crowded map shaped like the scale test
+ * world's big one (1,500 pins, 150 text labels, 150 paths, 86 regions and 36 journeys, the lines
+ * wandering across the whole map), with no browser, and counts how many things each approach puts
+ * on the page. The page count is the part that made zooming slow: Leaflet moves every marker on the
+ * page at every zoom step and rewrites every SVG path.
  *
  *   apps/api/node_modules/.bin/tsx apps/web/scripts/map-bench.ts
  *
- * "Before" is what the map did: every pin or cluster and every shape shown at the zoom is on the
- * page. "After" is `nearScreen`: only those within the screen and a half-screen margin.
+ * Three rows of numbers per zoom:
+ *  - "before": everything the plan shows at the zoom is on the page.
+ *  - "box": only what is near the screen by bounding box (the pins-and-boxes window of Milestone 95).
+ *  - "outline": a line or area is kept only while its outline passes near the screen.
+ * "SVG paths" counts the elements the old SVG renderer made: a path is its line plus a wide
+ * invisible one for clicking (2), a region is 1, a journey is its line, its click line and a dot per
+ * stop. With the canvas renderer none of these are elements at all; the shapes are drawn into one
+ * canvas, and only those near the screen are even added to it.
  */
 import { performance } from 'node:perf_hooks';
-import type { FeatureKind } from '@atlas/shared';
+import type { FeatureKind, MapPoint } from '@atlas/shared';
 import {
   featureBox,
+  featureShape,
   NEAR_SCREEN,
   nearScreen,
   padBox,
@@ -20,10 +28,11 @@ import {
   type Box,
   type PlanContext,
   type PlanItem,
+  type ShapeGeometry,
 } from '../src/lib/map-visibility';
 
-const SIZE = { width: 12000, height: 8000 };
-const FIT_ZOOM = -3;
+const SIZE = { width: 1272, height: 850 };
+const FIT_ZOOM = 0;
 const SCREEN = { width: 1400, height: 900 };
 
 let seed = 11;
@@ -35,29 +44,53 @@ const gauss = () => (rand() + rand() + rand() + rand() - 2) / 2;
 
 const items: PlanItem[] = [];
 const boxes = new Map<string, Box>();
-const add = (id: string, kind: FeatureKind, points: [number, number][], minZoom = 0) => {
+const shapes = new Map<string, ShapeGeometry>();
+const kinds = new Map<string, FeatureKind>();
+const stops = new Map<string, number>();
+const add = (id: string, kind: FeatureKind, points: MapPoint[], minZoom = 0) => {
   items.push({ id, kind, layerId: null, minZoom, point: points[0]! });
   boxes.set(id, featureBox(kind, points, SIZE));
+  kinds.set(id, kind);
+  stops.set(id, points.length);
+  const shape = featureShape(kind, points, SIZE);
+  if (shape) shapes.set(id, shape);
 };
 const clumps = Array.from({ length: 25 }, () => [0.1 + rand() * 0.8, 0.1 + rand() * 0.8]);
 const clamp = (n: number) => Math.min(0.999, Math.max(0.001, n));
+const randomPoints = (min: number, max: number): MapPoint[] =>
+  Array.from({ length: min + Math.floor(rand() * (max - min + 1)) }, () => [rand(), rand()]);
+
 for (let i = 0; i < 1500; i++) {
   const [cx, cy] = clumps[i % clumps.length]!;
   add(
     `pin${i}`,
     'pin',
     [[clamp(cx! + gauss() * 0.05), clamp(cy! + gauss() * 0.05)]],
-    i % 5 ? 0 : 2,
+    [0, 0, 0, 1, 2, 3][i % 6],
   );
 }
-for (let i = 0; i < 400; i++) {
-  const [x, y] = [rand() * 0.95, rand() * 0.95];
-  add(`shape${i}`, i % 2 ? 'path' : 'region', [
-    [x, y],
-    [x + 0.02, y + 0.015],
-    [x + 0.005, y + 0.03],
-  ]);
+for (let i = 0; i < 150; i++) add(`label${i}`, 'label', [[rand(), rand()]]);
+for (let i = 0; i < 150; i++) add(`path${i}`, 'path', randomPoints(3, 8));
+for (let i = 0; i < 86; i++) add(`region${i}`, 'region', randomPoints(4, 9));
+for (let i = 0; i < 36; i++) add(`journey${i}`, 'journey', randomPoints(3, 6));
+
+/** The elements the SVG renderer made for the shapes among these ids. */
+function svgPaths(ids: string[]): number {
+  let count = 0;
+  for (const id of ids) {
+    const kind = kinds.get(id);
+    if (kind === 'path') count += 2;
+    else if (kind === 'region') count += 1;
+    else if (kind === 'journey') count += 2 + stops.get(id)!;
+  }
+  return count;
 }
+const labelsIn = (ids: string[]) => ids.filter((id) => kinds.get(id) === 'label').length;
+const shapesIn = (ids: string[]) =>
+  ids.filter((id) => {
+    const kind = kinds.get(id);
+    return kind === 'path' || kind === 'region' || kind === 'journey';
+  });
 
 const ctxAt = (zoom: number): PlanContext => ({
   zoom,
@@ -93,29 +126,55 @@ function time(run: () => unknown, runs = 25): number {
   return times.sort((a, b) => a - b)[Math.floor(runs / 2)]!;
 }
 
+const pad = (value: string | number, width: number) => String(value).padStart(width);
+
 console.log(
-  `${items.filter((i) => i.kind === 'pin').length} pins, ${items.filter((i) => i.kind !== 'pin').length} shapes, fit zoom ${FIT_ZOOM}\n`,
+  `${items.filter((i) => i.kind === 'pin').length} pins, ${labelsIn(items.map((i) => i.id))} labels, ${shapesIn(items.map((i) => i.id)).length} paths, regions and journeys, fit zoom ${FIT_ZOOM}\n`,
 );
 console.log(
-  'zoom | on the page before | on the page after | plan ms (a zoom step) | near-screen ms (a pan step)',
+  [
+    'zoom',
+    'pins/clusters',
+    'shapes before',
+    'box',
+    'outline',
+    'SVG paths before',
+    'box',
+    'outline',
+    'labels before',
+    'near',
+    'plan ms',
+    'near ms',
+  ].join(' | '),
 );
-for (const zoom of [-4, -3, -2, -1, 0, 1, 2, 3]) {
-  if (zoom < FIT_ZOOM - 1) continue;
+for (const zoom of [-1, 0, 1, 2, 3]) {
   const ctx = ctxAt(zoom);
   const plan = planVisibility(items, ctx);
-  const before = plan.clusters.length + plan.others.length;
   const area = padBox(screenAt(zoom), NEAR_SCREEN);
-  const near = nearScreen(plan, boxes, area, SIZE, null);
-  const after = near.pins.length + near.clusters.length + near.others.length;
+  const byBox = nearScreen(plan, boxes, area, SIZE, null);
+  const byOutline = nearScreen(plan, boxes, area, SIZE, null, shapes);
   const planMs = time(() => planVisibility(items, ctx));
-  const nearMs = time(() => nearScreen(plan, boxes, area, SIZE, null));
+  const nearMs = time(() => nearScreen(plan, boxes, area, SIZE, null, shapes));
   console.log(
-    `${String(zoom).padStart(4)} | ${String(before).padStart(19)} | ${String(after).padStart(17)} | ${planMs.toFixed(2).padStart(21)} | ${nearMs.toFixed(3).padStart(27)}`,
+    [
+      pad(zoom, 4),
+      pad(`${byOutline.pins.length + byOutline.clusters.length}/${plan.clusters.length}`, 13),
+      pad(shapesIn(plan.others).length, 13),
+      pad(shapesIn(byBox.others).length, 3),
+      pad(shapesIn(byOutline.others).length, 7),
+      pad(svgPaths(plan.others), 16),
+      pad(svgPaths(byBox.others), 3),
+      pad(svgPaths(byOutline.others), 7),
+      pad(labelsIn(plan.others), 13),
+      pad(labelsIn(byOutline.others), 4),
+      pad(planMs.toFixed(2), 7),
+      pad(nearMs.toFixed(3), 7),
+    ].join(' | '),
   );
 }
 
 // A step below the whole-map view, where the old rule hid every pin.
 const below = planVisibility(items, ctxAt(FIT_ZOOM - 1));
 console.log(
-  `\nOne step below the whole-map view: ${below.clusters.length} pin groups and ${below.others.length} shapes are drawn (before the fix: 0 pins).`,
+  `\nOne step below the whole-map view: ${below.clusters.length} pin groups and ${below.others.length} lines, areas and labels are drawn (before the fix: 0 pins).`,
 );

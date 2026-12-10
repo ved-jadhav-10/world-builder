@@ -77,6 +77,121 @@ export function featureBox(
   return { south, north, west, east };
 }
 
+/**
+ * The outline of a line or area, for a closer test than its box. A road or a border that wanders
+ * across the whole map has a box as big as the map, so a box test keeps it on the page at every
+ * zoom; the outline test keeps it only while it passes near the screen.
+ */
+export interface ShapeGeometry {
+  /** A line is open, an area is closed and filled, a disc is a filled circle. */
+  form: 'line' | 'area' | 'disc';
+  /** Corners as [lat, lng]; for a disc, only the centre. */
+  corners: [number, number][];
+  /** A disc's radius. */
+  radius: number;
+  /** Where an area's name is written (its centre of mass), so the name is never left off. */
+  anchor: [number, number] | null;
+}
+
+/** The outline of a feature, or null for one that is a single point (pins and labels). */
+export function featureShape(
+  kind: FeatureKind,
+  points: readonly MapPoint[],
+  size: { width: number; height: number },
+): ShapeGeometry | null {
+  if (kind === 'pin' || kind === 'label' || points.length < 2) return null;
+  const corners = points.map(([x, y]): [number, number] => [-y * size.height, x * size.width]);
+  if (kind === 'circle') {
+    const [a, b] = [points[0]!, points[1]!];
+    const radius = Math.hypot((b[0] - a[0]) * size.width, (b[1] - a[1]) * size.height);
+    return { form: 'disc', corners: [corners[0]!], radius, anchor: null };
+  }
+  if (kind === 'region' || kind === 'reveal') {
+    return { form: 'area', corners, radius: 0, anchor: centreOfMass(corners) };
+  }
+  return { form: 'line', corners, radius: 0, anchor: null };
+}
+
+/** The centre of mass of a polygon (where Leaflet writes its name); null for a flat one. */
+function centreOfMass(corners: readonly [number, number][]): [number, number] | null {
+  let area = 0;
+  let lat = 0;
+  let lng = 0;
+  for (let i = 0; i < corners.length; i++) {
+    const [la, ga] = corners[i]!;
+    const [lb, gb] = corners[(i + 1) % corners.length]!;
+    const cross = ga * lb - gb * la;
+    area += cross;
+    lat += (la + lb) * cross;
+    lng += (ga + gb) * cross;
+  }
+  if (Math.abs(area) < 1e-9) return null;
+  return [lat / (3 * area), lng / (3 * area)];
+}
+
+/** Whether the line from a to b (each [lat, lng]) passes through the box (Liang-Barsky). */
+export function segmentTouchesBox(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  box: Box,
+): boolean {
+  const dy = b[0] - a[0];
+  const dx = b[1] - a[1];
+  let t0 = 0;
+  let t1 = 1;
+  const edges: [number, number][] = [
+    [-dx, a[1] - box.west],
+    [dx, box.east - a[1]],
+    [-dy, a[0] - box.south],
+    [dy, box.north - a[0]],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const t = q / p;
+      if (p < 0) {
+        if (t > t1) return false;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return false;
+        if (t < t1) t1 = t;
+      }
+    }
+  }
+  return true;
+}
+
+/** Whether a point is inside a polygon (even-odd rule). */
+function pointInPolygon(lat: number, lng: number, corners: readonly [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+    const [li, gi] = corners[i]!;
+    const [lj, gj] = corners[j]!;
+    if (li > lat !== lj > lat && lng < ((gj - gi) * (lat - li)) / (lj - li) + gi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Whether a line, area or circle has any part inside the box (an area also when it covers it). */
+export function shapeTouchesBox(shape: ShapeGeometry, box: Box): boolean {
+  const { corners } = shape;
+  if (shape.form === 'disc') {
+    const [lat, lng] = corners[0]!;
+    const dy = Math.max(box.south - lat, 0, lat - box.north);
+    const dx = Math.max(box.west - lng, 0, lng - box.east);
+    return dx * dx + dy * dy <= shape.radius * shape.radius;
+  }
+  const count = shape.form === 'area' ? corners.length : corners.length - 1;
+  for (let i = 0; i < count; i++) {
+    if (segmentTouchesBox(corners[i]!, corners[(i + 1) % corners.length]!, box)) return true;
+  }
+  if (shape.form !== 'area') return false;
+  // No edge reaches the box, so it lies wholly inside the area or wholly outside it.
+  if (pointInPolygon((box.south + box.north) / 2, (box.west + box.east) / 2, corners)) return true;
+  return !!shape.anchor && boxHoldsPoint(box, shape.anchor[0], shape.anchor[1]);
+}
+
 export interface PlanItem {
   id: string;
   kind: FeatureKind;
@@ -155,8 +270,9 @@ export interface NearScreen {
 }
 
 /**
- * The part of a plan near the screen: features whose box meets `area`, and groups whose centre is
- * in it. The selected feature is always kept, wherever it is.
+ * The part of a plan near the screen: features whose box meets `area` (and, for lines and areas
+ * given in `shapes`, whose outline does too), and groups whose centre is in it. The selected
+ * feature is always kept, wherever it is.
  */
 export function nearScreen(
   plan: VisibilityPlan,
@@ -164,11 +280,15 @@ export function nearScreen(
   area: Box,
   size: { width: number; height: number },
   selectedId: string | null,
+  shapes?: ReadonlyMap<string, ShapeGeometry>,
 ): NearScreen {
   const near = (id: string) => {
     if (id === selectedId) return true;
     const box = boxes.get(id);
-    return !box || boxesOverlap(box, area);
+    if (box && !boxesOverlap(box, area)) return false;
+    // The box is only a first look: a long road across the map has a box as big as the map.
+    const shape = shapes?.get(id);
+    return !shape || shapeTouchesBox(shape, area);
   };
   const pins: string[] = [];
   const clusters: PinCluster[] = [];

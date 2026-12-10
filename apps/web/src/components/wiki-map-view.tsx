@@ -10,6 +10,7 @@ import {
 } from '@atlas/shared';
 import {
   buildFeature,
+  makeVectorRenderer,
   syncVisibility,
   watchView,
   type FeatureHandlers,
@@ -135,6 +136,7 @@ export function WikiMapViewer({
       size,
       fitZoom: fitZoom(),
       featureLayer: L.layerGroup().addTo(map),
+      renderer: makeVectorRenderer(),
       clusterLayer: L.layerGroup().addTo(map),
       handleLayer: L.layerGroup().addTo(map),
       draftLayer: L.layerGroup().addTo(map),

@@ -17,7 +17,9 @@ import {
   buildFeature,
   buildHandles,
   isInsideMap,
+  makeVectorRenderer,
   project,
+  rebuildEntries,
   syncVisibility,
   watchView,
   unproject,
@@ -167,6 +169,7 @@ export function MapCanvas(props: MapCanvasProps) {
       size,
       fitZoom: fitZoom(),
       featureLayer: L.layerGroup().addTo(map),
+      renderer: makeVectorRenderer(),
       clusterLayer: L.layerGroup().addTo(map),
       handleLayer: L.layerGroup().addTo(map),
       draftLayer: L.layerGroup().addTo(map),
@@ -273,7 +276,18 @@ export function MapCanvas(props: MapCanvasProps) {
     });
   }, [sceneKey, painting, latest]);
 
-  // Draw every feature. Rebuilding is cheap at the size of a world map's feature list.
+  // Draw every feature. Only a change of selection rebuilds just the two features it touches (the
+  // one let go and the one picked); anything else rebuilds them all.
+  const lastBuild = useRef<{
+    view: MapView;
+    features: MapFeature[];
+    typeById: Map<string, EntityType>;
+    tool: MapTool;
+    canEdit: boolean;
+    hiddenLayers: Set<string>;
+    asOfDay: number | null;
+    selectedId: string | null;
+  } | null>(null);
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -282,12 +296,7 @@ export function MapCanvas(props: MapCanvasProps) {
       open: (id, featureId) => latest.current.onOpenMap(id, featureId),
       move: (id, points) => latest.current.onMovePoints(id, points),
     };
-    view.hiddenLayers = hiddenLayers;
-    view.asOf = asOfDay;
-    view.interactive = tool === 'select';
-    view.featureLayer.clearLayers();
-    view.handleLayer.clearLayers();
-    view.entries = features.map((feature) =>
+    const buildOne = (feature: MapFeature) =>
       buildFeature(feature, {
         view,
         typeById,
@@ -295,8 +304,37 @@ export function MapCanvas(props: MapCanvasProps) {
         interactive: tool === 'select',
         editable: canEdit && tool === 'select',
         handlers,
-      }),
-    );
+      });
+    const last = lastBuild.current;
+    const onlySelectionChanged =
+      last !== null &&
+      last.view === view &&
+      last.features === features &&
+      last.typeById === typeById &&
+      last.tool === tool &&
+      last.canEdit === canEdit &&
+      last.hiddenLayers === hiddenLayers &&
+      last.asOfDay === asOfDay;
+    view.hiddenLayers = hiddenLayers;
+    view.asOf = asOfDay;
+    view.interactive = tool === 'select';
+    view.handleLayer.clearLayers();
+    if (onlySelectionChanged) {
+      rebuildEntries(view, [last.selectedId, selectedId], buildOne);
+    } else {
+      view.featureLayer.clearLayers();
+      view.entries = features.map(buildOne);
+    }
+    lastBuild.current = {
+      view,
+      features,
+      typeById,
+      tool,
+      canEdit,
+      hiddenLayers,
+      asOfDay,
+      selectedId,
+    };
     syncVisibility(view, selectedId);
 
     const selected = view.entries.find((e) => e.feature.id === selectedId);
