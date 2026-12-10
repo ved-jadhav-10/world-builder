@@ -66,6 +66,23 @@ describe('reading Markdown notes', () => {
     expect(parseMarkdownNote('Loose.md', '').typeHint).toBeNull();
   });
 
+  it('reads ***bold italic*** and keeps a hard line break inside a paragraph', () => {
+    const note = parseMarkdownNote(
+      'x.md',
+      '***Multiattack.*** The duck quacks twice.\n**Armor Class** 14  \n**Hit Points** 22\\\n**Speed** 30 ft.',
+    );
+    const paragraph = (note.body!.content as { content: unknown[] }[])[0]!.content;
+    expect(paragraph[0]).toEqual({
+      type: 'text',
+      text: 'Multiattack.',
+      marks: [{ type: 'bold' }, { type: 'italic' }],
+    });
+    expect(
+      paragraph.filter((node) => (node as { type: string }).type === 'hardBreak'),
+    ).toHaveLength(2);
+    expect(richTextToMarkdown(note.body)).toContain('**Armor Class** 14  \n**Hit Points** 22');
+  });
+
   it('never turns an unsafe link into a link', () => {
     const note = parseMarkdownNote(
       'x.md',

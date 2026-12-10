@@ -237,10 +237,13 @@ function convertPage(raw: string, images: { url: string; alt: string }[]): strin
     // Definition lists: `**Armor Class** :: 15` and `Term :: meaning`.
     const bold = /^(\s*\*\*[^*]+\*\*)\s*::\s*(.*)$/.exec(text);
     const term = /^(\s*)([^:|\n]{1,60}?)\s*::\s*(.+)$/.exec(text);
-    if (bold) text = `${bold[1]} ${bold[2]}`.trimEnd();
-    else if (term && !text.trimStart().startsWith('|'))
-      text = `${term[1]}**${term[2]!.trim()}:** ${term[3]}`;
-    else if (/^\s*::\s*/.test(text)) text = text.replace(/^\s*::\s*/, '');
+    // Each `Term :: value` line keeps its own line, as in a stat block: a trailing backslash is a
+    // hard break (trailing spaces would be trimmed below).
+    if (bold) return push(`${`${bold[1]} ${bold[2]}`.trimEnd()}\\`);
+    if (term && !text.trimStart().startsWith('|')) {
+      return push(`${term[1]}**${term[2]!.trim()}:** ${term[3]!.trimEnd()}\\`);
+    }
+    if (/^\s*::\s*/.test(text)) text = text.replace(/^\s*::\s*/, '');
     push(text.trimEnd());
   };
 

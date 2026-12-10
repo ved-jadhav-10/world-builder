@@ -29,6 +29,8 @@ import { toast } from 'sonner';
 import {
   buildMentionMatcher,
   countWords,
+  richTextBlocks,
+  stripSecretBlocks,
   type LabelledLink,
   type NodeUpdateInput,
   type RichTextDoc,
@@ -67,6 +69,7 @@ import { MentionHighlight, mentionHighlightKey } from '@/lib/mention-highlight';
 import { sceneBlocks } from '@/lib/revision-text';
 import { useCommentAnchors } from '@/lib/use-comment-anchors';
 import { liveExtensions } from '@/lib/live-extensions';
+import { SecretBlock } from '@/components/rich-text-extensions';
 import { liveLabel } from '@/lib/live-phase';
 import { isOfflineFailure } from '@/lib/offline-merge';
 import {
@@ -454,7 +457,8 @@ function SceneWorkspace({
 
   const onDocChange = useEffectEvent((editor: Editor) => {
     latestDoc.current = editor.isEmpty ? null : (editor.getJSON() as RichTextDoc);
-    setWords(countWords(editor.getText({ blockSeparator: '\n' })));
+    // The GM-only notes block is not part of the story, as on the server.
+    setWords(countWords(richTextBlocks(stripSecretBlocks(latestDoc.current)).join('\n')));
     // With the shared document the server saves; only the word count and the text (for the
     // history comparison) are kept up to date here.
     if (shared) return;
@@ -475,6 +479,8 @@ function SceneWorkspace({
           ...(shared ? { undoRedo: false as const } : {}),
         }),
         Placeholder.configure({ placeholder: 'Begin the scene…' }),
+        // Notes brought in from Scrivener sit in a GM-only block; without it the editor would drop them.
+        SecretBlock,
         MentionHighlight,
         CommentAnchors,
         WordHighlight,

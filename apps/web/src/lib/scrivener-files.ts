@@ -25,6 +25,8 @@ export class ScrivenerFilesError extends Error {}
 const WANTED = [
   // The binder.
   /\.scrivx$/i,
+  // A Scrivener 1 binder, kept only so the reader can say that version is not supported.
+  /(^|\/)binder\.scrivproj$/i,
   // Scrivener 3: the text, its notes and synopsis, and the styles it uses.
   /(^|\/)files\/data\/[^/]+\/(content\.rtf|notes\.rtf|synopsis\.txt|content\.styles)$/i,
   /(^|\/)files\/styles\.xml$/i,

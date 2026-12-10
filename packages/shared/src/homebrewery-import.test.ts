@@ -201,7 +201,8 @@ describe('readBrew: the V3 dialect', () => {
 
   it('handles definition lists that are not in a monster block', () => {
     const md = readBrew('Term one :: its meaning\nTerm two::another', 'none').entries[0]!.markdown;
-    expect(md).toBe('**Term one:** its meaning\n**Term two:** another');
+    // Each term keeps its own line: a trailing backslash is a Markdown hard break.
+    expect(md).toBe('**Term one:** its meaning\\\n**Term two:** another\\');
   });
 
   it('handles justification marks', () => {
@@ -290,6 +291,11 @@ describe('brewToNotes', () => {
     const markdown = richTextToMarkdown(parsed.body);
     expect(markdown).toContain('> Read this aloud: the harbour wakes.');
     expect(markdown).toContain('**Armor Class** 14 (chain mail, shield)');
+    // Each stat line stays on its own line, and `***Name.***` is bold italic, not stray stars.
+    expect(markdown).toMatch(
+      /\*\*Armor Class\*\* 14 \(chain mail, shield\) {2}\n\*\*Hit Points\*\*/,
+    );
+    expect(markdown).toContain('***Pack Tactics.***');
     expect(markdown).toContain('STR     | DEX');
   });
 });

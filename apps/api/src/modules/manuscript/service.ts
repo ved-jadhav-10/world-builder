@@ -5,6 +5,7 @@ import {
   countWords,
   NODE_KIND_LABELS,
   richTextBlocks,
+  stripSecretBlocks,
   type Appearance,
   type LabelledLink,
   type ManuscriptNode,
@@ -183,7 +184,8 @@ export async function saveSceneBody(
 ): Promise<Scene> {
   const existing = await getNodeRow(db, worldId, sceneId);
   if (existing.kind !== 'scene') throw notFound('Scene');
-  const plainText = richTextBlocks(body).join('\n');
+  // Notes kept in a GM-only block are not part of the story: not counted, searched or matched.
+  const plainText = richTextBlocks(stripSecretBlocks(body)).join('\n');
   const [row] = await db
     .update(manuscriptNodes)
     .set({ body, plainText, wordCount: countWords(plainText) })

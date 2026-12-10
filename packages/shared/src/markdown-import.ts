@@ -123,7 +123,7 @@ function inline(text: string, links: Set<string>): Inline[] {
     else out.push(marks ? { type: 'text', text: value, marks } : { type: 'text', text: value });
   };
   const pattern =
-    /!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*|(?<![A-Za-z0-9])_([^_\n]+)_(?![A-Za-z0-9])|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
+    /!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*|(?<![A-Za-z0-9])_([^_\n]+)_(?![A-Za-z0-9])|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*\*\*([^*\n]+)\*\*\*/g;
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     push(text.slice(last, match.index));
@@ -144,6 +144,9 @@ function inline(text: string, links: Set<string>): Inline[] {
       const href = match[9]!;
       if (/^https?:\/\//i.test(href)) push(match[8], [{ type: 'link', attrs: { href } }]);
       else push(match[8]);
+    } else if (match[10] !== undefined) {
+      // `***Name.***`, as stat-block actions are written: bold and italic at once.
+      push(match[10], [{ type: 'bold' }, { type: 'italic' }]);
     }
   }
   push(text.slice(last));
@@ -217,15 +220,24 @@ function toDoc(markdown: string, links: Set<string>): RichTextDoc | null {
       continue;
     }
     // A paragraph runs until a blank line or the start of another kind of block.
-    const text: string[] = [];
+    // A line ending in two spaces or a backslash breaks the line there without a new paragraph.
+    const parts: string[][] = [[]];
     while (
       i < lines.length &&
       lines[i]!.trim() &&
       !/^(#{1,6}\s|```|\s*>|\s*[-*+]\s|\s*\d+[.)]\s)/.test(lines[i]!)
     ) {
-      text.push(lines[i++]!.trim());
+      const raw = lines[i++]!;
+      parts.at(-1)!.push(raw.trim().replace(/\\$/, '').trimEnd());
+      if (/ {2,}$|\\$/.test(raw)) parts.push([]);
     }
-    const content = inline(text.join(' '), links);
+    const content: (Block | Inline)[] = [];
+    for (const part of parts) {
+      const runs = inline(part.join(' '), links);
+      if (!runs.length) continue;
+      if (content.length) content.push({ type: 'hardBreak' });
+      content.push(...runs);
+    }
     if (content.length) blocks.push({ type: 'paragraph', content });
   }
   return blocks.length ? ({ type: 'doc', content: blocks } as RichTextDoc) : null;

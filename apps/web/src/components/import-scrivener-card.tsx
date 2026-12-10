@@ -27,6 +27,9 @@ interface Report {
   entries: MarkdownImportResult;
 }
 
+const listAnd = (parts: string[]) =>
+  parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+
 const count = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
@@ -42,9 +45,12 @@ export function ImportScrivenerCard() {
   const [notices, setNotices] = useState<string[]>([]);
   const [bookTitle, setBookTitle] = useState('');
   const [groupTypes, setGroupTypes] = useState<Record<string, string>>({});
-  const [sameName, setSameName] = useState(false);
+  // The titles of the books already in the manuscript: a second import of the same book would
+  // make a second copy, so the card says so while the title matches one.
+  const [bookTitles, setBookTitles] = useState<string[]>([]);
   const [report, setReport] = useState<Report | null>(null);
   const allowed = canEdit && !previewing;
+  const sameName = bookTitles.includes(bookTitle.trim().toLowerCase());
 
   async function read(list: FileList | null) {
     const picked = [...(list ?? [])];
@@ -59,6 +65,12 @@ export function ImportScrivenerCard() {
       await new Promise((resolve) => setTimeout(resolve, 0));
       const read = readScrivener(files.files);
       const title = read.manuscript?.bookTitle ?? read.name;
+      const tree = await api<ManuscriptNode[]>('GET', `/worlds/${world.id}/manuscript`).catch(
+        () => [],
+      );
+      setBookTitles(
+        tree.filter((node) => node.kind === 'book').map((node) => node.title.trim().toLowerCase()),
+      );
       setProject(read);
       setBookTitle(title);
       setNotices([tooLargeNote(files.tooLarge)].filter(Boolean));
@@ -68,16 +80,6 @@ export function ImportScrivenerCard() {
             group.id,
             types.some((type) => type.key === group.suggestedTypeKey) ? group.suggestedTypeKey : '',
           ]),
-        ),
-      );
-      // A second import of the same book would make a second copy, so say so before it does.
-      const tree = await api<ManuscriptNode[]>('GET', `/worlds/${world.id}/manuscript`).catch(
-        () => [],
-      );
-      setSameName(
-        tree.some(
-          (node) =>
-            node.kind === 'book' && node.title.trim().toLowerCase() === title.trim().toLowerCase(),
         ),
       );
     } catch (caught) {
@@ -162,7 +164,16 @@ export function ImportScrivenerCard() {
   const left = skipped
     ? [
         skipped.pictures + skipped.pdfs + skipped.webPages + skipped.otherFiles
-          ? `${count(skipped.pictures, 'picture')}, ${count(skipped.pdfs, 'PDF')}, ${count(skipped.webPages, 'web page')} and ${count(skipped.otherFiles, 'other file')} (not text)`
+          ? `${listAnd(
+              [
+                [skipped.pictures, 'picture'] as const,
+                [skipped.pdfs, 'PDF'] as const,
+                [skipped.webPages, 'web page'] as const,
+                [skipped.otherFiles, 'other file'] as const,
+              ]
+                .filter(([n]) => n > 0)
+                .map(([n, word]) => count(n, word)),
+            )} (not text)`
           : '',
         skipped.trash ? `${count(skipped.trash, 'item')} in the Trash` : '',
         skipped.templates ? `${count(skipped.templates, 'template page')}` : '',

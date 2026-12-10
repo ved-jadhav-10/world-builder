@@ -163,7 +163,9 @@ describe('reading a Scrivener project that was picked', () => {
       'Old.scriv/Docs/1.rtfd/TXT.rtf': strToU8('{\\rtf1 hi}'),
     });
     const read = await readScrivenerFiles([zip]);
-    expect(read.files).toEqual([]);
+    // Only the binder comes through, so the reader can say which version this is.
+    expect(read.files.map((f) => f.path)).toEqual(['Old.scriv/binder.scrivproj']);
+    expect(() => readScrivener(read.files)).toThrow(/Scrivener 1 project/);
   });
 
   it('wants one zip or one folder, not a mixture', async () => {
