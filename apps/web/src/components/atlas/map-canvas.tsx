@@ -19,6 +19,7 @@ import {
   isInsideMap,
   project,
   syncVisibility,
+  watchView,
   unproject,
   type FeatureHandlers,
   type MapView,
@@ -177,7 +178,7 @@ export function MapCanvas(props: MapCanvasProps) {
     };
     viewRef.current = view;
 
-    map.on('zoomend', () => syncVisibility(view, latest.current.selectedId));
+    watchView(view, () => latest.current.selectedId);
     map.on('click', (event: L.LeafletMouseEvent) => {
       const { tool: activeTool, onSelect, onPlace, onDraftAdd } = latest.current;
       if (activeTool === 'height') return; // the brush works on pointer strokes, not clicks

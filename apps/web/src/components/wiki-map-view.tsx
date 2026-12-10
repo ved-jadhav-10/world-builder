@@ -11,6 +11,7 @@ import {
 import {
   buildFeature,
   syncVisibility,
+  watchView,
   type FeatureHandlers,
   type MapView as LeafletView,
 } from '@/lib/map-layers';
@@ -145,7 +146,7 @@ export function WikiMapViewer({
     };
     viewRef.current = view;
 
-    map.on('zoomend', () => syncVisibility(view, latest.current.selectedId));
+    watchView(view, () => latest.current.selectedId);
     map.on('click', () => latest.current.onSelect(null));
     // The container also changes size when the page reflows, which Leaflet does not notice.
     const observer = new ResizeObserver(() => {

@@ -14,6 +14,7 @@ import { buildBookPdf } from './book-pdf';
 import { buildManuscriptDocx } from './docx';
 import { buildManuscriptEpub } from './epub';
 import { buildFoundryExport } from './foundry';
+import { buildGameDevZip } from './gamedev';
 import { buildMarkdownZip } from './markdown';
 import { buildManuscriptPdf, buildStoryBiblePdf } from './pdf';
 import { buildScriptExport } from './script';
@@ -52,6 +53,27 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request, reply) => {
       const { filename, data } = await buildMarkdownZip(
+        db,
+        currentWorldId(request),
+        request.query.audience,
+      );
+      return reply
+        .header('content-type', 'application/zip')
+        .header('content-disposition', `attachment; filename="${filename}"`)
+        .send(Buffer.from(data));
+    },
+  );
+  // The world as plain files for game engines: JSON and a schema per type, and Unity, Godot and
+  // Unreal helpers. Like the other exports it takes an audience.
+  app.get(
+    '/export/gamedev',
+    {
+      onRequest: requireRole('editor'),
+      config: limits.export,
+      schema: { querystring: audienceExportQuerySchema },
+    },
+    async (request, reply) => {
+      const { filename, data } = await buildGameDevZip(
         db,
         currentWorldId(request),
         request.query.audience,

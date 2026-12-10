@@ -1136,6 +1136,15 @@ A phone-sized "At the table" page for players (and a GM with a phone), plus two 
 - **Verified:** 12 new API tests (roll rights and refusals, private rolls reaching only GMs, initiative content and hints, the notes list and its audience rules), web tests for the pure parts, the manifest and the hint mapping, a static-serving test, and the full API suite.
 - **Limits:** stat-block roll buttons are still GM-only; a kept copy for something unreachable has no link back; a player's GM-only roll is not shown to them; no per-player handouts.
 
+## Milestone 95 (Game-dev export, and faster maps with many pins): done
+
+- **Game-dev export:** `GET /export/gamedev?audience=` (editors, same rate limit as the other exports) returns a zip for game engines. Each entry type has `types/<key>.json`, an array of records, and `schema/<key>.schema.json`, a JSON Schema (draft 2020-12) built from the type's fields. There is also `relationships.json`, `calendar.json` and `manifest.json`. A record has a stable `id`, name, aliases, summary, tag names, typed `fields` by key, `body` as plain text and Markdown, `dates` as day numbers with the day written out, and `links` with type, label, target id and direction. Empty fields are left out.
+- **Engine helpers in the zip:** a README, `unity/` (a JsonUtility loader and generated per-type classes, with JsonUtility's limits and Newtonsoft explained), `godot/` (a Godot 4.2 loader and an `AtlasRecord` Resource) and `unreal/` (a DataTable CSV per type and `AtlasRows.h` with matching row structs).
+- **Audience:** the GM copy keeps secret and conditional blocks, labelled. Players, readers and the public get the same redacted copy as the other exports, and the builder checks again, so no hidden entry, GM-only field, secret block or link to a hidden entry reaches them (tested over every file). A "Game engines (zip)" button is in World settings beside Foundry.
+- **Faster maps (M93 leftover):** only features near the screen (the screen plus a half-screen margin) are put on the page, updated on every zoom and pan, and the plan (what shows at a zoom, how pins group) and cluster markers are cached. On a test map with 1,500 pins and 400 shapes, the closest zoom levels put about 30 to 110 things on the page instead of 1,000 to 1,900 (`apps/web/scripts/map-bench.ts`).
+- **Pins stay visible when zoomed out (M93 leftover):** a feature set to "Always" now shows at any zoom, including below the whole-map view.
+- **Limits:** a date field is free text, so it exports as text. Only plain fields are in the Unreal CSV and Unity classes; richer fields are in the JSON. The engine helpers were written from documented APIs and not tried in an engine. No ScriptableObject importer. No canvas rendering for paths and regions; the map still rebuilds its features when the selection or tool changes.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.

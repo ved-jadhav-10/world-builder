@@ -557,6 +557,13 @@ export const downloadFoundryExport = (world: World, audience: ExportAudience = '
     `${world.slug}-foundry${audienceSuffix(audience)}-${today()}.zip`,
   );
 
+/** Downloads the world as a zip of JSON files and helpers for game engines (Unity, Godot, Unreal). */
+export const downloadGameDevExport = (world: World, audience: ExportAudience = 'gm') =>
+  download(
+    `/worlds/${world.id}/export/gamedev${audienceQuery(audience)}`,
+    `${world.slug}-gamedev${audienceSuffix(audience)}-${today()}.zip`,
+  );
+
 /** Downloads a map as a Universal VTT file for tabletop apps. */
 export const downloadMapVtt = (world: World, map: { id: string; name: string }, grid: number) =>
   download(

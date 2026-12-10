@@ -1,12 +1,21 @@
 import L from 'leaflet';
 import {
-  clusterPins,
   FEATURE_POINT_LIMITS,
   journeyProgress,
   type MapFeature,
   type MapPoint,
 } from '@atlas/shared';
 import { doubleClickAction } from '@/lib/map-dblclick';
+import {
+  boxHolds,
+  featureBox,
+  NEAR_SCREEN,
+  nearScreen,
+  padBox,
+  planVisibility,
+  type Box,
+  type VisibilityPlan,
+} from '@/lib/map-visibility';
 import {
   LINE_WEIGHT,
   pinElement,
@@ -434,41 +443,135 @@ function clusterMarker(view: MapView, members: FeatureEntry[], point: MapPoint):
 }
 
 /**
- * Decides what is drawn: each feature only once the map is zoomed in far enough, and not when
- * its layer is off; the selected one always shows. Pins that would overlap become one cluster.
+ * What the last call of `syncVisibility` worked out, so a pan or a resize does not redo it: the
+ * plan (what is drawn at this zoom, and how pins group) only changes with the zoom, the features,
+ * the layers switched off and the selection.
+ */
+interface SyncState {
+  entries: FeatureEntry[];
+  hiddenLayers: ReadonlySet<string>;
+  selectedId: string | null;
+  zoom: number;
+  fitZoom: number;
+  plan: VisibilityPlan;
+  boxes: Map<string, Box>;
+  byId: Map<string, FeatureEntry>;
+  /** Cluster markers made so far for this plan, by the pins in them. */
+  clusterMarkers: Map<string, L.Marker>;
+  shownClusters: Set<L.Marker>;
+  /** The area (the screen and a margin) the markers were last put on the page for. */
+  area: Box | null;
+}
+
+const syncStates = new WeakMap<MapView, SyncState>();
+
+const toBox = (bounds: L.LatLngBounds): Box => ({
+  south: bounds.getSouth(),
+  west: bounds.getWest(),
+  north: bounds.getNorth(),
+  east: bounds.getEast(),
+});
+
+function planFor(view: MapView, selectedId: string | null): SyncState {
+  const zoom = view.map.getZoom();
+  const old = syncStates.get(view);
+  if (
+    old &&
+    old.entries === view.entries &&
+    old.hiddenLayers === view.hiddenLayers &&
+    old.selectedId === selectedId &&
+    old.zoom === zoom &&
+    old.fitZoom === view.fitZoom
+  ) {
+    return old;
+  }
+  const sameEntries = old?.entries === view.entries;
+  const boxes =
+    sameEntries && old
+      ? old.boxes
+      : new Map(
+          view.entries.map(({ feature }) => [
+            feature.id,
+            featureBox(feature.kind, feature.points, view.size),
+          ]),
+        );
+  const byId =
+    sameEntries && old ? old.byId : new Map(view.entries.map((entry) => [entry.feature.id, entry]));
+  const plan = planVisibility(
+    view.entries.map(({ feature }) => ({
+      id: feature.id,
+      kind: feature.kind,
+      layerId: feature.layerId,
+      minZoom: feature.minZoom,
+      point: feature.points[0]!,
+    })),
+    {
+      zoom,
+      fitZoom: view.fitZoom,
+      maxZoom: view.map.getMaxZoom(),
+      hiddenLayers: view.hiddenLayers,
+      selectedId,
+      width: view.size.width,
+      height: view.size.height,
+      radiusPx: CLUSTER_RADIUS_PX,
+    },
+  );
+  // Cluster markers belong to one plan; a new plan starts with none.
+  view.clusterLayer.clearLayers();
+  const state: SyncState = {
+    entries: view.entries,
+    hiddenLayers: view.hiddenLayers,
+    selectedId,
+    zoom,
+    fitZoom: view.fitZoom,
+    plan,
+    boxes,
+    byId,
+    clusterMarkers: new Map(),
+    shownClusters: new Set(),
+    area: null,
+  };
+  syncStates.set(view, state);
+  return state;
+}
+
+/**
+ * Decides what is drawn: each feature only once the map is zoomed in far enough (a feature set to
+ * "Always" at any zoom), and not when its layer is off; the selected one always shows. Pins that
+ * would overlap become one cluster. Only what is near the screen is put on the page, so a map
+ * with thousands of pins stays quick to zoom; `watchView` calls this again as the view moves.
  */
 export function syncVisibility(view: MapView, selectedId: string | null) {
-  const zoom = view.map.getZoom();
-  const wanted = new Set<L.Layer>();
-  const pins: FeatureEntry[] = [];
-  for (const entry of view.entries) {
-    const { feature } = entry;
-    const layerOff = feature.layerId !== null && view.hiddenLayers.has(feature.layerId);
-    const show =
-      feature.id === selectedId || (!layerOff && zoom >= view.fitZoom + feature.minZoom - 0.01);
-    if (!show) continue;
-    if (feature.kind === 'pin') pins.push(entry);
-    else wanted.add(entry.layer);
-  }
+  const state = planFor(view, selectedId);
+  const area = padBox(toBox(view.map.getBounds()), NEAR_SCREEN);
+  state.area = area;
+  const near = nearScreen(state.plan, state.boxes, area, view.size, selectedId);
 
-  view.clusterLayer.clearLayers();
-  // At the deepest zoom nothing separates further, so every pin is shown as itself.
-  const canCluster = zoom < view.map.getMaxZoom() - 0.01;
-  const scale = 2 ** zoom;
-  const clusters = canCluster
-    ? clusterPins(
-        pins.map((entry) => ({ id: entry.feature.id, point: entry.feature.points[0]! })),
-        { width: view.size.width * scale, height: view.size.height * scale },
-        CLUSTER_RADIUS_PX,
-        new Set(selectedId ? [selectedId] : []),
-      )
-    : pins.map((entry) => ({ ids: [entry.feature.id], point: entry.feature.points[0]! }));
-  const byId = new Map(pins.map((entry) => [entry.feature.id, entry]));
-  for (const cluster of clusters) {
-    const members = cluster.ids.map((id) => byId.get(id)!);
-    if (members.length === 1) wanted.add(members[0]!.layer);
-    else view.clusterLayer.addLayer(clusterMarker(view, members, cluster.point));
+  const wanted = new Set<L.Layer>();
+  for (const id of near.others) wanted.add(state.byId.get(id)!.layer);
+  for (const id of near.pins) wanted.add(state.byId.get(id)!.layer);
+
+  const wantedClusters = new Set<L.Marker>();
+  for (const cluster of near.clusters) {
+    const key = cluster.ids.join(',');
+    let marker = state.clusterMarkers.get(key);
+    if (!marker) {
+      marker = clusterMarker(
+        view,
+        cluster.ids.map((id) => state.byId.get(id)!),
+        cluster.point,
+      );
+      state.clusterMarkers.set(key, marker);
+    }
+    wantedClusters.add(marker);
   }
+  for (const marker of state.shownClusters) {
+    if (!wantedClusters.has(marker)) view.clusterLayer.removeLayer(marker);
+  }
+  for (const marker of wantedClusters) {
+    if (!state.shownClusters.has(marker)) view.clusterLayer.addLayer(marker);
+  }
+  state.shownClusters = wantedClusters;
 
   for (const { layer } of view.entries) {
     const shown = view.featureLayer.hasLayer(layer);
@@ -476,4 +579,19 @@ export function syncVisibility(view: MapView, selectedId: string | null) {
     if (want && !shown) view.featureLayer.addLayer(layer);
     else if (!want && shown) view.featureLayer.removeLayer(layer);
   }
+}
+
+/**
+ * Keeps a map's features in step with its view: after every zoom or pan, and while dragging once
+ * the screen reaches past the area that was filled in. Call once, when the map is made.
+ */
+export function watchView(view: MapView, selectedId: () => string | null) {
+  const { map } = view;
+  map.on('moveend', () => syncVisibility(view, selectedId()));
+  map.on('move', () => {
+    const state = syncStates.get(view);
+    // A zoom in progress is settled by its moveend; here only a drag past the filled-in area.
+    if (!state?.area || map.getZoom() !== state.zoom) return;
+    if (!boxHolds(state.area, toBox(map.getBounds()))) syncVisibility(view, selectedId());
+  });
 }

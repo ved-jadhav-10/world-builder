@@ -113,3 +113,4 @@ export * from './homebrewery-import';
 export * from './seeded-rand';
 export * from './foundry-actor';
 export * from './schemas/companion';
+export * from './gamedev-export';

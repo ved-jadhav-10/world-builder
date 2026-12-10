@@ -110,7 +110,8 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **Foundry actor packs** for D&D 5e stat blocks (dnd5e 5.3.3) (M94).
 - [ ] **VTT exports, still open:** tokens on Foundry scenes, spells as items, non-dnd5e systems, an Owlbear extension, Roll20 handouts [v2].
 - [ ] **Link to D&D Beyond or Demiplane** character sheets, read-only [v3].
-- [ ] **Game-dev export and write API** (JSON per type for Unity, Unreal and Godot) [v2]; branching dialogue editor, play mode, Ink and Yarn export, localization view, voice-over management, a visual-novel template [v3].
+- [x] **Game-dev export** (JSON per type with schemas and Unity, Godot and Unreal helpers) (M95).
+- [ ] **Game-dev write API** [v2]; branching dialogue editor, play mode, Ink and Yarn export, localization view, voice-over management, a visual-novel template [v3].
 - [ ] **Opt-in AI, bring your own key only** [v3]: per-entry context controls, generation prompts, chapter-to-codex summaries, an AI continuity finder, semantic search.
 
 ## I. Validation (not code; the research says to do this before investing much more)

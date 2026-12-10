@@ -7,6 +7,7 @@ import type { World } from '@atlas/shared';
 import {
   downloadExport,
   downloadFoundryExport,
+  downloadGameDevExport,
   downloadMarkdownExport,
   downloadStoryBible,
   type ExportAudience,
@@ -214,6 +215,13 @@ export function WorldSettingsPage() {
           >
             <Download /> Foundry VTT module (zip)
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => onExport(downloadGameDevExport)}
+            disabled={exporting}
+          >
+            <Download /> Game engines (zip)
+          </Button>
           <ManuscriptExportDialog
             trigger={
               <Button variant="outline">
@@ -237,6 +245,11 @@ export function WorldSettingsPage() {
           how. Entries with a stat block (D&D 5th edition) also come in as NPC actors for the dnd5e
           system; other characters come in as journal entries. Pick Players for a copy you can give
           to your table.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          The game engines zip has one JSON file for each kind of entry (with a schema), your links
+          and calendar, and small helpers for Unity, Godot and Unreal; the readme inside says how to
+          use them. Pick Players for a copy you can ship with a game.
         </p>
       </section>
 
