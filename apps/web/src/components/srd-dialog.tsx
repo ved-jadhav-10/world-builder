@@ -76,8 +76,8 @@ export function SrdDialog({ trigger }: { trigger: ReactNode }) {
         ) : (
           <div className="space-y-3">
             <p className="rounded-md border bg-muted/40 p-3 text-xs">
-              {list.data.licence.replace(/.?s*$/, '.')} Each monster you add keeps this note, and a
-              book you make from this world gets it on its Legal page automatically.
+              {list.data.licence.replace(/[.\s]*$/, '.')} Each monster you add keeps this note, and
+              a book you make from this world gets it on its Legal page automatically.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Input

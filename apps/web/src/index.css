@@ -163,6 +163,10 @@
   /* A long link or word wraps rather than widening the page (a note full of links on a phone). */
   overflow-wrap: anywhere;
 }
+/* TipTap's own `.ProseMirror { word-wrap: break-word }` loads later and would win otherwise. */
+.prose-ink.ProseMirror {
+  overflow-wrap: anywhere;
+}
 .prose-ink:focus {
   outline: none;
 }

@@ -294,6 +294,15 @@ function EntityEditor({
     resolver: zodResolver(schema) as unknown as Resolver<FormValues>,
   });
   const { isDirty, isSubmitting, errors } = form.formState;
+  // The page can open on a kept copy (saved on this device for offline use) that is older than
+  // the server's; when the fresh entry arrives, or it changes elsewhere, a form with no unsaved
+  // changes takes it, so an old copy is never shown or saved back over the new one.
+  const shownVersion = useRef(entity.updatedAt);
+  useEffect(() => {
+    if (entity.updatedAt === shownVersion.current) return;
+    shownVersion.current = entity.updatedAt;
+    if (!form.formState.isDirty) form.reset(toFormValues(entity, type));
+  }, [entity, type, form]);
   // Bumped after a restore, so the notes editor reloads its text.
   const [editorKey, setEditorKey] = useState(0);
 
