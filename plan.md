@@ -1230,6 +1230,7 @@ Batch 11 (M99 to M102) was tried in real Chrome. What turned up, and what change
   - Stat-block roll buttons and the "Only the GM sees my rolls" row are at least 56 px in the companion.
   - `{{name: Table}}` from a table kept from the player now reads "(nothing comes up)", the same as a chain, instead of the literal text.
 - **Limits:** GM search does not include secret blocks or "show only when" blocks. The migration rewrites the entries table once, since a stored generated column is added.
+- **Tried in Chrome:** every fix above was rechecked in real Chrome: exports in JSON, Markdown, Foundry and game-dev for player, reader and public, before and after the date; date blocks in the editor, for players, previews and the wiki; wiki map pins by chapter; GM search against player, reader and preview; and the UI sizes at 390 px in light and dark. The era menu still cut off its ")" at the first width and was widened again (`w-32`). The 56 px roll buttons make stat-block prose look crowded in the phone companion; it works, but could be tidied later.
 
 ## Roadmap: what's left
 

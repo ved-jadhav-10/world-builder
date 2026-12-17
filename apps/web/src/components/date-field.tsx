@@ -152,7 +152,7 @@ export function DateField({
         {calendar.eras.length > 0 ? (
           <NativeSelect
             aria-label={`${label}: era`}
-            className="w-28 shrink-0"
+            className="w-32 shrink-0"
             disabled={disabled}
             value={draft.era}
             onChange={(event) => update({ era: Number(event.target.value) })}
