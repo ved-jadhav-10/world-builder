@@ -8,6 +8,7 @@ import {
 import { doubleClickAction } from '@/lib/map-dblclick';
 import {
   boxHolds,
+  clusterBadge,
   featureBox,
   featureShape,
   NEAR_SCREEN,
@@ -17,6 +18,7 @@ import {
   type Box,
   type ShapeGeometry,
   type VisibilityPlan,
+  ZoomCache,
 } from '@/lib/map-visibility';
 import {
   LINE_WEIGHT,
@@ -80,7 +82,7 @@ export interface MapView {
   renderer: L.Renderer | null;
   handleLayer: L.LayerGroup;
   draftLayer: L.LayerGroup;
-  /** The round "5 places" markers that stand in for pins too close together. */
+  /** The round "5 places" badges that stand in for pins too close together (drawn on the shared canvas). */
   clusterLayer: L.LayerGroup;
   entries: FeatureEntry[];
   /** Layers switched off; what is on them is not drawn. */
@@ -449,6 +451,117 @@ const CLUSTER_RADIUS_PX = 34;
 
 const clusterName = (feature: MapFeature) => feature.label || feature.entity?.name || 'Unnamed pin';
 
+/** What a group's hover card says: the first few names, and how many more. */
+function clusterTitle(members: readonly FeatureEntry[]): string {
+  const names = members.map((m) => clusterName(m.feature));
+  const shown = names.slice(0, 6).map((n) => n.replace(/[<>&]/g, ''));
+  const more = names.length > shown.length ? `, and ${names.length - shown.length} more` : '';
+  return shown.join(', ') + more;
+}
+
+/** Zooms to a group of pins. Pins on nearly the same spot only part at the deepest zoom. */
+function openCluster(view: MapView, members: readonly FeatureEntry[]) {
+  const bounds = L.latLngBounds(members.map((m) => project(m.feature.points[0]!, view.size)));
+  view.map.fitBounds(bounds, { padding: [90, 90], maxZoom: view.map.getMaxZoom() });
+}
+
+/** The round badge's size, and its look; the same as the page version the canvas stands in for. */
+const CLUSTER_RADIUS = 17;
+const CLUSTER_FILL = '#334155';
+const CLUSTER_FILL_HOT = '#1e293b';
+
+let clusterFont: string | null = null;
+/** The page's own font, read once (reading a style for each badge would cost a style pass). */
+function clusterFontFamily(map: L.Map): string {
+  clusterFont ??= getComputedStyle(map.getContainer()).fontFamily || 'system-ui, sans-serif';
+  return clusterFont;
+}
+
+interface ClusterDotInternals {
+  _renderer: { _drawing: boolean; _ctx: CanvasRenderingContext2D };
+  _point: L.Point;
+  _empty: () => boolean;
+  _count: number;
+  _hot: boolean;
+  _font: string;
+}
+
+/**
+ * A group of pins drawn on the shared canvas, with the count in it: no element on the page, so
+ * hundreds of them cost one redraw instead of hundreds of markers to build and move at every
+ * zoom. It is a circle marker underneath, so Leaflet's canvas does the hit test, the pointer
+ * cursor, click and hover; only how it is painted is ours (the badge and the number).
+ */
+const ClusterDot = L.CircleMarker.extend({
+  _updatePath(this: L.CircleMarker & ClusterDotInternals) {
+    const renderer = this._renderer;
+    if (!renderer._drawing || this._empty()) return;
+    const { x, y } = this._point;
+    const ctx = renderer._ctx;
+    const badge = clusterBadge(this._count);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
+    // The pale ring round the badge, then the disc with its white edge.
+    ctx.beginPath();
+    ctx.arc(x, y, CLUSTER_RADIUS + 1.5, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, CLUSTER_RADIUS - 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = this._hot ? CLUSTER_FILL_HOT : CLUSTER_FILL;
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 ${badge.fontPx}px ${this._font}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badge.text, x, y + 0.5);
+    ctx.restore();
+  },
+}) as unknown as new (latlng: L.LatLngExpression, options: L.CircleMarkerOptions) => L.CircleMarker;
+
+/** A group on the canvas; the hover card is only built when the pointer first rests on it. */
+function clusterDot(
+  view: MapView,
+  members: FeatureEntry[],
+  point: MapPoint,
+  renderer: L.Renderer,
+): L.CircleMarker {
+  const dot = new ClusterDot(project(point, view.size), {
+    renderer,
+    // The ring round the badge counts (its edge is 3 px past the disc), so a redraw never clips it.
+    radius: CLUSTER_RADIUS + 3,
+    stroke: false,
+    fill: false,
+    interactive: view.interactive,
+    bubblingMouseEvents: false,
+  });
+  const internals = dot as unknown as ClusterDotInternals;
+  internals._count = members.length;
+  internals._hot = false;
+  internals._font = clusterFontFamily(view.map);
+  let tipped = false;
+  dot.on('mouseover', () => {
+    internals._hot = true;
+    dot.redraw();
+    if (!tipped) {
+      tipped = true;
+      dot.bindTooltip(clusterTitle(members), { direction: 'top', offset: [0, -19] });
+      dot.openTooltip();
+    }
+  });
+  dot.on('mouseout', () => {
+    internals._hot = false;
+    dot.redraw();
+  });
+  dot.on('click', () => openCluster(view, members));
+  return dot;
+}
+
+/** A group as a marker on the page, for a map with no canvas to draw on. */
 function clusterMarker(view: MapView, members: FeatureEntry[], point: MapPoint): L.Marker {
   const count = members.length;
   const marker = L.marker(project(point, view.size), {
@@ -463,16 +576,18 @@ function clusterMarker(view: MapView, members: FeatureEntry[], point: MapPoint):
       iconAnchor: [17, 17],
     }),
   });
-  const names = members.map((m) => clusterName(m.feature));
-  const shown = names.slice(0, 6).map((n) => n.replace(/[<>&]/g, ''));
-  const more = names.length > shown.length ? `, and ${names.length - shown.length} more` : '';
-  marker.bindTooltip(shown.join(', ') + more, { direction: 'top', offset: [0, -14] });
-  marker.on('click', () => {
-    const bounds = L.latLngBounds(members.map((m) => (m.layer as L.Marker).getLatLng()));
-    // Pins on nearly the same spot only part at the deepest zoom, where nothing clusters.
-    view.map.fitBounds(bounds, { padding: [90, 90], maxZoom: view.map.getMaxZoom() });
-  });
+  marker.bindTooltip(clusterTitle(members), { direction: 'top', offset: [0, -14] });
+  marker.on('click', () => openCluster(view, members));
   return marker;
+}
+
+/** What marks a group on the map: a badge on the canvas when there is one, else a marker. */
+type ClusterMark = L.CircleMarker | L.Marker;
+
+function makeClusterMark(view: MapView, members: FeatureEntry[], point: MapPoint): ClusterMark {
+  return view.renderer
+    ? clusterDot(view, members, point, view.renderer)
+    : clusterMarker(view, members, point);
 }
 
 /**
@@ -494,25 +609,33 @@ export function rebuildEntries(
   });
 }
 
+/** What is drawn at one zoom level: how pins group, and the marks made for the groups so far. */
+interface ZoomPlan {
+  plan: VisibilityPlan;
+  /** Marks made for this plan's groups, by the pins in them; kept so a return to this zoom reuses them. */
+  marks: Map<string, ClusterMark>;
+}
+
 /**
  * What the last call of `syncVisibility` worked out, so a pan or a resize does not redo it: the
- * plan (what is drawn at this zoom, and how pins group) only changes with the zoom, the features,
- * the layers switched off and the selection.
+ * plan (what is drawn at a zoom, and how pins group) only changes with the zoom, the features,
+ * the layers switched off and the selection. The last few zoom levels' plans are kept, so zooming
+ * back and forth does not group the pins again or make the group marks again.
  */
 interface SyncState {
   entries: FeatureEntry[];
   hiddenLayers: ReadonlySet<string>;
   selectedId: string | null;
-  zoom: number;
   fitZoom: number;
-  plan: VisibilityPlan;
+  zoom: number;
+  /** The plan for `zoom`. */
+  current: ZoomPlan;
+  plans: ZoomCache<ZoomPlan>;
   boxes: Map<string, Box>;
   /** The outlines of lines and areas, for a closer test than the box. */
   shapes: Map<string, ShapeGeometry>;
   byId: Map<string, FeatureEntry>;
-  /** Cluster markers made so far for this plan, by the pins in them. */
-  clusterMarkers: Map<string, L.Marker>;
-  shownClusters: Set<L.Marker>;
+  shownClusters: Set<ClusterMark>;
   /** The area (the screen and a margin) the markers were last put on the page for. */
   area: Box | null;
 }
@@ -526,6 +649,28 @@ const toBox = (bounds: L.LatLngBounds): Box => ({
   east: bounds.getEast(),
 });
 
+function planAt(view: MapView, selectedId: string | null, zoom: number): VisibilityPlan {
+  return planVisibility(
+    view.entries.map(({ feature }) => ({
+      id: feature.id,
+      kind: feature.kind,
+      layerId: feature.layerId,
+      minZoom: feature.minZoom,
+      point: feature.points[0]!,
+    })),
+    {
+      zoom,
+      fitZoom: view.fitZoom,
+      maxZoom: view.map.getMaxZoom(),
+      hiddenLayers: view.hiddenLayers,
+      selectedId,
+      width: view.size.width,
+      height: view.size.height,
+      radiusPx: CLUSTER_RADIUS_PX,
+    },
+  );
+}
+
 function planFor(view: MapView, selectedId: string | null): SyncState {
   const zoom = view.map.getZoom();
   const old = syncStates.get(view);
@@ -534,9 +679,18 @@ function planFor(view: MapView, selectedId: string | null): SyncState {
     old.entries === view.entries &&
     old.hiddenLayers === view.hiddenLayers &&
     old.selectedId === selectedId &&
-    old.zoom === zoom &&
     old.fitZoom === view.fitZoom
   ) {
+    if (old.zoom !== zoom) {
+      // Only the zoom moved: take this level's plan from the cache, or work it out once.
+      let level = old.plans.get(zoom);
+      if (!level) {
+        level = { plan: planAt(view, selectedId, zoom), marks: new Map() };
+        old.plans.set(zoom, level);
+      }
+      old.zoom = zoom;
+      old.current = level;
+    }
     return old;
   }
   const sameEntries = old?.entries === view.entries;
@@ -560,38 +714,22 @@ function planFor(view: MapView, selectedId: string | null): SyncState {
         );
   const byId =
     sameEntries && old ? old.byId : new Map(view.entries.map((entry) => [entry.feature.id, entry]));
-  const plan = planVisibility(
-    view.entries.map(({ feature }) => ({
-      id: feature.id,
-      kind: feature.kind,
-      layerId: feature.layerId,
-      minZoom: feature.minZoom,
-      point: feature.points[0]!,
-    })),
-    {
-      zoom,
-      fitZoom: view.fitZoom,
-      maxZoom: view.map.getMaxZoom(),
-      hiddenLayers: view.hiddenLayers,
-      selectedId,
-      width: view.size.width,
-      height: view.size.height,
-      radiusPx: CLUSTER_RADIUS_PX,
-    },
-  );
-  // Cluster markers belong to one plan; a new plan starts with none.
+  // Group marks belong to one set of features and one selection; a new state starts with none.
   view.clusterLayer.clearLayers();
+  const current: ZoomPlan = { plan: planAt(view, selectedId, zoom), marks: new Map() };
+  const plans = new ZoomCache<ZoomPlan>();
+  plans.set(zoom, current);
   const state: SyncState = {
     entries: view.entries,
     hiddenLayers: view.hiddenLayers,
     selectedId,
-    zoom,
     fitZoom: view.fitZoom,
-    plan,
+    zoom,
+    current,
+    plans,
     boxes,
     shapes,
     byId,
-    clusterMarkers: new Map(),
     shownClusters: new Set(),
     area: null,
   };
@@ -602,47 +740,55 @@ function planFor(view: MapView, selectedId: string | null): SyncState {
 /**
  * Decides what is drawn: each feature only once the map is zoomed in far enough (a feature set to
  * "Always" at any zoom), and not when its layer is off; the selected one always shows. Pins that
- * would overlap become one cluster. Only what is near the screen is put on the page (a line or
- * area by its outline, not its box), so a map with thousands of features stays quick to zoom; `watchView` calls this again as the view moves.
+ * would overlap become one cluster, drawn on the shared canvas. Only what is near the screen is
+ * put on the page (a line or area by its outline, not its box), so a map with thousands of
+ * features stays quick to zoom; `watchView` calls this again as the view moves.
  */
 export function syncVisibility(view: MapView, selectedId: string | null) {
   const state = planFor(view, selectedId);
   const area = padBox(toBox(view.map.getBounds()), NEAR_SCREEN);
   state.area = area;
-  const near = nearScreen(state.plan, state.boxes, area, view.size, selectedId, state.shapes);
+  const near = nearScreen(
+    state.current.plan,
+    state.boxes,
+    area,
+    view.size,
+    selectedId,
+    state.shapes,
+  );
 
   const wanted = new Set<L.Layer>();
   for (const id of near.others) wanted.add(state.byId.get(id)!.layer);
   for (const id of near.pins) wanted.add(state.byId.get(id)!.layer);
-
-  const wantedClusters = new Set<L.Marker>();
-  for (const cluster of near.clusters) {
-    const key = cluster.ids.join(',');
-    let marker = state.clusterMarkers.get(key);
-    if (!marker) {
-      marker = clusterMarker(
-        view,
-        cluster.ids.map((id) => state.byId.get(id)!),
-        cluster.point,
-      );
-      state.clusterMarkers.set(key, marker);
-    }
-    wantedClusters.add(marker);
-  }
-  for (const marker of state.shownClusters) {
-    if (!wantedClusters.has(marker)) view.clusterLayer.removeLayer(marker);
-  }
-  for (const marker of wantedClusters) {
-    if (!state.shownClusters.has(marker)) view.clusterLayer.addLayer(marker);
-  }
-  state.shownClusters = wantedClusters;
-
   for (const { layer } of view.entries) {
     const shown = view.featureLayer.hasLayer(layer);
     const want = wanted.has(layer);
     if (want && !shown) view.featureLayer.addLayer(layer);
     else if (!want && shown) view.featureLayer.removeLayer(layer);
   }
+
+  // Groups go on after the lines and areas, so on the shared canvas they are drawn over them.
+  const wantedClusters = new Set<ClusterMark>();
+  for (const cluster of near.clusters) {
+    const key = cluster.ids.join(',');
+    let mark = state.current.marks.get(key);
+    if (!mark) {
+      mark = makeClusterMark(
+        view,
+        cluster.ids.map((id) => state.byId.get(id)!),
+        cluster.point,
+      );
+      state.current.marks.set(key, mark);
+    }
+    wantedClusters.add(mark);
+  }
+  for (const mark of state.shownClusters) {
+    if (!wantedClusters.has(mark)) view.clusterLayer.removeLayer(mark);
+  }
+  for (const mark of wantedClusters) {
+    if (!state.shownClusters.has(mark)) view.clusterLayer.addLayer(mark);
+  }
+  state.shownClusters = wantedClusters;
 }
 
 /**

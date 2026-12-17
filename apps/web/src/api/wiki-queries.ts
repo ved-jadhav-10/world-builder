@@ -173,6 +173,10 @@ export function useUpdateWikiSettings(worldId: string) {
   return useMutation({
     mutationFn: (input: WikiSettingsInput) =>
       api<WikiSettings>('PATCH', `/worlds/${worldId}/wiki-settings`, input),
-    onSuccess: (settings) => qc.setQueryData(settingsKey(worldId), settings),
+    onSuccess: (settings) => {
+      qc.setQueryData(settingsKey(worldId), settings);
+      // The discover page may have just gained or lost this world.
+      void qc.invalidateQueries({ queryKey: ['discover'] });
+    },
   });
 }

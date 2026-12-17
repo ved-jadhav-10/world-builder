@@ -298,6 +298,34 @@ describe('comments in the feed', () => {
   });
 });
 
+describe('party board threads in the feed', () => {
+  const thread = (extra: Partial<RawActivity> = {}) =>
+    raw('board_thread_started', {
+      subjectKind: 'thread',
+      subjectName: 'Plans for Saturday',
+      subjectTypeKey: null,
+      subjectVisibility: null,
+      ...extra,
+    });
+
+  it('shows every member who started it, in the same words', () => {
+    for (const viewer of [gm, coGm, player, reader, commenter, previewAsPlayer]) {
+      expect(shapeActivity(thread(), viewer)).toMatchObject({
+        actor: { id: 'u1', name: 'Ved' },
+        summary: 'Ved started the thread Plans for Saturday',
+        subject: { kind: 'thread', id: 'e1' },
+      });
+    }
+  });
+
+  it('is never told to the public, and never when it is for the GMs alone', () => {
+    expect(shapeActivity(thread(), previewAsPublic)).toBeNull();
+    for (const viewer of [gm, coGm, player, reader, commenter, previewAsPlayer]) {
+      expect(shapeActivity(thread({ detail: 'gm_only' }), viewer)).toBeNull();
+    }
+  });
+});
+
 describe('cursor', () => {
   it('round-trips and refuses anything else', () => {
     const id = 'entry_edited:7f0c2d52-6a4b-4f43-9a52-0a5d3c1d8e11';

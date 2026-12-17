@@ -122,17 +122,40 @@ export const wikiUnsubscribeSchema = z.object({
 export type WikiUnsubscribeInput = z.infer<typeof wikiUnsubscribeSchema>;
 
 export interface WikiUnsubscribeResult {
-  worldName: string;
+  /** Null when the wiki is closed, has a password or is gone: its name is not given out then. */
+  worldName: string | null;
   /** True when the person no longer follows the wiki at all. */
   unfollowed: boolean;
 }
 
+/**
+ * Where a followed wiki stands now. Only an open wiki is read, mailed about and linked to; the
+ * rest stay on the list so the person can unfollow, and tell nothing about the world.
+ */
+export type WikiFollowStatus = 'open' | 'closed' | 'password' | 'gone';
+
 export interface WikiFollowedWorld {
   slug: string;
-  name: string;
+  /** Null unless the wiki is open: a closed wiki gives out no name (the address is all there is). */
+  name: string | null;
+  status: WikiFollowStatus;
   emailDigest: boolean;
   followedAt: string;
   unread: number;
+}
+
+/** What the "Wikis you follow" page says about a wiki that is not open. */
+export function followStatusLabel(status: WikiFollowStatus): string {
+  switch (status) {
+    case 'open':
+      return '';
+    case 'closed':
+      return 'This wiki is closed now';
+    case 'password':
+      return 'This wiki needs a password now';
+    case 'gone':
+      return 'This wiki is gone';
+  }
 }
 
 /** One new thing in a wiki a person follows. It only ever names an entry the public can read. */

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
@@ -31,10 +32,19 @@ export const wikiPublishingRoutes: FastifyPluginAsyncZod = async (app) => {
     '/discover',
     { config: limits.wikiRead, schema: { querystring: discoverQuerySchema } },
     async (request, reply) => {
+      // The list is read fresh on every request, so a wiki turned off, unlisted, renamed, locked
+      // or deleted drops off at once. It used to be kept by browsers for a minute, which no
+      // server-side step can undo; now they must ask again, and an unchanged page costs only a
+      // short "not modified" answer (the page is the same bytes, so it carries a content tag).
+      const page = await discoverWorlds(db, request.query);
+      const body = JSON.stringify(page);
+      const etag = `"${createHash('sha1').update(body).digest('base64url')}"`;
       void reply
         .header('x-robots-tag', 'noai, noimageai')
-        .header('cache-control', 'public, max-age=60');
-      return discoverWorlds(db, request.query);
+        .header('cache-control', 'public, no-cache')
+        .header('etag', etag);
+      if (request.headers['if-none-match'] === etag) return reply.status(304).send();
+      return reply.type('application/json; charset=utf-8').send(body);
     },
   );
 

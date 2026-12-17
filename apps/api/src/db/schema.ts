@@ -19,6 +19,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import {
+  BOARD_CATEGORIES,
   FEATURE_KINDS,
   FEATURE_SIZES,
   LINE_STYLES,
@@ -976,9 +977,89 @@ export const comments = pgTable(
 );
 
 /**
- * Something a person should hear about in a world: a mention in a comment, or an answer in a
- * thread they are in. One row for each person and comment. It holds no text of its own; the
- * comment and what it is about are read when it is listed, and only while the person can still
+ * A thread on the party board (M101): where the people of a world talk between sessions. A GM-only
+ * thread is for the owner and co-GMs; nothing about it may reach anyone else. Removing a thread
+ * is soft, like a post, so the GM can see what was said.
+ */
+export const boardThreads = pgTable(
+  'board_threads',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    authorId: text('author_id').references(() => user.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    category: text('category').notNull().default('general'),
+    pinned: boolean('pinned').notNull().default(false),
+    locked: boolean('locked').notNull().default(false),
+    gmOnly: boolean('gm_only').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    /** When the newest post was written; threads are listed by it. */
+    lastPostAt: timestamp('last_post_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [
+    index('board_threads_world_idx').on(t.worldId, t.lastPostAt),
+    check(
+      'board_threads_category_chk',
+      sql`${t.category} IN (${sql.join(
+        BOARD_CATEGORIES.map((c) => sql.raw(`'${c}'`)),
+        sql`, `,
+      )})`,
+    ),
+  ],
+);
+
+/** One post in a thread. Removing one keeps the row (so the thread reads in order) and clears it on the way out. */
+export const boardPosts = pgTable(
+  'board_posts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => boardThreads.id, { onDelete: 'cascade' }),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    authorId: text('author_id').references(() => user.id, { onDelete: 'set null' }),
+    /** Plain text with mention and entry-link tokens (see shared party-board.ts). */
+    body: text('body').notNull(),
+    /** The entry this was posted as ("in character"); shown only to people who can see it. */
+    asCharacterId: uuid('as_character_id').references(() => entities.id, { onDelete: 'set null' }),
+    editedAt: timestamp('edited_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index('board_posts_thread_idx').on(t.threadId, t.createdAt)],
+);
+
+/** When a member last opened a thread; posts after it, by others, are their unread. */
+export const boardReads = pgTable(
+  'board_reads',
+  {
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => boardThreads.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    readAt: timestamp('read_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.threadId, t.userId] }),
+    index('board_reads_user_idx').on(t.worldId, t.userId),
+  ],
+);
+
+/**
+ * Something a person should hear about in a world: a mention in a comment or on the party
+ * board, or an answer in a comment thread they are in. One row for each person and comment or
+ * post. It holds no text of its own; the comment or post and what it is about are read when it is listed, and only while the person can still
  * see that subject, so a change of visibility or role takes effect straight away.
  */
 export const notifications = pgTable(
@@ -992,15 +1073,17 @@ export const notifications = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     kind: text('kind').notNull(),
-    commentId: uuid('comment_id')
-      .notNull()
-      .references(() => comments.id, { onDelete: 'cascade' }),
+    commentId: uuid('comment_id').references(() => comments.id, { onDelete: 'cascade' }),
+    /** Set instead of `commentId` for a mention on the party board. */
+    boardPostId: uuid('board_post_id').references(() => boardPosts.id, { onDelete: 'cascade' }),
     actorId: text('actor_id').references(() => user.id, { onDelete: 'set null' }),
     readAt: timestamp('read_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex('notifications_user_comment_uq').on(t.userId, t.commentId),
+    uniqueIndex('notifications_user_board_post_uq').on(t.userId, t.boardPostId),
+    check('notifications_one_source_chk', sql`num_nonnulls(${t.commentId}, ${t.boardPostId}) = 1`),
     index('notifications_user_idx').on(t.userId, t.worldId, t.createdAt),
   ],
 );

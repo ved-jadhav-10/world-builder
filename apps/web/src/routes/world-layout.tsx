@@ -10,6 +10,7 @@ import {
   ListChecks,
   ListTree,
   MessageSquare,
+  MessagesSquare,
   Dices,
   FileImage,
   Images,
@@ -49,6 +50,7 @@ import { useActivityDot } from '@/api/activity-queries';
 import { useEntityTypes, useWorldBySlug } from '@/api/queries';
 import { useCalendar } from '@/api/timeline-queries';
 import { COMING_UP_DAYS, useComingUpCount } from '@/lib/coming-up';
+import { useBoardUnread } from '@/api/party-board-queries';
 import { useWikiSettings } from '@/api/wiki-queries';
 import { AmbienceControl } from '@/components/ambience-control';
 import { BrandMark } from '@/components/brand';
@@ -147,7 +149,9 @@ function NavGroup({ id, title, items }: { id: string; title: string; items: NavE
   const { pathname } = useLocation();
   if (!items.length) return null;
   // A folded group still shows the page you are on, and anything with news, so you never lose your place.
-  const shown = open ? items : items.filter((item) => item.dot || pathname.startsWith(item.to));
+  const shown = open
+    ? items
+    : items.filter((item) => item.dot || item.count || pathname.startsWith(item.to));
   const toggle = () => {
     const next = !open;
     setOpen(next);
@@ -173,6 +177,7 @@ function NavGroup({ id, title, items }: { id: string; title: string; items: NavE
       {shown.map((item) => (
         <NavLink key={item.to} to={item.to} end={item.end} className={navItem}>
           <item.icon /> {item.label}
+          <NavCount item={item} />
           {item.dot ? (
             <span
               role="img"
@@ -198,6 +203,9 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
   const atTable = gm || audience === 'player';
   const newActivity = useActivityDot(world.id, audience);
   const comingUp = useComingUpCount(world.id, ctx.typeById);
+  // The party board is for every member (a preview as the public has none).
+  const board = audience !== 'public';
+  const boardNew = useBoardUnread(world.id, board).data?.posts ?? 0;
 
   // The four views of one world come first; the rest is grouped by what you are doing.
   const views: NavEntry[] = [
@@ -235,6 +243,17 @@ function Sidebar({ ctx, onSearch }: { ctx: WorldContextValue; onSearch: () => vo
   ];
   const play: NavEntry[] = [
     { to: `${base}/quests`, label: 'Quests', icon: ScrollText },
+    ...(board
+      ? [
+          {
+            to: `${base}/board`,
+            label: 'Party board',
+            icon: MessagesSquare,
+            count: boardNew,
+            countLabel: `${boardNew} new on the party board`,
+          },
+        ]
+      : []),
     ...(gm ? [{ to: `${base}/screen`, label: 'GM screen', icon: LayoutDashboard }] : []),
     ...(atTable ? [{ to: `${base}/companion`, label: 'At the table', icon: Smartphone }] : []),
     ...(atTable

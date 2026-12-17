@@ -25,6 +25,7 @@ const base = {
   entryTemplates: [{ id: 'e' }],
   comments: [{ id: 'c' }],
   diplomacy: [{ id: 'd' }],
+  partyBoard: [{ id: 'p', gmOnly: false, posts: [] }],
 } as unknown as WorldExport;
 
 const withMaps = (): WorldExport =>
@@ -95,6 +96,13 @@ describe('redactWorldExport', () => {
     expect(out.atlas.layers.map((l) => l.id)).toEqual(['l1']);
   });
 
+  it('keeps the party board in the GM copy only', () => {
+    expect(redactWorldExport(withMaps(), 'gm').partyBoard).toHaveLength(1);
+    for (const audience of ['player', 'reader', 'public'] as const) {
+      expect(redactWorldExport(withMaps(), audience).partyBoard).toEqual([]);
+    }
+  });
+
   it('always leaves out the author workspace', () => {
     const out = redactWorldExport(withMaps(), 'public');
     expect(out).toMatchObject({
@@ -104,6 +112,7 @@ describe('redactWorldExport', () => {
       entryTemplates: [],
       comments: [],
       diplomacy: [],
+      partyBoard: [],
     });
     expect(out.entities.map((e) => e.id)).toEqual(['e1']);
     expect(out.atlas.maps).toEqual([]);
