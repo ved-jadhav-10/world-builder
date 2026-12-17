@@ -58,12 +58,13 @@ describe('GM-only fields', () => {
     expect(await keys(player.api)).not.toContain('true_name');
   });
 
-  it('are not searchable, and turning the flag on or off rebuilds the search text', async () => {
+  it('are not searchable by anyone but the GM, and turning the flag on or off rebuilds the search text', async () => {
     const { gm, type, player } = await build();
     const find = async (api: typeof gm.api) =>
       names((await api.get(`${gm.w}/search?q=Zarahel`)).json<SearchResult[]>());
     expect(await find(player.api)).toEqual([]);
-    expect(await find(gm.api)).toEqual([]);
+    // The GM's own search still finds an entry by its GM-only fields.
+    expect(await find(gm.api)).toEqual(['Mira']);
 
     // Make it public again: the words are found again.
     const open = type.fieldSchema.map((f) => ({ ...f }));

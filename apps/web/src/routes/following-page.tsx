@@ -94,25 +94,28 @@ export function Component() {
                         </span>
                       </span>
                     )}
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        className="size-4 accent-primary"
-                        checked={world.emailDigest}
-                        disabled={setEmail.isPending}
-                        onChange={(event) =>
-                          void run(
-                            () =>
-                              setEmail.mutateAsync({
-                                slug: world.slug,
-                                emailDigest: event.target.checked,
-                              }),
-                            event.target.checked ? 'You will get a daily email' : 'No emails',
-                          )
-                        }
-                      />
-                      Email me a daily summary
-                    </label>
+                    {/* A shut wiki sends no digest, so there is nothing to turn on or off. */}
+                    {world.status === 'open' ? (
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary"
+                          checked={world.emailDigest}
+                          disabled={setEmail.isPending}
+                          onChange={(event) =>
+                            void run(
+                              () =>
+                                setEmail.mutateAsync({
+                                  slug: world.slug,
+                                  emailDigest: event.target.checked,
+                                }),
+                              event.target.checked ? 'You will get a daily email' : 'No emails',
+                            )
+                          }
+                        />
+                        Email me a daily summary
+                      </label>
+                    ) : null}
                     <Button
                       variant="ghost"
                       size="sm"

@@ -705,6 +705,44 @@ describe('maps on the wiki', () => {
     expect((await view(chapters[1]!.id)).res.body).not.toContain('1500');
   });
 
+  it('follows the reader’s own date for the pins of entries that wait for a date', async () => {
+    const { gm, coast, item, labels, chapters, slug } = await withMaps();
+    const place = async (name: string, extra: object) => {
+      const res = await gm.api.post(`${gm.w}/entities`, {
+        typeId: gm.typeId('location'),
+        name,
+        visibility: 'public',
+        ...extra,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json<Entity>();
+    };
+    const late = await place('Lamp Tower', { revealDay: 2000 });
+    const secret = await place('Hidden Vault', { visibility: 'gm' });
+    await item(coast, { label: 'Pin of the tower', entityId: late.id });
+    await item(coast, {
+      kind: 'path',
+      label: 'Road to the tower',
+      points: [
+        [0.1, 0.1],
+        [0.4, 0.4],
+      ],
+      entityId: late.id,
+    });
+    await item(coast, { label: 'Pin of the vault', entityId: secret.id });
+    await item(coast, { label: 'Plain pin' });
+    // The world's "today" is not set, which used to hide the pins of every dated entry; the
+    // reader's chapter decides instead, and only entries the reader may see have a pin.
+    expect(await labels('start')).toEqual(['Plain pin']);
+    expect(await labels(chapters[0]!.id)).toEqual(['Plain pin']);
+    const second = await labels(chapters[1]!.id);
+    expect(second).toEqual(['Pin of the tower', 'Plain pin', 'Road to the tower']);
+    expect(await labels('end')).toEqual(['Pin of the tower', 'Plain pin', 'Road to the tower']);
+    // The vault is GM-only: no pin and no mention of it, whatever the chapter.
+    const body = (await visit(`${slug}/maps/${coast}?chapter=end`)).body;
+    expect(body).not.toMatch(/vault/i);
+  });
+
   it('shows no dated item while the scenes read have no in-world day', async () => {
     const world = await build();
     const { gm, slug, chapters } = world;

@@ -1,7 +1,6 @@
 import { and, asc, count, eq, getTableColumns, inArray, isNull, max, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
-  deriveSearchText,
   fieldSchemaFor,
   searchHiddenFieldKeys,
   type Audience,
@@ -16,6 +15,7 @@ import { badRequest, conflict, notFound } from '../../errors';
 import { uniqueKey } from '../../lib/keys';
 import { getToday } from '../calendar/service';
 import { visibleTo } from '../../lib/visibility';
+import { searchColumns } from '../entities/search-text';
 
 type EntityTypeRow = typeof entityTypes.$inferSelect;
 
@@ -24,12 +24,11 @@ const sameKeys = (a: string[], b: string[]) =>
 
 /** Re-derives the search text of a type's entries, after which of its fields are hidden changed. */
 async function rebuildSearchTextForType(db: DbOrTx, type: EntityTypeRow): Promise<void> {
-  const hidden = searchHiddenFieldKeys(type.fieldSchema);
   const rows = await db.select().from(entities).where(eq(entities.typeId, type.id));
   for (const row of rows) {
     await db
       .update(entities)
-      .set({ searchText: deriveSearchText(row, hidden) })
+      .set(searchColumns(row, type.fieldSchema))
       .where(eq(entities.id, row.id));
   }
 }

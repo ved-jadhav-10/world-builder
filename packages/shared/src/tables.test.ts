@@ -135,6 +135,23 @@ describe('rolling when some tables are unseen', () => {
     expect(JSON.stringify(out)).not.toContain('duke');
   });
 
+  it('shows the same neutral note for a name list from a table the roller cannot see', () => {
+    const names = table('n', 'Names', [1, 'Greetings, {{name: Secret plots}}.']);
+    const seen = tableFinder([names]);
+    const out = rollTable(names, picks(0), seen, [], { neutralUnseen: true });
+    expect(out.ok && out.result.result).toBe('Greetings, (nothing comes up).');
+    expect(out.ok && out.result.inline).toEqual([
+      { kind: 'none', source: '{{name: Secret plots}}', reason: UNSEEN_TABLE_NOTE },
+    ]);
+    // A missing table reads the same, so nothing says which it is.
+    const typo = table('t', 'Typos', [1, 'Greetings, {{name: No such table}}.']);
+    const same = rollTable(typo, picks(0), tableFinder([typo]), [], { neutralUnseen: true });
+    expect(same.ok && same.result.result).toBe('Greetings, (nothing comes up).');
+    // The GM, who is not held to the neutral note, still sees which table is missing.
+    const gm = rollTable(names, picks(0), seen);
+    expect(gm.ok && gm.result.inline[0]).toMatchObject({ kind: 'missing' });
+  });
+
   it('reads the same for a table that does not exist', () => {
     const typo = table('t', 'Typos', [1, 'A whisper: {{Nowhere}}']);
     const hidden = rollTable(omens, picks(0), find, [], { neutralUnseen: true });
@@ -155,7 +172,7 @@ describe('rolling when some tables are unseen', () => {
     const names = table('n', 'Names', [1, '{{name: Secret plots}}']);
     const out = rollTable(names, picks(0), tableFinder([names]), [], { neutralUnseen: true });
     expect(out.ok && out.result.inline[0]).toMatchObject({
-      kind: 'missing',
+      kind: 'none',
       reason: UNSEEN_TABLE_NOTE,
     });
     const asking = table('a', 'Asking', [1, '{{ask: Who | Secret plots}}{{$Who}}']);

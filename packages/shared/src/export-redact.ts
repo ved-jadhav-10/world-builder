@@ -73,18 +73,20 @@ export function redactWorldExport(
     .map((map) =>
       map.entityId && !entityIds.has(map.entityId) ? { ...map, entityId: null, entity: null } : map,
     );
-  // A fogged map keeps its name and picture details but none of what is drawn on it.
+  // A fogged map keeps its name and picture details but none of what is drawn on it. A pin, line,
+  // area or journey tied to an entry this audience cannot see (GM-only, held back by a date or in
+  // the trash) is dropped whole, as in the app, since its label would give the entry away.
   const openMapIds = new Set(maps.filter((map) => !map.fogEnabled).map((map) => map.id));
   const features = data.atlas.features
-    .filter((feature) => openMapIds.has(feature.mapId) && canSee(audience, feature.visibility))
-    .map((feature) => {
-      const entityHidden = feature.entityId !== null && !entityIds.has(feature.entityId);
-      return {
-        ...feature,
-        gmNotes: '',
-        ...(entityHidden ? { entityId: null, entity: null } : {}),
-      };
-    });
+    .filter(
+      (feature) =>
+        openMapIds.has(feature.mapId) &&
+        canSee(audience, feature.visibility) &&
+        // Revealed areas are the GM's fog tool; the app never lists them to anyone else.
+        feature.kind !== 'reveal' &&
+        (feature.entityId === null || entityIds.has(feature.entityId)),
+    )
+    .map((feature) => ({ ...feature, gmNotes: '' }));
 
   return {
     ...data,
@@ -113,7 +115,11 @@ export function redactWorldExport(
     relationships,
     manuscript: [],
     atlas: {
-      maps,
+      // The count a map shows is of what is left on it, not of the pins the GM kept back.
+      maps: maps.map((map) => ({
+        ...map,
+        featureCount: features.filter((feature) => feature.mapId === map.id).length,
+      })),
       features,
       layers: data.atlas.layers.filter((layer) => openMapIds.has(layer.mapId)),
     },

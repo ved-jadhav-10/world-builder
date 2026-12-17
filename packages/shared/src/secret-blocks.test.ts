@@ -5,6 +5,7 @@ import {
   hasSpoilerBlocks,
   resolveSpoilerBlocks,
   spoilerChapterId,
+  spoilerDateUnset,
   stripSecretBlocks,
   unwrapSpoilerBlocks,
 } from './secret-blocks';
@@ -133,5 +134,48 @@ describe('spoiler blocks', () => {
     expect(hasSpoilerBlocks(stripped)).toBe(true);
     expect(json(stripped)).toContain('shown');
     expect(json(stripped)).not.toContain('gm only');
+  });
+});
+
+describe('a date block with no date picked yet', () => {
+  const unset = (...content: object[]) => ({
+    type: 'spoilerBlock',
+    attrs: { chapterId: '', byDate: true, revealDay: null },
+    content,
+  });
+  const picked = (day: number, ...content: object[]) => ({
+    type: 'spoilerBlock',
+    attrs: { chapterId: '', byDate: true, revealDay: day },
+    content,
+  });
+
+  it('stays shut for players however far today is, and with no today', () => {
+    const article = doc(p('Open'), unset(p('Not yet chosen')));
+    for (const today of [null, 0, 50, 1_000_000]) {
+      const out = json(unwrapSpoilerBlocks(article, today));
+      expect(out).toContain('Open');
+      expect(out).not.toContain('Not yet chosen');
+    }
+  });
+
+  it('is held back from the wiki by chapter too, and out of the stored search text', () => {
+    const article = doc(p('Open'), unset(p('Not yet chosen')));
+    const wiki = resolveSpoilerBlocks(article, (_id, day) => day === null);
+    expect(json(wiki)).not.toContain('Not yet chosen');
+    expect(
+      deriveSearchText({ name: 'X', aliases: [], summary: '', body: article, fields: {} }),
+    ).not.toContain('chosen');
+  });
+
+  it('opens like any date block once a day is picked', () => {
+    const article = doc(picked(10, p('Later')));
+    expect(json(unwrapSpoilerBlocks(article, 9))).not.toContain('Later');
+    expect(json(unwrapSpoilerBlocks(article, 10))).toContain('Later');
+    expect(spoilerDateUnset(article.content[0])).toBe(false);
+    expect(spoilerDateUnset(unset())).toBe(true);
+  });
+
+  it('does not change a chapter block, even one with no chapter chosen', () => {
+    expect(json(unwrapSpoilerBlocks(doc(spoiler('', p('Plain'))), null))).toContain('Plain');
   });
 });

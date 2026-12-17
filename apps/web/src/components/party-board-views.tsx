@@ -340,16 +340,25 @@ function PostView({
         <BoardBody body={post.body} entries={detail.entries} />
       )}
       {!editing && (canEdit || canRemove) ? (
-        <div className="flex gap-1 text-xs">
+        <div className={cn('flex gap-1 text-xs', big && 'gap-2')}>
           {canEdit ? (
-            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+            <Button
+              size={big ? 'lg' : 'sm'}
+              className={big ? 'h-12' : undefined}
+              variant="ghost"
+              onClick={() => setEditing(true)}
+            >
               Edit
             </Button>
           ) : null}
           {canRemove ? (
             <ConfirmDialog
               trigger={
-                <Button size="sm" variant="ghost">
+                <Button
+                  size={big ? 'lg' : 'sm'}
+                  className={big ? 'h-12' : undefined}
+                  variant="ghost"
+                >
                   Remove
                 </Button>
               }

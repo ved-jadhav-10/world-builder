@@ -2,10 +2,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   appendLeftOutNote,
-  deriveSearchText,
   exposedFieldKeys,
   hasFieldValue,
-  searchHiddenFieldKeys,
   mappingProblem,
   remapChangedFields,
   remapFieldValues,
@@ -19,6 +17,7 @@ import type { DbOrTx } from '../../db/client';
 import { entities, progressions } from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
 import { noteVisibleChange } from '../../lib/activity-scope';
+import { searchColumns } from './search-text';
 import { getEntityTypeRow } from '../entity-types/service';
 import { keepAfterMove, keepBeforeMove } from '../revisions/service';
 
@@ -158,7 +157,6 @@ export async function moveEntities(
   // A new type shows in the feed of whoever sees these entries.
   noteVisibleChange(...rows.map((row) => row.visibility));
 
-  const hidden = searchHiddenFieldKeys(target.fieldSchema);
   for (const { row } of plan) await keepBeforeMove(db, worldId, row.id, userId, target.name);
   for (const { row, fields, body } of plan) {
     await db
@@ -169,9 +167,9 @@ export async function moveEntities(
         body,
         // The new type's fields are not the old ones: nothing shown to players carries over.
         revealedFields: [],
-        searchText: deriveSearchText(
+        ...searchColumns(
           { name: row.name, aliases: row.aliases, summary: row.summary, body, fields },
-          hidden,
+          target.fieldSchema,
         ),
       })
       .where(eq(entities.id, row.id));

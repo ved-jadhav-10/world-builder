@@ -382,7 +382,7 @@ export async function copyWorld(
       await insertRows(
         tx,
         entities,
-        entryRows.map(({ searchVector: _generated, ...e }) => ({
+        entryRows.map(({ searchVector: _generated, gmSearchVector: _gmGenerated, ...e }) => ({
           ...e,
           id: ids.get(e.id)!,
           worldId: newWorldId,
@@ -391,6 +391,7 @@ export async function copyWorld(
           body: remapDoc(e.body, ids),
           // Derived from the fields, which can hold the id of an entry a ware links to.
           searchText: remapObject(e.searchText, ids),
+          gmSearchText: e.gmSearchText === null ? null : remapObject(e.gmSearchText, ids),
           scopeBookIds: e.scopeBookIds.flatMap((id) => ids.get(id) ?? []),
           // Set below, once the manuscript exists.
           revealNodeId: null,

@@ -233,7 +233,10 @@ export async function openBook(db: DbOrTx, worldId: string, progress: WikiProgre
 }
 
 type TypeRow = typeof entityTypes.$inferSelect;
-type EntityRow = Omit<typeof entities.$inferSelect, 'body' | 'searchText' | 'searchVector'>;
+type EntityRow = Omit<
+  typeof entities.$inferSelect,
+  'body' | 'searchText' | 'searchVector' | 'gmSearchText' | 'gmSearchVector'
+>;
 
 export interface Shelf {
   types: Map<string, TypeRow>;
@@ -260,6 +263,8 @@ const {
   body: _body,
   searchText: _searchText,
   searchVector: _searchVector,
+  gmSearchText: _gmSearchText,
+  gmSearchVector: _gmSearchVector,
   ...shelfColumns
 } = getTableColumns(entities);
 

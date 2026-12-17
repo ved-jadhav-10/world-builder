@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
   ActivityPage,
@@ -17,6 +20,8 @@ import type {
   WorldExport,
 } from '@atlas/shared';
 import { buildApp } from '../src/app';
+import { db } from '../src/db/client';
+import { entities } from '../src/db/schema';
 import { subscribeWorld, type WorldEvent } from '../src/lib/world-events';
 import { apiClient, joinWorld, signUp, signUpWithWorld, type TestApp } from './helpers';
 
@@ -321,13 +326,17 @@ describe('article blocks that wait for a date', () => {
     }
   });
 
-  it('are not in the search text, whatever the day', async () => {
+  it('are not in the search text for anyone but the GM, whatever the day', async () => {
     const t = await build();
     await t.setToday(DAY + 10);
-    for (const api of [t.player, t.gm.api]) {
+    for (const api of [t.player, t.previewPlayer, t.reader, t.gm.api]) {
       expect((await api.get(`${t.w}/search?q=loyal`)).json<SearchResult[]>()).toHaveLength(1);
+    }
+    for (const api of [t.player, t.previewPlayer, t.reader]) {
       expect((await api.get(`${t.w}/search?q=never`)).json<SearchResult[]>()).toEqual([]);
     }
+    // The GM can still find the entry by the words of its date block.
+    expect((await t.gm.api.get(`${t.w}/search?q=never`)).json<SearchResult[]>()).toHaveLength(1);
   });
 });
 
@@ -440,13 +449,21 @@ describe('fields that wait for a date, and fields shown at the table', () => {
 
   it('never lets a search find a value a player may not read', async () => {
     const t = await build();
-    // Hidden now, shown at the table, and open by date: none of them is in the search text.
+    // Hidden now, shown at the table, and open by date: none of them is in the shared search text.
     await t.gm.api.patch(`${t.w}/entities/${t.duke.id}`, { revealedFields: ['secret'] });
     await t.setToday(DAY + 5);
-    for (const api of [t.player, t.previewPlayer, t.reader, t.gm.api]) {
+    for (const api of [t.player, t.previewPlayer, t.reader]) {
       expect((await api.get(`${t.w}/search?q=spy`)).json<SearchResult[]>()).toEqual([]);
       expect((await api.get(`${t.w}/search?q=flee`)).json<SearchResult[]>()).toEqual([]);
+    }
+    for (const api of [t.player, t.previewPlayer, t.reader, t.gm.api]) {
       expect((await api.get(`${t.w}/search?q=chancellor`)).json<SearchResult[]>()).toHaveLength(1);
+    }
+    // The GM's own search still finds both.
+    for (const word of ['spy', 'flee']) {
+      expect((await t.gm.api.get(`${t.w}/search?q=${word}`)).json<SearchResult[]>()).toHaveLength(
+        1,
+      );
     }
   });
 
@@ -460,9 +477,11 @@ describe('fields that wait for a date, and fields shown at the table', () => {
       ],
     });
     expect(type.statusCode, type.body).toBe(200);
-    for (const api of [t.player, t.gm.api]) {
-      expect((await api.get(`${t.w}/search?q=chancellor`)).json<SearchResult[]>()).toEqual([]);
-    }
+    expect((await t.player.get(`${t.w}/search?q=chancellor`)).json<SearchResult[]>()).toEqual([]);
+    // The GM can still find it by the held-back words.
+    expect((await t.gm.api.get(`${t.w}/search?q=chancellor`)).json<SearchResult[]>()).toHaveLength(
+      1,
+    );
     await t.setToday(DAY);
     expect((await fieldsOf(t.player, t)).fields).toEqual({ plan: PLAN });
   });
@@ -621,5 +640,218 @@ describe('the people at the table', () => {
       const out = await app.inject({ method: 'GET', url: `/api${t.w}${url}` });
       expect(out.statusCode, url).toBe(401);
     }
+  });
+});
+
+describe('a date block with no date picked yet', () => {
+  const NOT_YET = 'Words of a block with no date.';
+  const unset = (...content: object[]) => ({
+    type: 'spoilerBlock',
+    attrs: { chapterId: '', byDate: true, revealDay: null },
+    content,
+  });
+  const withUnset = async () => {
+    const t = await build();
+    const res = await t.gm.api.patch(`${t.w}/entities/${t.duke.id}`, {
+      body: { type: 'doc', content: [p('A loyal servant.'), unset(p(NOT_YET))] },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return t;
+  };
+
+  it('is shut for players, readers and previews, whatever today is, and open to the GMs', async () => {
+    const t = await withUnset();
+    for (const today of [null, DAY, 1_000_000]) {
+      await t.setToday(today);
+      for (const [who, api] of Object.entries(tableViews(t))) {
+        const body = JSON.stringify((await api.get(`${t.w}/entities/${t.duke.id}`)).json<Entity>());
+        expect(body, `${who} ${today}`).toContain('A loyal servant');
+        expect(body, `${who} ${today}`).not.toContain(NOT_YET);
+      }
+      for (const [who, api] of Object.entries(gmViews(t))) {
+        const body = JSON.stringify((await api.get(`${t.w}/entities/${t.duke.id}`)).json<Entity>());
+        expect(body, who).toContain(NOT_YET);
+      }
+    }
+  });
+
+  it('is not in a player copy of the export, and not in any search but the GM’s', async () => {
+    const t = await withUnset();
+    await t.setToday(1_000_000);
+    for (const audience of ['player', 'reader', 'public']) {
+      const res = await t.gm.api.get(`${t.w}/export?audience=${audience}`);
+      expect(res.body, audience).not.toContain(NOT_YET);
+    }
+    for (const api of Object.values(tableViews(t))) {
+      expect((await api.get(`${t.w}/search?q=Words`)).json<SearchResult[]>()).toEqual([]);
+    }
+    for (const api of Object.values(gmViews(t))) {
+      expect((await api.get(`${t.w}/search?q=Words`)).json<SearchResult[]>()).toHaveLength(1);
+    }
+  });
+
+  it('stays out of the wiki at every chapter, and opens in the app once a date is picked', async () => {
+    const t = await withUnset();
+    const b = (
+      await t.gm.api.post(`${t.w}/manuscript/nodes`, { kind: 'book', title: 'B', parentId: null })
+    ).json<ManuscriptNode>();
+    const c = (
+      await t.gm.api.post(`${t.w}/manuscript/nodes`, {
+        kind: 'chapter',
+        title: 'C',
+        parentId: b.id,
+      })
+    ).json<ManuscriptNode>();
+    const s = (
+      await t.gm.api.post(`${t.w}/manuscript/nodes`, { kind: 'scene', title: 'S', parentId: c.id })
+    ).json<ManuscriptNode>();
+    await t.gm.api.patch(`${t.w}/manuscript/nodes/${s.id}`, { inWorldDay: 500 });
+    await t.gm.api.patch(`${t.w}/wiki-settings`, { enabled: true });
+    for (const chapter of [c.id, 'end']) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/wiki/${t.world.slug}/entries/${t.duke.id}?chapter=${chapter}`,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.body, chapter).not.toContain(NOT_YET);
+    }
+    // Picking a day makes it an ordinary date block.
+    await t.gm.api.patch(`${t.w}/entities/${t.duke.id}`, {
+      body: {
+        type: 'doc',
+        content: [
+          {
+            type: 'spoilerBlock',
+            attrs: { chapterId: '', byDate: true, revealDay: 200 },
+            content: [p(NOT_YET)],
+          },
+        ],
+      },
+    });
+    await t.setToday(200);
+    const open = JSON.stringify(
+      (await t.player.get(`${t.w}/entities/${t.duke.id}`)).json<Entity>(),
+    );
+    expect(open).toContain(NOT_YET);
+  });
+});
+
+describe('the GM’s own search', () => {
+  const FIELD_WORD = 'Zarathustra';
+  const HELD_WORD = 'Mandragora';
+  const BLOCK_WORD = 'Ouroboros';
+
+  async function world() {
+    const t = await build();
+    const res = await t.gm.api.patch(`${t.w}/entities/${t.duke.id}`, {
+      fields: { role: 'Chancellor', plan: HELD_WORD, secret: FIELD_WORD },
+      body: {
+        type: 'doc',
+        content: [
+          p('A loyal servant.'),
+          {
+            type: 'spoilerBlock',
+            attrs: { chapterId: '', revealDay: 500 },
+            content: [p(`The ${BLOCK_WORD} awaits.`)],
+          },
+        ],
+      },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return t;
+  }
+  const found = async (api: Client, w: string, word: string) =>
+    (await api.get(`${w}/search?q=${word}`)).json<SearchResult[]>().map((r) => r.name);
+
+  it('finds an entry by a GM-only field, a date-held field and a date block', async () => {
+    const t = await world();
+    for (const word of [FIELD_WORD, HELD_WORD, BLOCK_WORD]) {
+      for (const [who, api] of Object.entries(gmViews(t))) {
+        expect(await found(api, t.w, word), `${who} ${word}`).toEqual(['Duke Orrin']);
+      }
+    }
+    // The ordinary words still work, and a word can be combined with a hidden one.
+    expect(await found(t.gm.api, t.w, 'loyal')).toEqual(['Duke Orrin']);
+    expect(await found(t.gm.api, t.w, `Orrin ${FIELD_WORD}`)).toEqual(['Duke Orrin']);
+    expect(await found(t.coGm, t.w, `chancellor ${BLOCK_WORD}`)).toEqual(['Duke Orrin']);
+  });
+
+  it('finds nothing hidden for anyone else, even once the date has passed and the field is shown', async () => {
+    const t = await world();
+    const check = async () => {
+      for (const word of [FIELD_WORD, HELD_WORD, BLOCK_WORD, `Orrin ${FIELD_WORD}`]) {
+        for (const [who, api] of Object.entries(tableViews(t))) {
+          expect(await found(api, t.w, word), `${who} ${word}`).toEqual([]);
+        }
+        expect((await t.stranger.get(`${t.w}/search?q=${word}`)).statusCode).toBe(404);
+      }
+    };
+    await check();
+    await t.setToday(1000);
+    await t.gm.api.patch(`${t.w}/entities/${t.duke.id}`, { revealedFields: ['secret'] });
+    await check();
+  });
+
+  it('forgets the words when the field or block changes, and when the field stops being hidden', async () => {
+    const t = await world();
+    await t.gm.api.patch(`${t.w}/entities/${t.duke.id}`, {
+      fields: { role: 'Chancellor', plan: 'Something else', secret: 'Another secret' },
+    });
+    expect(await found(t.gm.api, t.w, FIELD_WORD)).toEqual([]);
+    expect(await found(t.gm.api, t.w, 'another')).toEqual(['Duke Orrin']);
+    expect(await found(t.gm.api, t.w, BLOCK_WORD)).toEqual(['Duke Orrin']);
+    await t.gm.api.patch(`${t.w}/entities/${t.duke.id}`, {
+      body: { type: 'doc', content: [p('Plain now.')] },
+    });
+    expect(await found(t.gm.api, t.w, BLOCK_WORD)).toEqual([]);
+
+    // The type stops holding "plan" back: everyone finds its words by the shared text.
+    const type = await t.gm.api.patch(`${t.w}/entity-types/${t.type.id}`, {
+      fieldSchema: [
+        { key: 'role', label: 'Role', type: 'text' },
+        { key: 'plan', label: 'Plan', type: 'text' },
+        { key: 'secret', label: 'Secret', type: 'text', gmOnly: true },
+      ],
+    });
+    expect(type.statusCode, type.body).toBe(200);
+    expect(await found(t.player, t.w, 'Something')).toEqual(['Duke Orrin']);
+    expect(await found(t.gm.api, t.w, 'another')).toEqual(['Duke Orrin']);
+    expect(await found(t.player, t.w, 'another')).toEqual([]);
+  });
+
+  it('is filled in for entries that existed before, by the migration’s own SQL', async () => {
+    const t = await world();
+    await db.update(entities).set({ gmSearchText: null }).where(eq(entities.id, t.duke.id));
+    expect(await found(t.gm.api, t.w, FIELD_WORD)).toEqual([]);
+    const file = readFileSync(
+      fileURLToPath(new URL('../drizzle/0046_gm_search.sql', import.meta.url)),
+      'utf8',
+    );
+    const backfill = file.split('--> statement-breakpoint').pop()!;
+    expect(backfill).toContain('UPDATE "entities"');
+    await db.execute(sql.raw(backfill));
+    for (const word of [FIELD_WORD, HELD_WORD, BLOCK_WORD]) {
+      expect(await found(t.gm.api, t.w, word), word).toEqual(['Duke Orrin']);
+    }
+    // Nothing that was there for everyone is lost, and nothing leaks to the others.
+    expect(await found(t.player, t.w, 'loyal')).toEqual(['Duke Orrin']);
+    for (const word of [FIELD_WORD, HELD_WORD, BLOCK_WORD]) {
+      expect(await found(t.player, t.w, word), word).toEqual([]);
+    }
+    // The King, who has no hidden words, ends up with an empty one rather than none.
+    const [king] = await db.select().from(entities).where(eq(entities.id, t.king.id));
+    expect(king!.gmSearchText).toBe('');
+  });
+
+  it('is kept by a world copy, and a copy’s GM can search by it', async () => {
+    const t = await world();
+    const copy = await t.gm.api.post('/worlds/copy', {
+      sourceWorldId: t.world.id,
+      name: 'Copy of it',
+      mode: 'everything',
+    });
+    expect(copy.statusCode, copy.body).toBe(201);
+    const id = copy.json<{ world: { id: string } }>().world.id;
+    expect(await found(t.gm.api, `/worlds/${id}`, FIELD_WORD)).toEqual(['Duke Orrin']);
   });
 });

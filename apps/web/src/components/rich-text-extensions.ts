@@ -33,6 +33,13 @@ export const SpoilerBlock = Node.create({
   content: 'block+',
   defining: true,
   addAttributes: () => ({
+    // True while the block waits for an in-world date, even before one is picked (then it stays
+    // hidden from everyone but the GM).
+    byDate: {
+      default: false,
+      parseHTML: (element) => element.getAttribute('data-by-date') === 'true',
+      renderHTML: (attributes) => (attributes.byDate === true ? { 'data-by-date': 'true' } : {}),
+    },
     chapterId: {
       default: '',
       parseHTML: (element) => element.getAttribute('data-chapter-id') ?? '',

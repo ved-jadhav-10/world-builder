@@ -64,10 +64,14 @@ function SpoilerBlockEditView({ node, updateAttributes }: NodeViewProps) {
   const chapters = useMemo(() => wikiChapters(tree.nodes), [tree.nodes]);
   const chapterId = spoilerChapterId(node);
   const revealDay = spoilerRevealDay(node);
-  const byDate = revealDay !== null;
+  // A block switched to "on a date" has no date until one is picked, and stays hidden from
+  // everyone but the GM meanwhile (the server treats `byDate` with no day as shut).
+  const byDate = revealDay !== null || node.attrs.byDate === true;
   const chosen = chapters.find((chapter) => chapter.id === chapterId);
   const label = byDate
-    ? `Shown from ${dates.date(revealDay)} (players: once today reaches it; wiki: once the reader's chapter does)`
+    ? revealDay === null
+      ? 'Choose a date: until then only you can see this block'
+      : `Shown from ${dates.date(revealDay)} (players: once today reaches it; wiki: once the reader's chapter does)`
     : chosen
       ? `Revealed on the wiki after ${chapterLabel(chosen, true)}`
       : chapterId
@@ -88,8 +92,8 @@ function SpoilerBlockEditView({ node, updateAttributes }: NodeViewProps) {
           value={byDate ? 'date' : 'chapter'}
           onChange={(event) =>
             event.target.value === 'date'
-              ? updateAttributes({ revealDay: 0, chapterId: '' })
-              : updateAttributes({ revealDay: null })
+              ? updateAttributes({ byDate: true, revealDay: null, chapterId: '' })
+              : updateAttributes({ byDate: false, revealDay: null })
           }
         >
           <option value="chapter">After a chapter</option>
@@ -99,7 +103,7 @@ function SpoilerBlockEditView({ node, updateAttributes }: NodeViewProps) {
           <DateField
             label="Reveal this block on"
             value={revealDay}
-            onChange={(day) => updateAttributes({ revealDay: day ?? 0 })}
+            onChange={(day) => updateAttributes({ byDate: true, revealDay: day })}
           />
         ) : (
           <NativeSelect

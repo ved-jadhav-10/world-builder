@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { useLocation } from 'react-router';
 import { toast } from 'sonner';
 import { statBlockRollLabel } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import { useRollDice, useStatBlockRoll } from '@/api/table-queries';
+import { isCompanionPath } from '@/lib/companion';
 import { rollerKind } from '@/lib/roll-helpers';
 import { useWorld } from '@/lib/world-context';
 
@@ -14,7 +16,9 @@ import { useWorld } from '@/lib/world-context';
  * name, or to the GM alone if they tick the box. Anyone else sees plain numbers.
  */
 export function useStatBlockRoller(creature?: string, entityId?: string) {
-  const { world, canEdit, audience, previewing } = useWorld();
+  const { world, canEdit, audience, previewing, base } = useWorld();
+  // The phone companion needs targets a thumb can hit (at least 56 px, as the rest of it has).
+  const big = isCompanionPath(useLocation().pathname, base);
   const gmRoll = useRollDice(world.id);
   const playerRoll = useStatBlockRoll(world.id);
   const [secret, setSecret] = useState(false);
@@ -37,5 +41,5 @@ export function useStatBlockRoller(creature?: string, entityId?: string) {
       );
     }
   };
-  return { enabled: mode !== null, mode, roll, secret, setSecret };
+  return { enabled: mode !== null, mode, roll, secret, setSecret, big };
 }

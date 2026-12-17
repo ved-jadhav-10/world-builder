@@ -410,6 +410,11 @@ function expandCurly(
 
   if (token.kind === 'name') {
     const made = makeName(token.from, run);
+    // A name list from a table the roller cannot see reads like a chain into one: a neutral note.
+    if ('unseen' in made) {
+      inline.push({ kind: 'none', source: match, reason: UNSEEN_TABLE_NOTE });
+      return `(${UNSEEN_TABLE_NOTE.toLowerCase()})`;
+    }
     if ('error' in made) return missing(made.error);
     inline.push({ kind: 'name', source: match, name: made.name });
     return made.name;
@@ -429,7 +434,10 @@ function pickEntry(
   return { entry: { id: chosen.id, name: chosen.name } };
 }
 
-function makeName(from: NameSource, run: Run): { name: string } | { error: string } {
+function makeName(
+  from: NameSource,
+  run: Run,
+): { name: string } | { error: string } | { unseen: true } {
   const key = from.kind === 'table' ? `table:${normaliseName(from.name)}` : JSON.stringify(from);
   let model = run.models.get(key);
   if (model === undefined) {
@@ -438,7 +446,7 @@ function makeName(from: NameSource, run: Run): { name: string } | { error: strin
     if (from.kind === 'table') {
       const source = run.find(from.name);
       if (!source) {
-        return { error: run.neutralUnseen ? UNSEEN_TABLE_NOTE : `No table called “${from.name}”` };
+        return run.neutralUnseen ? { unseen: true } : { error: `No table called “${from.name}”` };
       }
       label = `“${source.name}”`;
       words = nameWords(source.rows.map((row) => row.text));

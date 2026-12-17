@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Audience, SearchResult, searchQuerySchema } from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
@@ -27,7 +27,14 @@ export async function searchEntities(
   const conditions: SQL[] = [
     eq(entities.worldId, worldId),
     isNull(entities.deletedAt),
-    sql`${entities.searchVector} @@ ${tsquery}`,
+    // Everyone is searched by the shared text; the GM also by their own extra words (GM-only and
+    // date-held fields, date blocks), which no other audience's search ever reads.
+    audience === 'gm'
+      ? or(
+          sql`${entities.searchVector} @@ ${tsquery}`,
+          sql`${entities.gmSearchVector} @@ ${tsquery}`,
+        )!
+      : sql`${entities.searchVector} @@ ${tsquery}`,
   ];
   if (query.typeId) conditions.push(eq(entities.typeId, query.typeId));
   const visible = visibleTo(entities.visibility, audience);
@@ -47,7 +54,11 @@ export async function searchEntities(
       // Names starting with the query, then any name-word match, before alias/body matches.
       desc(sql`starts_with(lower(${entities.name}), ${query.q.toLowerCase()})`),
       desc(sql`to_tsvector('simple', ${entities.name}) @@ ${tsquery}`),
-      desc(sql`ts_rank(${entities.searchVector}, ${tsquery})`),
+      desc(
+        audience === 'gm'
+          ? sql`greatest(ts_rank(${entities.searchVector}, ${tsquery}), ts_rank(${entities.gmSearchVector}, ${tsquery}))`
+          : sql`ts_rank(${entities.searchVector}, ${tsquery})`,
+      ),
       sql`lower(${entities.name})`,
     )
     .limit(query.limit);

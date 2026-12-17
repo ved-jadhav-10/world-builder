@@ -319,8 +319,14 @@ describe('what a player roll can never reveal', () => {
     const names = await s.table('Names', ['{{name: Secret plots}}'], 'player');
     const res = await s.player.api.post(`${s.w}/tables/${names.id}/player-roll`, {});
     expect(res.statusCode, res.body).toBe(200);
-    expect(detail(res).inline[0]).toMatchObject({ kind: 'missing', reason: 'Nothing comes up' });
+    // The same neutral note as a chain into a hidden table, not the literal `{{name: …}}` text.
+    expect(detail(res).result).toBe('(nothing comes up)');
+    expect(detail(res).inline[0]).toMatchObject({ kind: 'none', reason: 'Nothing comes up' });
     expect(res.body).not.toMatch(/Mordain|Valdrix|Corbett|Ysolde/);
+    // A name list from a table that does not exist reads exactly the same.
+    const typo = await s.table('Typo names', ['{{name: No such table}}'], 'player');
+    const same = await s.player.api.post(`${s.w}/tables/${typo.id}/player-roll`, {});
+    expect(detail(same).result).toBe('(nothing comes up)');
 
     const asking = await s.table('Asking', ['{{ask: Who | Secret plots}}{{$Who}}'], 'player');
     const questions = await s.player.api.get(`${s.w}/tables/${asking.id}/questions`);

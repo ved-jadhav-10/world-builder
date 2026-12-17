@@ -40,6 +40,7 @@ import {
   mapMaxZoom,
   pointCountProblem,
   reconcilePointDays,
+  visibilitiesFor,
   type Audience,
   type AtlasMap,
   type blankMapSchema,
@@ -732,7 +733,11 @@ export async function readThumbnail(
 
 // ---- Features -------------------------------------------------------------
 
-function selectFeatures(db: DbOrTx, audience: Audience = 'gm') {
+/**
+ * `byReaderDate` leaves the world's "today" out of the check on a tied entry's reveal date, for
+ * the wiki: it judges that date by the reader's own chapter, from its entry shelf, afterwards.
+ */
+function selectFeatures(db: DbOrTx, audience: Audience = 'gm', byReaderDate = false) {
   return db
     .select({ feature: getTableColumns(mapFeatures), ...entityRefColumns })
     .from(mapFeatures)
@@ -741,7 +746,9 @@ function selectFeatures(db: DbOrTx, audience: Audience = 'gm') {
       and(
         eq(entities.id, mapFeatures.entityId),
         isNull(entities.deletedAt),
-        visibleTo(entities.visibility, audience),
+        byReaderDate
+          ? inArray(entities.visibility, [...visibilitiesFor(audience)])
+          : visibleTo(entities.visibility, audience),
       ),
     );
 }
@@ -853,9 +860,15 @@ export async function listFeatures(
   mapId: string,
   audience: Audience = 'gm',
   asOf?: number,
+  /**
+   * For the wiki only: keep a feature tied to an entry that waits for an in-world date, whatever
+   * the world's "today". The caller must then drop the ones whose entry the reader may not see
+   * yet (`wikiMapItems` does, from the reader's shelf).
+   */
+  byReaderDate = false,
 ): Promise<MapFeature[]> {
   await getMapRow(db, worldId, mapId, audience);
-  const rows = await selectFeatures(db, audience)
+  const rows = await selectFeatures(db, audience, byReaderDate)
     .where(
       and(
         eq(mapFeatures.mapId, mapId),

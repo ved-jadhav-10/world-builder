@@ -13,10 +13,8 @@ import {
 } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
-  deriveSearchText,
   fieldValuesFor,
   parseFieldValues,
-  searchHiddenFieldKeys,
   shownGmOnlyFields,
   type Audience,
   type BulkEntityResult,
@@ -43,6 +41,7 @@ import { getEntityTypeRow } from '../entity-types/service';
 import { removeImageFiles } from '../gallery/files';
 import { rebuildSceneMentions } from '../manuscript/mentions';
 import { loadVariableValues } from '../variables/service';
+import { searchColumns } from './search-text';
 import { withVisibleWareLinks } from './ware-links';
 
 type EntityRow = typeof entities.$inferSelect;
@@ -230,7 +229,7 @@ export async function createEntity(
       startDay: input.startDay,
       endDay: input.endDay,
       scopeBookIds,
-      searchText: deriveSearchText({ ...input, fields }, searchHiddenFieldKeys(type.fieldSchema)),
+      ...searchColumns({ ...input, fields }, type.fieldSchema),
       createdBy: userId,
     })
     .returning();
@@ -293,7 +292,7 @@ export async function updateEntity(
       revealNodeId,
       revealDay,
       revealedFields,
-      searchText: deriveSearchText(merged, searchHiddenFieldKeys(type.fieldSchema)),
+      ...searchColumns(merged, type.fieldSchema),
     })
     .where(eq(entities.id, existing.id))
     .returning();

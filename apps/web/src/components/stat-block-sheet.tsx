@@ -43,6 +43,7 @@ function RollButton({
       onClick={() => roller.roll(expression, label)}
       className={cn(
         'rounded border border-primary/30 bg-primary/5 px-1 font-medium text-primary hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary',
+        roller.big && 'inline-flex min-h-14 min-w-14 items-center justify-center px-2 text-base',
         className,
       )}
     >
@@ -295,12 +296,12 @@ export function StatBlockSheet({
             <Dices className="size-3.5" /> Click a bonus or dice to roll it. The table sees your
             roll in the roll log.
           </p>
-          <label className="flex items-center gap-2">
+          <label className={cn('flex items-center gap-2', roller.big && 'min-h-14 text-sm')}>
             <input
               type="checkbox"
               checked={roller.secret}
               onChange={(event) => roller.setSecret(event.target.checked)}
-              className="size-3.5 accent-primary"
+              className={cn('accent-primary', roller.big ? 'size-5' : 'size-3.5')}
             />
             Only the GM sees my rolls
           </label>

@@ -51,6 +51,10 @@ export function stripSecretBlocks<T>(doc: T): T {
  * are held back everywhere, not only on the wiki: players and readers inside the app (and
  * exports for them) see the block's content once the world's "today" has reached the day, and
  * the wiki once the reader's chapter has. The GM always sees the block, labelled.
+ *
+ * A block switched to "on an in-world date" before a date is picked has `attrs.byDate: true` and
+ * no `revealDay`. It waits for a date that does not exist yet, so it stays shut for everyone but
+ * the GM (the resolvers below give it the day Infinity, which no "today" ever reaches).
  */
 
 export const SPOILER_BLOCK_NODE = 'spoilerBlock';
@@ -76,11 +80,22 @@ export function spoilerRevealDay(node: unknown): number | null {
     : null;
 }
 
+/** Is this a date block with no date picked yet? Shut for everyone but the GM. */
+export function spoilerDateUnset(node: unknown): boolean {
+  const attrs = isNode(node) ? (node.attrs as { byDate?: unknown } | undefined) : undefined;
+  return attrs?.byDate === true && spoilerRevealDay(node) === null;
+}
+
+/** The day the resolvers judge a block by: its day, Infinity for a date block with none, or null. */
+function spoilerGateDay(node: unknown): number | null {
+  return spoilerDateUnset(node) ? Number.POSITIVE_INFINITY : spoilerRevealDay(node);
+}
+
 /**
  * The document as a reader sees it: a spoiler block the reader has reached is replaced by its own
  * content (so no trace of the node, its chapter or its day is left), and one they have not is
  * removed along with everything in it. `isRevealed` is told the block's chapter id (empty for a
- * block that waits for a date) and its day (null for one that waits for a chapter). Blocks inside blocks are judged one by one, however deep. A new object
+ * block that waits for a date) and its day (null for one that waits for a chapter, Infinity for a date block with no date yet). Blocks inside blocks are judged one by one, however deep. A new object
  * is returned only when the document held a spoiler block, and an article that was only hidden
  * spoilers becomes null.
  */
@@ -93,7 +108,7 @@ export function resolveSpoilerBlocks<T>(
     list.flatMap((child) => {
       if (!isNode(child)) return [child];
       if (child.type === SPOILER_BLOCK_NODE) {
-        return isRevealed(spoilerChapterId(child), spoilerRevealDay(child))
+        return isRevealed(spoilerChapterId(child), spoilerGateDay(child))
           ? resolveList(Array.isArray(child.content) ? child.content : [])
           : [];
       }

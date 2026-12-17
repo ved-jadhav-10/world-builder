@@ -63,7 +63,9 @@ export async function wikiMapView(
   const book = await openBook(db, world.id, progress);
   const [shelf, candidates, layers] = await Promise.all([
     fillShelf(db, world.id, book),
-    listFeatures(db, world.id, mapId, 'public'),
+    // The pins of entries that wait for an in-world date are judged by the reader's own date
+    // below (the shelf only holds entries the reader has reached), not by the world's today.
+    listFeatures(db, world.id, mapId, 'public', undefined, true),
     listLayers(db, world.id, mapId, 'public'),
   ]);
   const typeKeys = new Map([...shelf.types.values()].map((type) => [type.id, type]));

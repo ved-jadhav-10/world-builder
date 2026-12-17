@@ -204,6 +204,16 @@ export const entities = pgTable(
     searchVector: tsvector('search_vector').generatedAlwaysAs(
       sql`to_tsvector('simple'::regconfig, search_text)`,
     ),
+    /**
+     * The words only the GM can search by (M103): GM-only and date-held field values and the text
+     * of date spoiler blocks, which the shared `search_text` leaves out. Empty or null for the
+     * almost all entries that have none. Never read for any audience but the GM.
+     */
+    gmSearchText: text('gm_search_text'),
+    /** Everything in `search_text` plus `gm_search_text`, but only where the latter is not empty. */
+    gmSearchVector: tsvector('gm_search_vector').generatedAlwaysAs(
+      sql`CASE WHEN coalesce(gm_search_text, '') = '' THEN ''::tsvector ELSE to_tsvector('simple'::regconfig, search_text || ' ' || gm_search_text) END`,
+    ),
     visibility: visibilityEnum('visibility').notNull().default('gm'),
     /** Book nodes this entry is for; empty = shared across every book. */
     scopeBookIds: uuid('scope_book_ids')
@@ -243,6 +253,7 @@ export const entities = pgTable(
     index('entities_world_type_idx').on(t.worldId, t.typeId),
     index('entities_world_deleted_idx').on(t.worldId, t.deletedAt),
     index('entities_search_idx').using('gin', t.searchVector),
+    index('entities_gm_search_idx').using('gin', t.gmSearchVector),
     index('entities_world_start_idx').on(t.worldId, t.startDay),
     // The entry lists page by name or by recent change; these let a page of 50 come straight off
     // the index in a world of any size.

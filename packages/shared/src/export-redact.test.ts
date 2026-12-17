@@ -34,6 +34,7 @@ const withMaps = (): WorldExport =>
     entities: [
       { id: 'e1', visibility: 'public', body: null, tagIds: [] },
       { id: 'e2', visibility: 'gm', body: null, tagIds: [] },
+      { id: 'e3', visibility: 'public', revealDay: 100, body: null, tagIds: [] },
     ],
     atlas: {
       maps: [
@@ -73,6 +74,36 @@ const withMaps = (): WorldExport =>
           entityId: null,
           entity: null,
         },
+        // Tied to an entry the audience can see: kept, with its link.
+        {
+          id: 'f5',
+          mapId: 'open',
+          kind: 'pin',
+          visibility: 'player',
+          gmNotes: 'x',
+          entityId: 'e1',
+          entity: { id: 'e1' },
+        },
+        // Tied to an entry that waits for a date: gone until the world's today reaches it.
+        {
+          id: 'f6',
+          mapId: 'open',
+          kind: 'path',
+          visibility: 'player',
+          gmNotes: '',
+          entityId: 'e3',
+          entity: { id: 'e3' },
+          label: 'Dated road',
+        },
+        {
+          id: 'f7',
+          mapId: 'open',
+          kind: 'reveal',
+          visibility: 'player',
+          gmNotes: '',
+          entityId: null,
+          entity: null,
+        },
       ],
       layers: [
         { id: 'l1', mapId: 'open' },
@@ -91,9 +122,19 @@ describe('redactWorldExport', () => {
     const out = redactWorldExport(withMaps(), 'player');
     expect(out.atlas.maps.map((m) => m.id)).toEqual(['open', 'fogged']);
     expect(out.atlas.maps[0]).toMatchObject({ entityId: null, entity: null });
-    expect(out.atlas.features.map((f) => f.id)).toEqual(['f1']);
-    expect(out.atlas.features[0]).toMatchObject({ gmNotes: '', entityId: null, entity: null });
+    // f1 is tied to a GM-only entry, f6 to one held by a date, f7 is fog-of-war: all dropped whole.
+    expect(out.atlas.features.map((f) => f.id)).toEqual(['f5']);
+    expect(out.atlas.features[0]).toMatchObject({ gmNotes: '', entityId: 'e1' });
     expect(out.atlas.layers.map((l) => l.id)).toEqual(['l1']);
+    expect(JSON.stringify(out.atlas)).not.toContain('Dated road');
+  });
+
+  it('keeps a pin tied to a date-held entry once today has reached the date', () => {
+    const before = redactWorldExport(withMaps(), 'player', null, 99);
+    expect(before.atlas.features.map((f) => f.id)).toEqual(['f5']);
+    const after = redactWorldExport(withMaps(), 'player', null, 100);
+    expect(after.atlas.features.map((f) => f.id)).toEqual(['f5', 'f6']);
+    expect(after.atlas.features[1]).toMatchObject({ entityId: 'e3' });
   });
 
   it('keeps the party board in the GM copy only', () => {
