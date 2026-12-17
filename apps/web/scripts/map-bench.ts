@@ -178,3 +178,53 @@ const below = planVisibility(items, ctxAt(FIT_ZOOM - 1));
 console.log(
   `\nOne step below the whole-map view: ${below.clusters.length} pin groups and ${below.others.length} lines, areas and labels are drawn (before the fix: 0 pins).`,
 );
+
+/*
+ * Milestone 102: what a zoom step costs the page. Group badges used to be page markers (one built,
+ * with its hover card, and added for every group at every zoom level, the old ones removed); now
+ * they are drawn on the shared canvas, and the last few zoom levels' plans are kept. A lone pin is
+ * still a page marker. Counted over a slow zoom in and back out, 0.25 of a level at a time.
+ */
+console.log('\nZoom steps, 0 to 2 and back in quarter levels (page markers made or removed):');
+const stepZooms = [
+  0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 1.75, 1.5, 1.25, 1, 0.75, 0.5, 0.25, 0,
+];
+const before = { markersOnPage: 0, badges: 0, pinChurn: 0, planMs: 0, peakDom: 0 };
+const after = { markersOnPage: 0, badges: 0, pinChurn: 0, planMs: 0, peakDom: 0 };
+let previousPins = new Set<string>();
+let previousBadges = new Set<string>();
+const seenBadges = new Set<string>();
+const planned = new Set<number>();
+for (const zoom of stepZooms) {
+  const ctx = ctxAt(zoom);
+  const area = padBox(screenAt(zoom), NEAR_SCREEN);
+  const start = performance.now();
+  const plan = planVisibility(items, ctx);
+  const planMs = performance.now() - start;
+  const near = nearScreen(plan, boxes, area, SIZE, null, shapes);
+  const pins = new Set(near.pins);
+  const badges = new Set(near.clusters.map((c) => c.ids.join(',')));
+  const pinChurn =
+    [...pins].filter((id) => !previousPins.has(id)).length +
+    [...previousPins].filter((id) => !pins.has(id)).length;
+  // Before: every badge is a fresh marker at every level, and the last level's all go.
+  const badgeChurn = badges.size + previousBadges.size;
+  before.badges += badgeChurn;
+  before.pinChurn += pinChurn;
+  before.planMs += planMs;
+  before.peakDom = Math.max(before.peakDom, pins.size + badges.size);
+  // After: no badge is a page marker; a level seen before is not planned again.
+  after.pinChurn += pinChurn;
+  after.planMs += planned.has(zoom) ? 0 : planMs;
+  after.peakDom = Math.max(after.peakDom, pins.size);
+  planned.add(zoom);
+  for (const key of badges) seenBadges.add(key);
+  previousPins = pins;
+  previousBadges = badges;
+}
+console.log(
+  `  before: ${before.badges} badge markers built or removed + ${before.pinChurn} lone pins added or removed, most on the page at once ${before.peakDom}, planning ${before.planMs.toFixed(1)} ms in all`,
+);
+console.log(
+  `  after:  0 badge markers (${seenBadges.size} distinct badges are painted on the canvas) + ${after.pinChurn} lone pins added or removed, most on the page at once ${after.peakDom}, planning ${after.planMs.toFixed(1)} ms in all`,
+);

@@ -3,6 +3,7 @@ import {
   AI_CRAWLER_NAMES,
   discoverBlurb,
   discoverQuerySchema,
+  followStatusLabel,
   isBotUserAgent,
   wikiStatsQuerySchema,
   wikiViewSchema,
@@ -85,5 +86,14 @@ describe('discoverBlurb', () => {
     expect(cut.length).toBeLessThanOrEqual(50);
     expect(cut.endsWith('…')).toBe(true);
     expect(cut).not.toMatch(/wor…$/);
+  });
+});
+
+describe('followStatusLabel', () => {
+  it('says nothing for an open wiki and something different for each way it can be shut', () => {
+    expect(followStatusLabel('open')).toBe('');
+    const shut = (['closed', 'password', 'gone'] as const).map(followStatusLabel);
+    expect(new Set(shut).size).toBe(3);
+    for (const label of shut) expect(label).toMatch(/^This wiki /);
   });
 });

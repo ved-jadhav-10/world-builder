@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, sql } from 'drizzle-o
 import type {
   WikiFollowedWorld,
   WikiFollowInput,
+  WikiFollowStatus,
   WikiFollowState,
   WikiUnsubscribeResult,
   WikiUpdateItem,
@@ -31,6 +32,8 @@ import { sendMail, type Mail } from '../../lib/mailer';
  *   entry is still public, live and not held back at that moment.
  * - Everything stops by itself when the world is deleted, its wiki is closed or protected with a
  *   password, or the server has public wikis switched off: each query below checks all four.
+ *   A follow of such a wiki stays on the follower's list as a bare row (a status, the address, no
+ *   name, no count, no link) so it can be unfollowed; it picks up again if the wiki reopens.
  * - The owner sees how many followers there are (the stats), never who they are.
  */
 
@@ -141,7 +144,11 @@ export async function setFollowEmail(
 
 /* Notifications. */
 
-/** Followed wikis that are still open, with how many updates the person has not seen. */
+/**
+ * Every wiki the person follows. One that is open has its name and its unread count; one that is
+ * closed, has a password now or is gone stays on the list with a status and nothing else (no
+ * name, no count), so it can still be unfollowed without telling anything about the world.
+ */
 async function followedWorlds(db: DbOrTx, userId: string): Promise<WikiFollowedWorld[]> {
   if (!env.publicWikis) return [];
   const unread = sql<number>`(
@@ -156,15 +163,45 @@ async function followedWorlds(db: DbOrTx, userId: string): Promise<WikiFollowedW
     .select({
       slug: worlds.slug,
       name: worlds.name,
+      deleted: sql<boolean>`${worlds.deletedAt} is not null`,
+      enabled: worlds.wikiEnabled,
+      locked: sql<boolean>`${worlds.wikiPasswordHash} is not null`,
       emailDigest: wikiFollows.emailDigest,
       followedAt: wikiFollows.createdAt,
       unread,
     })
     .from(wikiFollows)
     .innerJoin(worlds, eq(worlds.id, wikiFollows.worldId))
-    .where(and(eq(wikiFollows.userId, userId), wikiIsOpen))
+    .where(eq(wikiFollows.userId, userId))
     .orderBy(asc(sql`lower(${worlds.name})`));
-  return rows.map((row) => ({ ...row, followedAt: row.followedAt.toISOString() }));
+  const followed = rows.map((row): WikiFollowedWorld => {
+    const status = followStatus(row);
+    return {
+      slug: row.slug,
+      name: status === 'open' ? row.name : null,
+      status,
+      emailDigest: row.emailDigest,
+      followedAt: row.followedAt.toISOString(),
+      unread: status === 'open' ? row.unread : 0,
+    };
+  });
+  // Open wikis first (by name, as queried), then the ones that are shut (by address).
+  const open = followed.filter((world) => world.status === 'open');
+  const shut = followed
+    .filter((world) => world.status !== 'open')
+    .sort((a, b) => a.slug.localeCompare(b.slug));
+  return [...open, ...shut];
+}
+
+/** What a followed world's wiki is doing now. A world in the Trash is gone, whatever its wiki said. */
+export function followStatus(world: {
+  deleted: boolean;
+  enabled: boolean;
+  locked: boolean;
+}): WikiFollowStatus {
+  if (world.deleted) return 'gone';
+  if (!world.enabled) return 'closed';
+  return world.locked ? 'password' : 'open';
 }
 
 export async function listWikiUpdates(
@@ -262,15 +299,25 @@ export async function unsubscribeByToken(
 ): Promise<WikiUnsubscribeResult> {
   const who = readUnsubscribeToken(token);
   if (!who) throw badRequest('This link is not valid');
+  // Works for a wiki that has closed or gone since, so nobody is stuck with its emails; the name
+  // is only given back while the wiki is open.
   const [world] = await db
-    .select({ name: worlds.name })
+    .select({
+      name: worlds.name,
+      deleted: sql<boolean>`${worlds.deletedAt} is not null`,
+      enabled: worlds.wikiEnabled,
+      locked: sql<boolean>`${worlds.wikiPasswordHash} is not null`,
+    })
     .from(worlds)
-    .where(and(eq(worlds.id, who.worldId), isNull(worlds.deletedAt)));
+    .where(eq(worlds.id, who.worldId));
   if (!world) throw notFound('Wiki');
   const match = and(eq(wikiFollows.worldId, who.worldId), eq(wikiFollows.userId, who.userId));
   if (unfollow) await db.delete(wikiFollows).where(match);
   else await db.update(wikiFollows).set({ emailDigest: false }).where(match);
-  return { worldName: world.name, unfollowed: unfollow };
+  return {
+    worldName: followStatus(world) === 'open' ? world.name : null,
+    unfollowed: unfollow,
+  };
 }
 
 export type DigestSender = (mail: Mail) => Promise<void>;
