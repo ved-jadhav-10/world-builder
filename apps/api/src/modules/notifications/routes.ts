@@ -6,8 +6,8 @@ import { currentUser, currentWorldId } from '../../plugins/auth-guard';
 import { countUnread, listNotifications, markAllRead, markRead } from './service';
 
 /**
- * A member's own notifications in one world. Every member may ask (a player simply has none),
- * and the rows are always the caller's own. They are judged by the person's real role, so a GM
+ * A member's own notifications in one world. Every member may ask (a player has the ones from
+ * the party board), and the rows are always the caller's own. They are judged by the person's real role, so a GM
  * previewing the world as a player still sees their own. Reading one changes nothing about the
  * world, so these calls are kept out of the activity feed's "something changed" hint.
  */

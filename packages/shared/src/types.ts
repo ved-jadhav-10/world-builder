@@ -18,6 +18,7 @@ import type { DocSegment, PartChange } from './revision-merge';
 import type { FieldDefinition } from './schemas/entity-type';
 import type { EntitySort, RichTextDoc } from './schemas/entity';
 import type { InviteRole } from './schemas/member';
+import type { BoardThreadExport } from './schemas/party-board';
 
 /** API response shapes. Dates are ISO strings. */
 
@@ -178,6 +179,8 @@ export interface WorldExport {
   comments: Comment[];
   /** How entries stand with each other. */
   diplomacy: DiplomacyScore[];
+  /** The party board's threads and posts. Only in the GM's copy; audience copies hold none. */
+  partyBoard?: BoardThreadExport[];
 }
 
 /** A board as it is written into a world export. */

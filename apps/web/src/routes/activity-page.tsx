@@ -6,6 +6,7 @@ import {
   LogOut,
   Map as MapIcon,
   MessageSquare,
+  MessagesSquare,
   Pencil,
   PenLine,
   StickyNote,
@@ -37,6 +38,7 @@ const KIND_ICONS: Record<ActivityKind, LucideIcon> = {
   handout_shown: FileImage,
   map_created: MapIcon,
   board_created: StickyNote,
+  board_thread_started: MessagesSquare,
   member_joined: UserPlus,
   member_role_changed: UserCog,
   member_removed: UserMinus,
@@ -82,6 +84,8 @@ export function ActivityPage() {
         return `${base}/boards/${subject.id}`;
       case 'handout':
         return `${base}/handouts?open=${subject.id}`;
+      case 'thread':
+        return `${base}/board/${subject.id}`;
       case 'member':
         return canEdit ? `${base}/settings/people` : null;
     }

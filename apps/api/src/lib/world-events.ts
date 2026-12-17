@@ -27,6 +27,9 @@ export const WORLD_EVENT_TYPES = [
   'variables',
   // The initiative order the GM shares with players changed (M97). Players and GMs only.
   'initiative',
+  // The party board changed (M101): a thread or post was written, edited, removed or moved. A
+  // hint for a GM-only thread goes to the GMs alone (scope `gm`); any other, to every member.
+  'board',
 ] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 

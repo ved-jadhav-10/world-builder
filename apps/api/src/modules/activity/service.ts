@@ -15,6 +15,7 @@ import { user } from '../../db/auth-schema';
 import type { DbOrTx } from '../../db/client';
 import {
   boards,
+  boardThreads,
   comments,
   entities,
   entityTypes,
@@ -289,6 +290,29 @@ function branches(worldId: string, viewer: ActivityViewer): Branch[] {
       : sql`${handouts.worldId} = ${worldId} and ${handouts.revealedAt} is not null
           and ${handouts.visibility}::text in (${ROW_VISIBILITIES(audience)})`,
   });
+
+  // New threads on the party board, for every member; never a GM-only one (not even for the GM,
+  // whose feed is about the world, not their own prep chatter). Shaping checks this again.
+  if (audience !== 'public') {
+    out.push({
+      id: idOf('board_thread_started', boardThreads.id),
+      kind: 'board_thread_started',
+      at: sql`${boardThreads.createdAt}`,
+      actorId: sql`${boardThreads.authorId}`,
+      actorName: sql`${user.name}`,
+      subjectKind: 'thread',
+      subjectId: sql`${boardThreads.id}::text`,
+      subjectName: sql`${boardThreads.title}`,
+      typeKey: NULL_TEXT,
+      visibility: NULL_TEXT,
+      trashed: FALSE,
+      detail: sql`case when ${boardThreads.gmOnly} then 'gm_only' else null end`,
+      role: NULL_TEXT,
+      from: sql`${boardThreads} left join ${user} on ${user.id} = ${boardThreads.authorId}`,
+      where: sql`${boardThreads.worldId} = ${worldId} and ${boardThreads.deletedAt} is null
+        and ${boardThreads.gmOnly} = false`,
+    });
+  }
 
   // The member trail: all of it for the GM, only "joined" for players and readers.
   if (gm || audience === 'player' || audience === 'reader') {

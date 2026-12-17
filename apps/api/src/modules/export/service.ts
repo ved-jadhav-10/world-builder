@@ -18,6 +18,7 @@ import { listWorldImages } from '../gallery/service';
 import { listAllHandouts } from '../handouts/service';
 import { getSceneBodies, getSceneSoundtracks, listTree } from '../manuscript/service';
 import { listAllComments } from '../comments/service';
+import { exportBoard } from '../party-board/service';
 import { listDiplomacy } from '../diplomacy/service';
 import { listTemplates } from '../templates/service';
 import { listTodos } from '../todos/service';
@@ -100,6 +101,7 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
     templateList,
     commentList,
     diplomacyList,
+    partyBoard,
   ] = await Promise.all([
     listTree(db, worldId),
     getSceneBodies(db, worldId),
@@ -116,6 +118,7 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
     listTemplates(db, worldId),
     listAllComments(db, worldId),
     listDiplomacy(db, worldId),
+    exportBoard(db, worldId),
   ]);
 
   const tagIdsByEntity = new Map<string, string[]>();
@@ -197,5 +200,6 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
     entryTemplates: templateList,
     comments: commentList,
     diplomacy: diplomacyList,
+    partyBoard,
   };
 }

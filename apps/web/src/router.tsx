@@ -165,6 +165,13 @@ export const router = createBrowserRouter([
                   { path: 's/:sceneId', lazy: () => import('@/routes/scene-page') },
                 ],
               },
+              { path: 'board', lazy: () => import('@/routes/party-board-page') },
+              {
+                path: 'board/:threadId',
+                lazy: async () => ({
+                  Component: (await import('@/routes/party-board-page')).PartyThreadPage,
+                }),
+              },
             ],
           },
         ],

@@ -20,7 +20,7 @@ export const audienceExportQuerySchema = z.object({
  * and their names); links to entries they may not see, and the link types only those links used;
  * "show only when" blocks, judged by `variables` (with none given every such block goes); the
  * map details of a fogged map (a player is only ever shown what the GM uncovered); GM notes on
- * map features. The manuscript, plot boards, to-dos, templates, comments and faction scores are
+ * map features. The manuscript, plot boards, to-dos, templates, comments, faction scores and the party board are
  * the author's own workspace and are always left out.
  */
 export function redactWorldExport(
@@ -142,5 +142,7 @@ export function redactWorldExport(
     entryTemplates: [],
     comments: [],
     diplomacy: [],
+    // The party board is the table's own conversation, not world content: no audience copy has it.
+    partyBoard: [],
   };
 }

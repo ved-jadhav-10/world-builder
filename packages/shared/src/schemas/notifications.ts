@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { idSchema } from './common';
 
-/** Why someone was told: they were mentioned, or someone answered a thread they are in. */
+/**
+ * Why someone was told: they were mentioned (in a comment or on the party board), or someone
+ * answered a comment thread they are in.
+ */
 export const NOTIFICATION_KINDS = ['mention', 'reply'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -30,12 +33,16 @@ export interface NotificationItem {
   createdAt: string;
   /** Null once that person has left. */
   actor: { id: string; name: string } | null;
-  commentId: string;
+  /** Null for a mention on the party board. */
+  commentId: string | null;
+  /** The post that mentioned the person, for a mention on the party board; otherwise null. */
+  postId: string | null;
   /** The comment that starts the thread the comment belongs to (the comment itself if it does). */
   threadId: string;
   /** The first words of the comment, with mentions as plain `@Name`. */
   excerpt: string;
-  subject: { kind: 'entity' | 'scene'; id: string; title: string; typeId: string | null };
+  /** For the party board, the thread: its id and title. */
+  subject: { kind: 'entity' | 'scene' | 'board'; id: string; title: string; typeId: string | null };
 }
 
 export interface NotificationPage {

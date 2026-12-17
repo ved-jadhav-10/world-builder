@@ -41,4 +41,8 @@ export const limits = {
   wikiFollow: limit(60, '10 minutes'),
   /** Trying a wiki's password: slows down guessing. */
   wikiUnlock: limit(10, '10 minutes'),
+  /** A post, an edit or a removal on the party board: quick chat is fine, a flood is not. */
+  boardPost: limit(40, '1 minute'),
+  /** Starting a thread on the party board. */
+  boardThread: limit(12, '10 minutes'),
 };
