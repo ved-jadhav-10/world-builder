@@ -23,7 +23,7 @@ export const audienceExportQuerySchema = z.object({
  * map details of a fogged map (a player is only ever shown what the GM uncovered); GM notes on
  * map features; entries, spoiler blocks and fields that wait for an in-world date the world's
  * `today` has not reached (with no `today` they all stay out); GM-only fields come out too,
- * except those the GM showed to players on an entry, which stay for a player copy. The manuscript, plot boards, to-dos, templates, comments and faction scores are
+ * except those the GM showed to players on an entry, which stay for a player copy. The manuscript, plot boards, to-dos, templates, comments, faction scores and the party board are
  * the author's own workspace and are always left out.
  */
 export function redactWorldExport(
@@ -134,6 +134,8 @@ export function redactWorldExport(
         canSee(audience, image.visibility) &&
         (image.entityId === null || entityIds.has(image.entityId)),
     ),
+    // Currencies are not secret as such (like calendars), but one marked hidden stays with the GM.
+    ...(data.currencies ? { currencies: data.currencies.filter((c) => !c.hidden) } : {}),
     rollTables: data.rollTables.filter((table) => canSee(audience, table.visibility)),
     plotBoards: [],
     // A handout keeps only the ties to things this copy still holds; the manuscript is not in it.
@@ -171,5 +173,7 @@ export function redactWorldExport(
     entryTemplates: [],
     comments: [],
     diplomacy: [],
+    // The party board is the table's own conversation, not world content: no audience copy has it.
+    partyBoard: [],
   };
 }

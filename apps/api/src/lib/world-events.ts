@@ -30,6 +30,9 @@ export const WORLD_EVENT_TYPES = [
   // The world's "today" moved (M100): whatever waits for an in-world date may have opened or
   // closed, so every page that shows world content asks again. No day is sent.
   'today',
+  // The party board changed (M101): a thread or post was written, edited, removed or moved. A
+  // hint for a GM-only thread goes to the GMs alone (scope `gm`); any other, to every member.
+  'board',
 ] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 

@@ -13,11 +13,20 @@ import {
 } from '@atlas/shared';
 import { user } from '../../db/auth-schema';
 import type { DbOrTx } from '../../db/client';
-import { comments, entities, manuscriptNodes, notifications, worldMembers } from '../../db/schema';
+import {
+  boardPosts,
+  boardThreads,
+  comments,
+  entities,
+  manuscriptNodes,
+  notifications,
+  worldMembers,
+} from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
 import { visibleTo } from '../../lib/visibility';
 import { getToday } from '../calendar/service';
 import { publishWorldEvent } from '../../lib/world-events';
+import { excerptFor } from '../party-board/service';
 
 /*
  * Notifications are in-app only. No email is sent: a later step could mail a digest of unread
@@ -172,9 +181,10 @@ export const announceNotifications = (worldId: string, userIds: readonly string[
 // ---- Reading ---------------------------------------------------------------------
 
 /**
- * Only what the person can still see, judged now and not when it was written: they must still
- * comment at all, and the entry must still be live and visible to them (or, for a scene, they
- * must still be on the GM side).
+ * Only what the person can still see, judged now and not when it was written. For a comment: they
+ * must still comment at all, and the entry must still be live and visible to them (or, for a
+ * scene, they must still be on the GM side). For a mention on the party board: the post and its
+ * thread must still be there, and a GM-only thread only counts for the GMs.
  */
 function stillVisible(role: Role): SQL {
   const audience = audienceForRole(role);
@@ -185,7 +195,18 @@ function stillVisible(role: Role): SQL {
   );
   const onScene =
     audience === 'gm' ? and(isNotNull(comments.nodeId), isNotNull(manuscriptNodes.id)) : sql`false`;
-  return or(onEntry, onScene)!;
+  const comment = hasRole(role, 'commenter')
+    ? and(isNotNull(notifications.commentId), isNotNull(comments.id), or(onEntry, onScene))
+    : sql`false`;
+  const board = and(
+    isNotNull(notifications.boardPostId),
+    isNotNull(boardPosts.id),
+    isNull(boardPosts.deletedAt),
+    isNotNull(boardThreads.id),
+    isNull(boardThreads.deletedAt),
+    audience === 'gm' ? undefined : eq(boardThreads.gmOnly, false),
+  );
+  return or(comment, board)!;
 }
 
 const AT_KEY = sql<string>`to_char(${notifications.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
@@ -203,13 +224,17 @@ const joined = (db: DbOrTx) =>
       notification: notifications,
       atKey: AT_KEY,
       comment: comments,
+      post: boardPosts,
+      thread: boardThreads,
       actorName: user.name,
       entityName: entities.name,
       entityType: entities.typeId,
       sceneTitle: manuscriptNodes.title,
     })
     .from(notifications)
-    .innerJoin(comments, eq(comments.id, notifications.commentId))
+    .leftJoin(comments, eq(comments.id, notifications.commentId))
+    .leftJoin(boardPosts, eq(boardPosts.id, notifications.boardPostId))
+    .leftJoin(boardThreads, eq(boardThreads.id, boardPosts.threadId))
     .leftJoin(user, eq(user.id, notifications.actorId))
     .leftJoin(entities, and(eq(entities.id, comments.entityId), isNull(entities.deletedAt)))
     .leftJoin(manuscriptNodes, eq(manuscriptNodes.id, comments.nodeId));
@@ -221,7 +246,6 @@ export async function listNotifications(
   role: Role,
   options: { before?: string; limit: number },
 ): Promise<NotificationPage> {
-  if (!hasRole(role, 'commenter')) return { items: [], nextCursor: null };
   const cursor = options.before ? CURSOR.exec(options.before) : null;
   if (options.before && !cursor) throw badRequest('That page marker is not valid');
 
@@ -242,26 +266,46 @@ export async function listNotifications(
   const page = rows.slice(0, options.limit);
   const last = page[page.length - 1];
   return {
-    items: page.map((row): NotificationItem => ({
-      id: row.notification.id,
-      kind: row.notification.kind as NotificationKind,
-      readAt: row.notification.readAt?.toISOString() ?? null,
-      createdAt: row.notification.createdAt.toISOString(),
-      actor: row.notification.actorId
-        ? { id: row.notification.actorId, name: row.actorName ?? 'Someone' }
-        : null,
-      commentId: row.comment.id,
-      threadId: row.comment.parentId ?? row.comment.id,
-      excerpt: excerptOf(row.comment.body),
-      subject: row.comment.entityId
-        ? {
-            kind: 'entity',
-            id: row.comment.entityId,
-            title: row.entityName!,
-            typeId: row.entityType,
-          }
-        : { kind: 'scene', id: row.comment.nodeId!, title: row.sceneTitle!, typeId: null },
-    })),
+    items: await Promise.all(
+      page.map(async (row): Promise<NotificationItem> => {
+        const base = {
+          id: row.notification.id,
+          kind: row.notification.kind as NotificationKind,
+          readAt: row.notification.readAt?.toISOString() ?? null,
+          createdAt: row.notification.createdAt.toISOString(),
+          actor: row.notification.actorId
+            ? { id: row.notification.actorId, name: row.actorName ?? 'Someone' }
+            : null,
+        };
+        if (row.post && row.thread) {
+          return {
+            ...base,
+            commentId: null,
+            postId: row.post.id,
+            threadId: row.thread.id,
+            // Links to entries are named as this person may see them, or not named at all.
+            excerpt: await excerptFor(db, worldId, row.post.body, audienceForRole(role)),
+            subject: { kind: 'board', id: row.thread.id, title: row.thread.title, typeId: null },
+          };
+        }
+        const comment = row.comment!;
+        return {
+          ...base,
+          commentId: comment.id,
+          postId: null,
+          threadId: comment.parentId ?? comment.id,
+          excerpt: excerptOf(comment.body),
+          subject: comment.entityId
+            ? {
+                kind: 'entity',
+                id: comment.entityId,
+                title: row.entityName!,
+                typeId: row.entityType,
+              }
+            : { kind: 'scene', id: comment.nodeId!, title: row.sceneTitle!, typeId: null },
+        };
+      }),
+    ),
     nextCursor:
       rows.length > options.limit && last ? `${last.atKey}|${last.notification.id}` : null,
   };
@@ -273,11 +317,12 @@ export async function countUnread(
   userId: string,
   role: Role,
 ): Promise<number> {
-  if (!hasRole(role, 'commenter')) return 0;
   const [row] = await db
     .select({ total: sql<number>`count(*)::int` })
     .from(notifications)
-    .innerJoin(comments, eq(comments.id, notifications.commentId))
+    .leftJoin(comments, eq(comments.id, notifications.commentId))
+    .leftJoin(boardPosts, eq(boardPosts.id, notifications.boardPostId))
+    .leftJoin(boardThreads, eq(boardThreads.id, boardPosts.threadId))
     .leftJoin(entities, and(eq(entities.id, comments.entityId), isNull(entities.deletedAt)))
     .leftJoin(manuscriptNodes, eq(manuscriptNodes.id, comments.nodeId))
     .where(

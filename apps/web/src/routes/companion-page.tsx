@@ -1,6 +1,15 @@
-import { Dices, FileImage, NotebookPen, Swords, UserRound, type LucideIcon } from 'lucide-react';
+import {
+  Dices,
+  FileImage,
+  MessagesSquare,
+  NotebookPen,
+  Swords,
+  UserRound,
+  type LucideIcon,
+} from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
+import { useBoardUnread } from '@/api/party-board-queries';
 import { useWorlds } from '@/api/queries';
 import {
   CharacterTab,
@@ -10,6 +19,7 @@ import {
   NotesTab,
 } from '@/components/companion-parts';
 import { OfflineIndicator } from '@/components/offline-watcher';
+import { BoardListView, ThreadView } from '@/components/party-board-views';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { useSession } from '@/lib/auth-client';
 import { companionPath, readLastCompanionWorld, writeLastCompanionWorld } from '@/lib/companion';
@@ -21,22 +31,37 @@ import { useWorld } from '@/lib/world-context';
 
 /*
  * "At the table": the world on a phone, for someone playing (or a GM with a phone in hand). One
- * page inside the app, with five big tabs: character, handouts, dice, the fight and notes. It
+ * page inside the app, with six big tabs: character, handouts, dice, the fight, the party board
+ * and notes. It
  * shows only what the person's own audience is sent, from the same endpoints as the rest of the
  * app. It can be installed to the home screen (see public/manifest.webmanifest); while it is open
  * it swaps in a manifest for this world, so the installed icon starts here.
  */
 
-const TABS = ['character', 'handouts', 'dice', 'fight', 'notes'] as const;
+const TABS = ['character', 'handouts', 'dice', 'fight', 'board', 'notes'] as const;
 type Tab = (typeof TABS)[number];
 const TAB_LABELS: Record<Tab, { label: string; icon: LucideIcon }> = {
   character: { label: 'Character', icon: UserRound },
   handouts: { label: 'Handouts', icon: FileImage },
   dice: { label: 'Dice', icon: Dices },
   fight: { label: 'Fight', icon: Swords },
+  board: { label: 'Board', icon: MessagesSquare },
   notes: { label: 'Notes', icon: NotebookPen },
 };
 const isTab = (value: string | null): value is Tab => TABS.includes(value as Tab);
+
+/** The party board inside the phone frame: the thread list, or one thread (`?thread=`). */
+function BoardTab() {
+  const { base } = useWorld();
+  const [params] = useSearchParams();
+  const thread = params.get('thread');
+  const home = `${companionPath(base)}?tab=board`;
+  return thread ? (
+    <ThreadView threadId={thread} backHref={home} big />
+  ) : (
+    <BoardListView hrefFor={(id) => `${home}&thread=${id}`} big />
+  );
+}
 
 /** Points the page's manifest at this world while it is open, and puts the old one back after. */
 function useWorldManifest(world: { name: string; slug: string }) {
@@ -70,6 +95,7 @@ export function CompanionPage() {
   const tab: Tab = isTab(requested) ? requested : 'character';
   const handouts = useCompanionHandouts();
   const fight = useCompanionFight();
+  const board = useBoardUnread(world.id, true);
   useWorldManifest(world);
   useRaiseToasts();
 
@@ -95,6 +121,7 @@ export function CompanionPage() {
   const badges: Partial<Record<Tab, number>> = {
     handouts: handouts.newCount,
     fight: fight.data ? 1 : 0,
+    board: board.data?.posts ?? 0,
   };
 
   return (
@@ -114,13 +141,14 @@ export function CompanionPage() {
         {tab === 'handouts' ? <HandoutsTab data={handouts} /> : null}
         {tab === 'dice' ? <DiceTab /> : null}
         {tab === 'fight' ? <FightTab query={fight} /> : null}
+        {tab === 'board' ? <BoardTab /> : null}
         {tab === 'notes' ? <NotesTab /> : null}
       </main>
       <nav
         aria-label="At the table"
         className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
       >
-        <ul className="mx-auto grid max-w-xl grid-cols-5">
+        <ul className="mx-auto grid max-w-xl grid-cols-6">
           {TABS.map((id) => {
             const { label, icon: Icon } = TAB_LABELS[id];
             const count = badges[id] ?? 0;
@@ -134,6 +162,9 @@ export function CompanionPage() {
                       (current) => {
                         const next = new URLSearchParams(current);
                         next.set('tab', id);
+                        // Each tab starts at its own beginning, not inside a thread.
+                        next.delete('thread');
+                        next.delete('post');
                         return next;
                       },
                       { replace: true },
@@ -149,13 +180,13 @@ export function CompanionPage() {
                   {count > 0 ? (
                     <span
                       role="img"
-                      aria-label={id === 'handouts' ? `${count} new` : 'A fight is on'}
+                      aria-label={id === 'fight' ? 'A fight is on' : `${count} new`}
                       className={cn(
                         'absolute right-[22%] top-2 rounded-full bg-primary text-[11px] font-medium leading-4 text-primary-foreground',
-                        id === 'handouts' ? 'min-w-4 px-1' : 'size-2.5',
+                        id === 'fight' ? 'size-2.5' : 'min-w-4 px-1 text-center',
                       )}
                     >
-                      {id === 'handouts' ? count : ''}
+                      {id === 'fight' ? '' : count > 99 ? '99+' : count}
                     </span>
                   ) : null}
                 </button>

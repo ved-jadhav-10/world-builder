@@ -8,6 +8,7 @@ import {
   useUnfollowWiki,
   useWikiUpdates,
 } from '@/api/wiki-publishing-queries';
+import { followStatusLabel } from '@atlas/shared';
 import { Brand } from '@/components/brand';
 import { Button } from '@/components/ui/button';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
@@ -75,12 +76,24 @@ export function Component() {
                     key={world.slug}
                     className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
                   >
-                    <Link
-                      to={`/wiki/${world.slug}`}
-                      className="min-w-40 flex-1 truncate font-medium hover:text-primary"
-                    >
-                      {world.name}
-                    </Link>
+                    {world.status === 'open' ? (
+                      <Link
+                        to={`/wiki/${world.slug}`}
+                        className="min-w-40 flex-1 truncate font-medium hover:text-primary"
+                      >
+                        {world.name}
+                      </Link>
+                    ) : (
+                      // A shut wiki gets no link and no name, only what is left of its address.
+                      <span className="min-w-40 flex-1 truncate">
+                        <span className="block truncate font-medium text-muted-foreground">
+                          {followStatusLabel(world.status)}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {world.slug}
+                        </span>
+                      </span>
+                    )}
                     <label className="flex items-center gap-2 text-sm">
                       <input
                         type="checkbox"
@@ -107,7 +120,9 @@ export function Component() {
                       onClick={() =>
                         void run(
                           () => unfollow.mutateAsync(world.slug),
-                          `You no longer follow ${world.name}`,
+                          world.name
+                            ? `You no longer follow ${world.name}`
+                            : 'You no longer follow that wiki',
                         )
                       }
                     >

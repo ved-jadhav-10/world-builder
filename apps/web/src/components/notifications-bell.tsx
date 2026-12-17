@@ -11,13 +11,18 @@ import {
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/misc';
-import { useCanComment } from '@/lib/use-can-comment';
 import { cn, timeAgo } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
-/** "Pippa mentioned you on Aldric" or "Pippa replied in a thread you are in on Aldric". */
+/**
+ * "Pippa mentioned you on Aldric", "Pippa replied in a thread you are in on Aldric" or "Pippa
+ * mentioned you in Plans for Saturday on the party board".
+ */
 function sentence(item: NotificationItem): string {
   const who = item.actor?.name ?? 'Someone';
+  if (item.subject.kind === 'board') {
+    return `${who} mentioned you in ${item.subject.title} on the party board`;
+  }
   const where =
     item.subject.kind === 'scene' ? `the scene ${item.subject.title}` : item.subject.title;
   return item.kind === 'mention'
@@ -25,8 +30,9 @@ function sentence(item: NotificationItem): string {
     : `${who} replied in a thread you are in on ${where}`;
 }
 
-/** Where the notification points: the entry or scene, opening the comment. */
+/** Where the notification points: the entry or scene, opening the comment, or the board post. */
 function linkFor(base: string, item: NotificationItem): string {
+  if (item.subject.kind === 'board') return `${base}/board/${item.subject.id}?post=${item.postId}`;
   const path =
     item.subject.kind === 'entity'
       ? `${base}/e/${item.subject.id}`
@@ -35,18 +41,19 @@ function linkFor(base: string, item: NotificationItem): string {
 }
 
 /**
- * A bell with the number of unread notifications. It opens a list of what people said to you in
- * comments (mentions, and answers in threads you are in). Only people who can comment have one.
+ * A bell with the number of unread notifications. It opens a list of what people said to you:
+ * mentions on the party board (everyone in the world), and, for people who can comment, mentions
+ * and answers in comments. It is left out of a preview, which shows another person's view.
  */
 export function NotificationsBell({ className }: { className?: string }) {
-  const { world, base } = useWorld();
-  const canComment = useCanComment();
+  const { world, base, previewing } = useWorld();
+  const shown = !previewing;
   const [open, setOpen] = useState(false);
-  const unread = useUnreadNotifications(world.id, canComment);
-  const list = useNotifications(world.id, canComment && open);
+  const unread = useUnreadNotifications(world.id, shown);
+  const list = useNotifications(world.id, shown && open);
   const markRead = useMarkNotificationRead(world.id);
   const markAll = useMarkAllNotificationsRead(world.id);
-  if (!canComment) return null;
+  if (!shown) return null;
 
   const count = unread.data ?? 0;
   const items = list.data?.pages.flatMap((page) => page.items) ?? [];
@@ -93,8 +100,8 @@ export function NotificationsBell({ className }: { className?: string }) {
           </div>
         ) : items.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
-            Nothing yet. You will see it here when someone mentions you in a comment or answers a
-            thread you are in.
+            Nothing yet. You will see it here when someone mentions you on the party board or in a
+            comment.
           </p>
         ) : (
           <ul aria-label="Notifications" className="max-h-96 divide-y overflow-y-auto">

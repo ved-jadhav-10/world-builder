@@ -25,6 +25,7 @@ import { DateField } from '@/components/date-field';
 import { Button } from '@/components/ui/button';
 import { Input, NativeSelect } from '@/components/ui/inputs';
 import { conditionState, unknownNote, valuesFromVariables } from '@/lib/conditions-ui';
+import { rollerKind } from '@/lib/roll-helpers';
 import { cn } from '@/lib/utils';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { useDates } from '@/lib/use-dates';
@@ -238,31 +239,35 @@ export function MapEmbedView({ node }: NodeViewProps) {
 }
 
 /**
- * A rollable table inside an article. Only the GM can roll, so anyone else sees nothing. Rolling
- * goes through the same endpoint as the tables page (so it lands in the roll log) and the result
- * is kept in this view only: the article itself is never changed.
+ * A rollable table inside an article. The GM and players can roll (a player only a table shared
+ * with them), so readers, commenters and previews see nothing. Rolling goes through the same
+ * endpoints as the tables page (so it lands in the roll log) and the result is kept in this view
+ * only: the article itself is never changed.
  */
 export function TableRollEmbedView({ node }: NodeViewProps) {
-  const { canEdit, audience } = useWorld();
-  const isGm = canEdit && audience === 'gm';
+  const { world, canEdit, audience, previewing } = useWorld();
+  const roller = rollerKind({ role: world.role, audience, previewing, canEdit });
   return (
     // No box at all for anyone else, so the article reads as if the roller were not there.
-    <NodeViewWrapper className={isGm ? 'embed-block' : undefined} contentEditable={false}>
-      {isGm ? <TableRoller tableId={String(node.attrs.tableId ?? '')} /> : null}
+    <NodeViewWrapper className={roller ? 'embed-block' : undefined} contentEditable={false}>
+      {roller ? <TableRoller tableId={String(node.attrs.tableId ?? '')} roller={roller} /> : null}
     </NodeViewWrapper>
   );
 }
 
-function TableRoller({ tableId }: { tableId: string }) {
+function TableRoller({ tableId, roller }: { tableId: string; roller: 'gm' | 'player' }) {
   const { world, base } = useWorld();
   const { data: tables, isPending } = useTables(world.id);
   const asking = useAskingRoll(world.id);
   const [last, setLast] = useState<RollLogEntry | null>(null);
+  // A GM's roll is private unless shown; a player's goes to the table unless kept to the GM.
   const [share, setShare] = useState(false);
   const table = tables?.find((t) => t.id === tableId);
 
   if (isPending) return <p className="text-sm text-muted-foreground">Loading the table…</p>;
   if (!table) {
+    // A table kept from this player looks like one that is not there, and says nothing.
+    if (roller === 'player') return null;
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <Dices className="size-4" /> This table was deleted.
@@ -271,7 +276,11 @@ function TableRoller({ tableId }: { tableId: string }) {
   }
 
   const roll = () =>
-    asking.roll({ tableId: table.id, visibility: share ? 'player' : 'gm', onRolled: setLast });
+    asking.roll({
+      tableId: table.id,
+      visibility: roller === 'player' ? (share ? 'gm' : 'player') : share ? 'player' : 'gm',
+      onRolled: setLast,
+    });
 
   return (
     <div className="space-y-2">
@@ -293,7 +302,7 @@ function TableRoller({ tableId }: { tableId: string }) {
             onChange={(event) => setShare(event.target.checked)}
             className="size-4 accent-primary"
           />
-          Show to the players
+          {roller === 'gm' ? 'Show to the players' : 'Only the GM sees this roll'}
         </label>
       </div>
       {table.rowCount < 1 ? (
@@ -301,7 +310,7 @@ function TableRoller({ tableId }: { tableId: string }) {
       ) : null}
       {last ? (
         <div className="rounded-lg border bg-muted/40 p-3 text-sm" aria-live="polite">
-          <RollResult entry={last} canSave />
+          <RollResult entry={last} canSave={roller === 'gm'} />
         </div>
       ) : null}
       {asking.dialog}

@@ -23,6 +23,8 @@ export const limits = {
   search: limit(120, '1 minute'),
   /** Rolling dice or a table writes to the log, so a script cannot fill it. */
   roll: limit(240, '1 minute'),
+  /** A player's own rolls (dice, tables, stat blocks): a hand at the table, not a script. */
+  playerRoll: limit(60, '1 minute'),
   /** A test post or an entry posted to Discord goes out to another service. */
   webhookSend: limit(30, '1 minute'),
   /** A graph or family tree reads many links at once. */
@@ -41,4 +43,8 @@ export const limits = {
   wikiFollow: limit(60, '10 minutes'),
   /** Trying a wiki's password: slows down guessing. */
   wikiUnlock: limit(10, '10 minutes'),
+  /** A post, an edit or a removal on the party board: quick chat is fine, a flood is not. */
+  boardPost: limit(40, '1 minute'),
+  /** Starting a thread on the party board. */
+  boardThread: limit(12, '10 minutes'),
 };

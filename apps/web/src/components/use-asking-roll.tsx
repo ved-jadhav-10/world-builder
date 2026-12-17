@@ -7,11 +7,14 @@ import { useFetchQuestions, useRollTable } from '@/api/table-queries';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
-import { answersToSend, questionsAnswered } from '@/lib/roll-helpers';
+import { answersToSend, questionsAnswered, rollerKind } from '@/lib/roll-helpers';
+import { useWorld } from '@/lib/world-context';
 
 interface Pending {
   tableId: string;
   visibility: 'gm' | 'player';
+  /** A GM's try: the result is shown but not logged, announced or posted. */
+  test?: boolean;
   questions: TableQuestion[];
   onRolled: (entry: RollLogEntry) => void;
 }
@@ -25,7 +28,10 @@ export function useAskingRoll(worldId: string): {
   isPending: boolean;
   dialog: ReactNode;
 } {
-  const rollTable = useRollTable(worldId);
+  // A player rolls through their own route, which reads only what they can see.
+  const { world, audience, previewing, canEdit } = useWorld();
+  const asPlayer = rollerKind({ role: world.role, audience, previewing, canEdit }) === 'player';
+  const rollTable = useRollTable(worldId, asPlayer);
   const fetchQuestions = useFetchQuestions(worldId);
   const [checking, setChecking] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -33,7 +39,7 @@ export function useAskingRoll(worldId: string): {
 
   const go = (args: Omit<Pending, 'questions'>, answers: Record<string, string>) =>
     rollTable.mutate(
-      { tableId: args.tableId, visibility: args.visibility, answers },
+      { tableId: args.tableId, visibility: args.visibility, answers, test: args.test },
       {
         onSuccess: (entry) => {
           setPending(null);

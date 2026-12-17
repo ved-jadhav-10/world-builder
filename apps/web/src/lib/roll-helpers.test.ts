@@ -6,6 +6,7 @@ import {
   defaultSaveType,
   entryLink,
   questionsAnswered,
+  rollerKind,
   rowProblems,
 } from './roll-helpers';
 
@@ -51,5 +52,24 @@ describe('defaultSaveType and entryLink', () => {
   });
   it('links inside the world', () => {
     expect(entryLink('/w/aerth', 'x1')).toBe('/w/aerth/e/x1');
+  });
+});
+
+describe('rollerKind', () => {
+  const who = (role: string, audience: string, previewing = false, canEdit = false) =>
+    rollerKind({ role, audience, previewing, canEdit });
+  it('lets the GM and co-GMs roll in their own view', () => {
+    expect(who('owner', 'gm', false, true)).toBe('gm');
+    expect(who('editor', 'gm', false, true)).toBe('gm');
+  });
+  it('lets a player roll', () => {
+    expect(who('player', 'player')).toBe('player');
+  });
+  it('does not let readers, commenters or a preview roll', () => {
+    expect(who('reader', 'reader')).toBeNull();
+    expect(who('commenter', 'reader')).toBeNull();
+    // A GM previewing as a player is read-only, however they are looking.
+    expect(who('owner', 'player', true, false)).toBeNull();
+    expect(who('editor', 'reader', true, false)).toBeNull();
   });
 });

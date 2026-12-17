@@ -31,7 +31,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { FieldError, Input, Label, Textarea } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
-import { rowProblems } from '@/lib/roll-helpers';
+import { rollerKind, rowProblems } from '@/lib/roll-helpers';
 import { cn } from '@/lib/utils';
 import { VisibilityBadge, VisibilitySelect } from '@/lib/visibility';
 import { useWorld } from '@/lib/world-context';
@@ -322,8 +322,9 @@ function GeneratorHelp() {
 
 /** One table: its name, who sees it, and its rows. GMs edit and roll; everyone else reads. */
 function TableView({ table }: { table: RollTable }) {
-  const { world, base, canEdit, audience } = useWorld();
+  const { world, base, canEdit, audience, previewing } = useWorld();
   const isGm = canEdit && audience === 'gm';
+  const roller = rollerKind({ role: world.role, audience, previewing, canEdit });
   const navigate = useNavigate();
   const update = useUpdateTable(world.id, table.id);
   const remove = useDeleteTable(world.id);
@@ -337,6 +338,9 @@ function TableView({ table }: { table: RollTable }) {
   );
   const [last, setLast] = useState<RollLogEntry | null>(null);
   const [shareRoll, setShareRoll] = useState(false);
+  // A player's roll goes to the table unless they ask to keep it to the GM.
+  const [keepToGm, setKeepToGm] = useState(false);
+  const [tried, setTried] = useState<RollLogEntry | null>(null);
   const [error, setError] = useState<string>();
   const newRow = useRef<HTMLTextAreaElement | null>(null);
 
@@ -381,8 +385,22 @@ function TableView({ table }: { table: RollTable }) {
   const roll = () =>
     asking.roll({
       tableId: table.id,
-      visibility: shareRoll ? 'player' : 'gm',
-      onRolled: setLast,
+      visibility: roller === 'player' ? (keepToGm ? 'gm' : 'player') : shareRoll ? 'player' : 'gm',
+      onRolled: (entry) => {
+        setLast(entry);
+        setTried(null);
+      },
+    });
+  // A try shows what a row would give, and leaves no trace: nothing is logged or announced.
+  const tryRoll = () =>
+    asking.roll({
+      tableId: table.id,
+      visibility: 'gm',
+      test: true,
+      onRolled: (entry) => {
+        setTried(entry);
+        setLast(null);
+      },
     });
 
   const blankRows = rows.some((row) => !row.text.trim());
@@ -437,20 +455,39 @@ function TableView({ table }: { table: RollTable }) {
       </header>
 
       {asking.dialog}
-      {isGm ? (
+      {roller ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
           <Button onClick={roll} disabled={asking.isPending || dirty || total < 1}>
             <Dices /> Roll
             {total > 0 ? <span className="opacity-70">d{total}</span> : null}
           </Button>
+          {roller === 'gm' ? (
+            <Button
+              variant="outline"
+              onClick={tryRoll}
+              disabled={asking.isPending || dirty || total < 1}
+              title="See what a roll gives without writing it in the roll log"
+            >
+              Try
+            </Button>
+          ) : null}
           <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={shareRoll}
-              onChange={(event) => setShareRoll(event.target.checked)}
-              className="size-4 accent-primary"
-            />
-            Show to the players
+            {roller === 'gm' ? (
+              <input
+                type="checkbox"
+                checked={shareRoll}
+                onChange={(event) => setShareRoll(event.target.checked)}
+                className="size-4 accent-primary"
+              />
+            ) : (
+              <input
+                type="checkbox"
+                checked={keepToGm}
+                onChange={(event) => setKeepToGm(event.target.checked)}
+                className="size-4 accent-primary"
+              />
+            )}
+            {roller === 'gm' ? 'Show to the players' : 'Only the GM sees this roll'}
           </label>
           {dirty ? (
             <span className="text-[13px] text-muted-foreground">Save your changes to roll.</span>
@@ -460,7 +497,18 @@ function TableView({ table }: { table: RollTable }) {
               className="basis-full rounded-lg border bg-muted/40 p-3 text-sm"
               aria-live="polite"
             >
-              <RollResult entry={last} big canSave />
+              <RollResult entry={last} big canSave={roller === 'gm'} />
+            </div>
+          ) : null}
+          {tried ? (
+            <div
+              className="basis-full rounded-lg border border-dashed bg-muted/40 p-3 text-sm"
+              aria-live="polite"
+            >
+              <p className="mb-1 text-xs text-muted-foreground">
+                Just a try. It was not added to the roll log.
+              </p>
+              <RollResult entry={tried} big />
             </div>
           ) : null}
         </div>

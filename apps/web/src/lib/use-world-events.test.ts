@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { manuscriptKeys } from '@/api/manuscript-queries';
 import { notificationKey } from '@/api/notification-queries';
+import { boardKey } from '@/api/party-board-queries';
 import { refresh } from './use-world-events';
 
 // The module opens the browser's auth client when it loads; these tests never sign in.
@@ -66,6 +67,22 @@ describe('what each live hint asks for again', () => {
     refresh(qc, W, 'notifications');
     expect(stale([...notificationKey(W), 'pages'])).toBe(true);
     expect(stale([...notificationKey(W), 'unread'])).toBe(true);
+    expect(stale(['activity', W])).toBe(false);
+  });
+
+  it('asks for the party board lists, threads and badge on a board hint, in this world only', () => {
+    const { qc, stale } = cacheWith([
+      [...boardKey(W), 'threads', 'all'],
+      [...boardKey(W), 'thread', 't1'],
+      [...boardKey(W), 'unread'],
+      [...boardKey('another-world'), 'threads', 'all'],
+      ['activity', W],
+    ]);
+    refresh(qc, W, 'board');
+    expect(stale([...boardKey(W), 'threads', 'all'])).toBe(true);
+    expect(stale([...boardKey(W), 'thread', 't1'])).toBe(true);
+    expect(stale([...boardKey(W), 'unread'])).toBe(true);
+    expect(stale([...boardKey('another-world'), 'threads', 'all'])).toBe(false);
     expect(stale(['activity', W])).toBe(false);
   });
 

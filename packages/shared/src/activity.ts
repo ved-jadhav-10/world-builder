@@ -23,6 +23,8 @@ export const ACTIVITY_KINDS = [
   'handout_shown',
   'map_created',
   'board_created',
+  /** A thread on the party board, started by someone named (never a GM-only thread). */
+  'board_thread_started',
   'member_joined',
   'member_role_changed',
   'member_removed',
@@ -38,6 +40,7 @@ export const ACTIVITY_SUBJECT_KINDS = [
   'board',
   'handout',
   'member',
+  'thread',
 ] as const;
 export type ActivitySubjectKind = (typeof ACTIVITY_SUBJECT_KINDS)[number];
 
@@ -154,6 +157,8 @@ function wordsFor(raw: RawActivity, who: string | null): string {
       return `The map ${name} was added`;
     case 'board_created':
       return who ? `${who} started the board ${name}` : `The board ${name} was started`;
+    case 'board_thread_started':
+      return who ? `${who} started the thread ${name}` : `The thread ${name} was started`;
     case 'member_joined': {
       const role = ROLE_LABELS[raw.role as Role];
       return role ? `${name} joined as ${role}` : `${name} joined`;
@@ -180,6 +185,8 @@ function wordsFor(raw: RawActivity, who: string | null): string {
  *   never says who showed it.
  * - Comments are for the team: an owner, co-GM or commenter (not in a preview), and then only on
  *   entries that audience can see; a scene's comments stay with the GM.
+ * - New threads on the party board show to every member (not the public), by name, and never a
+ *   GM-only thread.
  * - The public is told about entries and handouts only.
  */
 export function shapeActivity(raw: RawActivity, viewer: ActivityViewer): ActivityItem | null {
@@ -201,6 +208,7 @@ export function shapeActivity(raw: RawActivity, viewer: ActivityViewer): Activit
   let shown = raw;
 
   if (gm) {
+    if (raw.kind === 'board_thread_started' && raw.detail === 'gm_only') return null;
     if (raw.actorName) actor = { id: raw.actorId, name: raw.actorName };
     // "entry_updated" is the nameless version of "entry_edited"; the GM is given the real one.
     if (raw.kind === 'entry_updated') return null;
@@ -218,6 +226,12 @@ export function shapeActivity(raw: RawActivity, viewer: ActivityViewer): Activit
       case 'comment_added':
         if (!viewer.canComment || !visibleEntry(raw, audience)) return null;
         // Commenters read each other's names on a thread, so the feed may say who.
+        if (raw.actorName) actor = { id: raw.actorId, name: raw.actorName };
+        break;
+      case 'board_thread_started':
+        // The party board is for the world's members; a GM-only thread is never in the feed.
+        if (audience === 'public' || raw.detail === 'gm_only') return null;
+        // Everyone on the board reads each other's names there, so the feed may say who.
         if (raw.actorName) actor = { id: raw.actorId, name: raw.actorName };
         break;
       case 'member_joined':

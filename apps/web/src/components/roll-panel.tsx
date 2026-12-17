@@ -18,7 +18,7 @@ import { SaveAsEntryButton } from '@/components/roll-actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/inputs';
 import { Spinner } from '@/components/ui/misc';
-import { entryLink } from '@/lib/roll-helpers';
+import { entryLink, rollerKind } from '@/lib/roll-helpers';
 import { cn, timeAgo } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
@@ -173,7 +173,7 @@ export function RollResult({
 
 /**
  * Rolls dice, and lists the latest rolls. The GM rolls (and can show a roll to the players);
- * everyone else sees only the rolls the GM shared.
+ * everyone else sees the rolls shared with the table, players' own included.
  */
 export function RollPanel({
   className,
@@ -183,8 +183,9 @@ export function RollPanel({
   /** For a small widget: no heading, and only the latest few rolls. */
   compact?: boolean;
 }) {
-  const { world, canEdit, audience } = useWorld();
+  const { world, canEdit, audience, previewing } = useWorld();
   const isGm = canEdit && audience === 'gm';
+  const canRoll = rollerKind({ role: world.role, audience, previewing, canEdit }) !== null;
   const { data: rolls, isPending } = useRolls(world.id, compact ? 6 : 30);
   const roll = useRollDice(world.id);
   const clear = useClearRolls(world.id);
@@ -309,7 +310,7 @@ export function RollPanel({
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {isGm ? 'Nothing rolled yet.' : 'The GM has not shared any rolls yet.'}
+            {isGm || canRoll ? 'Nothing rolled yet.' : 'The GM has not shared any rolls yet.'}
           </p>
         )}
       </div>

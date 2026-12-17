@@ -177,6 +177,7 @@ export function FieldRenderer({
           onChange={onChange}
           disabled={disabled}
           entityName={entry?.name}
+          entityId={entry?.id}
         />
       );
     case 'encounter':

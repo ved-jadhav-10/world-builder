@@ -26,6 +26,7 @@ import { wordCheckRoutes } from './modules/word-check/routes';
 import { commentRoutes } from './modules/comments/routes';
 import { notificationRoutes } from './modules/notifications/routes';
 import { journalRoutes } from './modules/journals/routes';
+import { partyBoardRoutes } from './modules/party-board/routes';
 import { templateRoutes } from './modules/templates/routes';
 import { diplomacyRoutes } from './modules/diplomacy/routes';
 import { todoRoutes } from './modules/todos/routes';
@@ -137,6 +138,7 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(webhookRoutes);
   await app.register(variableRoutes);
   await app.register(systemPackRoutes);
+  await app.register(partyBoardRoutes);
 };
 
 export async function buildApp(

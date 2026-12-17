@@ -25,6 +25,7 @@ const base = {
   entryTemplates: [{ id: 'e' }],
   comments: [{ id: 'c' }],
   diplomacy: [{ id: 'd' }],
+  partyBoard: [{ id: 'p', gmOnly: false, posts: [] }],
 } as unknown as WorldExport;
 
 const withMaps = (): WorldExport =>
@@ -95,6 +96,13 @@ describe('redactWorldExport', () => {
     expect(out.atlas.layers.map((l) => l.id)).toEqual(['l1']);
   });
 
+  it('keeps the party board in the GM copy only', () => {
+    expect(redactWorldExport(withMaps(), 'gm').partyBoard).toHaveLength(1);
+    for (const audience of ['player', 'reader', 'public'] as const) {
+      expect(redactWorldExport(withMaps(), audience).partyBoard).toEqual([]);
+    }
+  });
+
   it('always leaves out the author workspace', () => {
     const out = redactWorldExport(withMaps(), 'public');
     expect(out).toMatchObject({
@@ -104,6 +112,7 @@ describe('redactWorldExport', () => {
       entryTemplates: [],
       comments: [],
       diplomacy: [],
+      partyBoard: [],
     });
     expect(out.entities.map((e) => e.id)).toEqual(['e1']);
     expect(out.atlas.maps).toEqual([]);
@@ -307,5 +316,26 @@ describe('reveals by in-world date in an audience copy', () => {
   it('does not carry the day or the shown fields into the copy', () => {
     const copy = redactWorldExport(data, 'player', null, 100);
     expect(JSON.stringify(copy)).not.toMatch(/revealDay|revealedFields/);
+  });
+});
+
+describe('redactWorldExport: currencies', () => {
+  const coin = (id: string, hidden: boolean) => ({
+    id,
+    name: id,
+    rate: 1,
+    hidden,
+    units: [{ name: id, abbreviation: '', value: 1 }],
+  });
+  const data = { ...base, currencies: [coin('gold', false), coin('token', true)] } as WorldExport;
+
+  it('leaves hidden currencies out of every audience copy', () => {
+    for (const audience of ['player', 'reader', 'public'] as const) {
+      expect(redactWorldExport(data, audience).currencies?.map((c) => c.id)).toEqual(['gold']);
+    }
+  });
+
+  it('copes with an export made before currencies were included', () => {
+    expect(redactWorldExport(base, 'player').currencies).toBeUndefined();
   });
 });

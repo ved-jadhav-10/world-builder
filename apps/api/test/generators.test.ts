@@ -277,6 +277,10 @@ describe('who can roll, ask and save', () => {
     }
     for (const who of [s.player.api, s.commenter.api, s.reader.api]) {
       expect((await who.post(url, {})).statusCode).toBe(403);
+    }
+    // Questions are asked of whoever may roll: a player is told nothing of a table kept from them.
+    expect((await s.player.api.get(`${s.w}/tables/${t.id}/questions`)).statusCode).toBe(404);
+    for (const who of [s.commenter.api, s.reader.api]) {
       expect((await who.get(`${s.w}/tables/${t.id}/questions`)).statusCode).toBe(403);
     }
     const outsider = s.stranger.api;

@@ -113,7 +113,7 @@ describe('currencies', () => {
     expect(idsOf(await sneaky.get(`${gm.w}/currencies`))).toEqual(['gold', 'crown']);
   });
 
-  it('are kept out of the calendar response and the export', async () => {
+  it("are kept out of the calendar response and the export's calendar", async () => {
     const { gm, player } = await setup();
     await gm.api.put(`${gm.w}/calendar`, { name: 'Earth', definition: GREGORIAN_CALENDAR });
     await gm.api.put(`${gm.w}/currencies`, set);
@@ -125,7 +125,12 @@ describe('currencies', () => {
     const exported = await gm.api.get(`${gm.w}/export`);
     expect(exported.statusCode, exported.body).toBe(200);
     expect(exported.body).toContain('Earth');
-    expect(exported.body).not.toContain('Guild token');
+    // The export lists currencies by themselves (the GM's copy has them all), never in the calendar.
+    const data = exported.json<{ calendar: object; currencies: { id: string }[] }>();
+    expect(JSON.stringify(data.calendar)).not.toContain('currencies');
+    expect(data.currencies.map((c) => c.id)).toEqual(['gold', 'crown', 'token']);
+    const forPlayers = await gm.api.get(`${gm.w}/export?audience=player`);
+    expect(forPlayers.body).not.toContain('Guild token');
   });
 
   it('survive saving the calendar, and saving them leaves the calendar alone', async () => {

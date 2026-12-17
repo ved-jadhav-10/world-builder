@@ -116,3 +116,5 @@ export * from './schemas/companion';
 export * from './gamedev-export';
 export * from './wiki-publishing';
 export * from './reveal-day';
+export * from './schemas/party-board';
+export * from './party-board';

@@ -303,3 +303,44 @@ export function nearScreen(
   }
   return { others: plan.others.filter(near), pins, clusters };
 }
+
+/**
+ * Remembers the last few zoom levels' plans, so zooming in and out over the same few levels (the
+ * usual back-and-forth) groups the pins once for each level instead of at every step. The oldest
+ * level not used lately is dropped first. A plan only holds while the features, the layers
+ * switched off, the selection and the whole-map zoom stay the same; the owner drops the cache
+ * when any of them changes.
+ */
+export class ZoomCache<T> {
+  private readonly levels = new Map<number, T>();
+
+  constructor(private readonly limit = 6) {}
+
+  get size(): number {
+    return this.levels.size;
+  }
+
+  get(zoom: number): T | undefined {
+    const value = this.levels.get(zoom);
+    if (value === undefined) return undefined;
+    // Used again: it moves to the back of the line for being dropped.
+    this.levels.delete(zoom);
+    this.levels.set(zoom, value);
+    return value;
+  }
+
+  set(zoom: number, value: T): void {
+    this.levels.delete(zoom);
+    this.levels.set(zoom, value);
+    while (this.levels.size > this.limit) this.levels.delete(this.levels.keys().next().value!);
+  }
+
+  clear(): void {
+    this.levels.clear();
+  }
+}
+
+/** How a group marker is written: the count, in a size that fits the round badge. */
+export function clusterBadge(count: number): { text: string; fontPx: number } {
+  return { text: String(count), fontPx: count < 100 ? 13 : count < 1000 ? 11 : 9 };
+}
