@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FeatureKind } from '@atlas/shared';
 import {
   boxHolds,
+  clusterBadge,
   boxesOverlap,
   featureBox,
   featureShape,
@@ -15,6 +16,7 @@ import {
   type Box,
   type PlanContext,
   type PlanItem,
+  ZoomCache,
 } from './map-visibility';
 
 const SIZE = { width: 8000, height: 6000 };
@@ -398,5 +400,71 @@ describe('nearScreen with outlines', () => {
     for (const id of nearScreen(manyPlan, manyBoxes, nearArea, SIZE, null, manyShapes).others) {
       expect(shapeTouchesBox(manyShapes.get(id)!, nearArea)).toBe(true);
     }
+  });
+});
+
+describe('ZoomCache', () => {
+  it('hands back what was kept for a zoom, and nothing for a zoom not seen', () => {
+    const cache = new ZoomCache<string>();
+    expect(cache.get(1)).toBeUndefined();
+    cache.set(1, 'one');
+    cache.set(1.25, 'one and a quarter');
+    expect(cache.get(1)).toBe('one');
+    expect(cache.get(1.25)).toBe('one and a quarter');
+    expect(cache.size).toBe(2);
+  });
+
+  it('drops the level not used for longest once it is full', () => {
+    const cache = new ZoomCache<number>(3);
+    for (const zoom of [0, 1, 2]) cache.set(zoom, zoom);
+    // Using 0 again makes 1 the oldest.
+    expect(cache.get(0)).toBe(0);
+    cache.set(3, 3);
+    expect(cache.size).toBe(3);
+    expect(cache.get(1)).toBeUndefined();
+    expect(cache.get(0)).toBe(0);
+    expect(cache.get(2)).toBe(2);
+    expect(cache.get(3)).toBe(3);
+  });
+
+  it('replaces a level that is set again, and can be emptied', () => {
+    const cache = new ZoomCache<string>(2);
+    cache.set(1, 'a');
+    cache.set(1, 'b');
+    expect(cache.size).toBe(1);
+    expect(cache.get(1)).toBe('b');
+    cache.clear();
+    expect(cache.size).toBe(0);
+    expect(cache.get(1)).toBeUndefined();
+  });
+
+  it('keeps a level whose plan is falsy-looking but present', () => {
+    const cache = new ZoomCache<number>();
+    cache.set(2, 0);
+    expect(cache.get(2)).toBe(0);
+  });
+});
+
+describe('clusterBadge', () => {
+  it('writes the count in full, smaller as it gets longer, so it fits the badge', () => {
+    expect(clusterBadge(2)).toEqual({ text: '2', fontPx: 13 });
+    expect(clusterBadge(99)).toEqual({ text: '99', fontPx: 13 });
+    expect(clusterBadge(100)).toEqual({ text: '100', fontPx: 11 });
+    expect(clusterBadge(999).fontPx).toBe(11);
+    expect(clusterBadge(1500)).toEqual({ text: '1500', fontPx: 9 });
+  });
+});
+
+describe('a plan is the same every time it is worked out', () => {
+  // What the zoom cache relies on: a level's plan can be kept and reused without going stale.
+  it('groups the same way for the same zoom, and differently for another', () => {
+    const items = Array.from({ length: 60 }, (_, i) =>
+      item(`p${i}`, { point: [(i % 10) / 10 + 0.001 * i, Math.floor(i / 10) / 6 + 0.001] }),
+    );
+    const far = planVisibility(items, ctx({ zoom: -6 }));
+    const again = planVisibility(items, ctx({ zoom: -6 }));
+    expect(again).toEqual(far);
+    const closer = planVisibility(items, ctx({ zoom: 1 }));
+    expect(closer.clusters.length).toBeGreaterThan(far.clusters.length);
   });
 });

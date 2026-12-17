@@ -36,8 +36,8 @@ export function Component() {
             </h1>
             <p className="mt-3 text-muted-foreground">
               {result.unfollowed
-                ? `You will not hear about new entries in ${result.worldName} any more.`
-                : `We will not email you about ${result.worldName} again. You still follow it, so new entries show on your Wikis you follow page.`}
+                ? `You will not hear about new entries in ${result.worldName ?? 'that wiki'} any more.`
+                : `We will not email you about ${result.worldName ?? 'that wiki'} again. You still follow it, so new entries show on your Wikis you follow page.`}
             </p>
             {!result.unfollowed ? (
               <Button className="mt-6" variant="outline" onClick={() => void stop(true)}>

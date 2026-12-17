@@ -389,7 +389,7 @@ describe('notifications for followers', () => {
     // Closed, then open again.
     await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: false });
     expect(await updateNames(person)).toEqual([]);
-    expect((await updates(person)).worlds).toEqual([]);
+    expect((await updates(person)).worlds).toMatchObject([{ status: 'closed', name: null }]);
     expect(await runWikiDigest(db, tomorrow())).toBe(0);
     await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: true });
     expect(await updateNames(person)).toEqual(['Mira Vey']);
@@ -555,9 +555,17 @@ describe('the emailed summary', () => {
     const rows = await db.select().from(wikiFollows).where(eq(wikiFollows.worldId, gm.world.id));
     expect(rows.every((follow) => follow.emailDigest)).toBe(true);
 
-    // A link for a deleted world answers "not found".
+    // A link for a deleted world still works, and gives no name back.
     await db.update(worlds).set({ deletedAt: new Date() }).where(eq(worlds.id, gm.world.id));
-    expect((await unsubscribe({ token })).statusCode).toBe(404);
+    const gone = await unsubscribe({ token, unfollow: true });
+    expect(gone.statusCode, gone.body).toBe(200);
+    expect(gone.json<WikiUnsubscribeResult>()).toEqual({ worldName: null, unfollowed: true });
+    expect(
+      await db
+        .select()
+        .from(wikiFollows)
+        .where(and(eq(wikiFollows.worldId, gm.world.id), eq(wikiFollows.userId, row!.userId))),
+    ).toEqual([]);
   });
 });
 
@@ -794,6 +802,232 @@ describe('the discover page', () => {
     expect((await discover(find(gm.world.name))).items[0]!.followers).toBe(2);
     await ann.api.delete(`/me/wiki-follows/${gm.world.slug}`);
     expect((await discover(find(gm.world.name))).items[0]!.followers).toBe(1);
+  });
+});
+
+describe('a followed wiki that is closed now', () => {
+  const NAMES = ['Mira Vey', 'Secret Intro Words'];
+
+  async function followed() {
+    const gm = await openWorld('Shut');
+    await gm.api.patch(`${gm.w}/wiki-settings`, { intro: 'Secret Intro Words' });
+    const person = await follower(gm, { emailDigest: true });
+    await entry(gm, 'Mira Vey', 'public');
+    return { gm, person };
+  }
+
+  const row = async (person: Person, gm: World) =>
+    (await updates(person)).worlds.find((world) => world.slug === gm.world.slug);
+
+  /** The follower's list says only the status and the address, and the response names nothing. */
+  async function expectBare(person: Person, gm: World, status: string) {
+    const res = await person.api.get('/me/wiki-updates');
+    expect(res.statusCode).toBe(200);
+    const page = res.json<WikiUpdatesPage>();
+    expect(page.worlds).toEqual([
+      {
+        slug: gm.world.slug,
+        name: null,
+        status,
+        emailDigest: true,
+        followedAt: expect.any(String),
+        unread: 0,
+      },
+    ]);
+    expect(page.items).toEqual([]);
+    expect(page.unread).toBe(0);
+    expect(res.body).not.toContain(gm.world.name);
+    for (const hidden of NAMES) expect(res.body).not.toContain(hidden);
+    expect((await person.api.get('/me/wiki-updates/unread-count')).json()).toEqual({ count: 0 });
+  }
+
+  it('keeps an open wiki with its name and count', async () => {
+    const { gm, person } = await followed();
+    expect(await row(person, gm)).toMatchObject({
+      name: gm.world.name,
+      status: 'open',
+      unread: 1,
+    });
+  });
+
+  it('stays listed, nameless and unread-free, when the owner turns the wiki off', async () => {
+    const { gm, person } = await followed();
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: false });
+    await expectBare(person, gm, 'closed');
+    // The wiki's own address answers "not found", the follow state included.
+    expect((await person.api.get(`/wiki/${gm.world.slug}/follow`)).statusCode).toBe(404);
+    // Unfollow works and takes the row away.
+    expect((await person.api.delete(`/me/wiki-follows/${gm.world.slug}`)).statusCode).toBe(204);
+    expect((await updates(person)).worlds).toEqual([]);
+  });
+
+  it('stays listed when a password is added, and says so', async () => {
+    const { gm, person } = await followed();
+    await gm.api.patch(`${gm.w}/wiki-settings`, { password: 'open sesame' });
+    await expectBare(person, gm, 'password');
+    expect((await person.api.delete(`/me/wiki-follows/${gm.world.slug}`)).statusCode).toBe(204);
+    expect((await updates(person)).worlds).toEqual([]);
+  });
+
+  it('stays listed when the world is deleted, and unfollow still works', async () => {
+    const { gm, person } = await followed();
+    expect((await gm.api.delete(gm.w)).statusCode).toBe(204);
+    await expectBare(person, gm, 'gone');
+    expect((await person.api.delete(`/me/wiki-follows/${gm.world.slug}`)).statusCode).toBe(204);
+    expect((await updates(person)).worlds).toEqual([]);
+  });
+
+  it('closed beats password when both are so', async () => {
+    const { gm, person } = await followed();
+    await gm.api.patch(`${gm.w}/wiki-settings`, { password: 'open sesame', enabled: false });
+    await expectBare(person, gm, 'closed');
+  });
+
+  it('sends no digest and no notices for it, and picks up again when it reopens', async () => {
+    const { gm, person } = await followed();
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: false });
+    await entry(gm, 'Vesh', 'public');
+    // Other tests leave followers behind, so look at this person's mail, not the count.
+    await runWikiDigest(db, new Date(Date.now() + 48 * HOUR));
+    expect(outbox.filter((mail) => mail.to === person.email)).toHaveLength(0);
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: true });
+    expect(await row(person, gm)).toMatchObject({ status: 'open', name: gm.world.name });
+    expect(await updateNames(person)).toEqual(['Mira Vey', 'Vesh']);
+  });
+
+  it('keeps open and closed wikis apart in one list, open first', async () => {
+    const shut = await followed();
+    const open = await openWorld('Open');
+    await shut.person.api.put(`/wiki/${open.world.slug}/follow`, {});
+    await entry(open, 'Zed', 'public');
+    await shut.gm.api.patch(`${shut.gm.w}/wiki-settings`, { enabled: false });
+    const page = await updates(shut.person);
+    expect(page.worlds.map((world) => world.status)).toEqual(['open', 'closed']);
+    expect(page.worlds[0]!.name).toBe(open.world.name);
+    expect(page.unread).toBe(1);
+    expect(page.items.map((item) => item.entry.name)).toEqual(['Zed']);
+  });
+
+  it('lets the emailed unfollow link work for a closed or deleted wiki, giving no name back', async () => {
+    const { gm, person } = await followed();
+    const [follow] = await db
+      .select()
+      .from(wikiFollows)
+      .where(eq(wikiFollows.worldId, gm.world.id));
+    const token = signUnsubscribeToken(gm.world.id, follow!.userId);
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: false });
+    const stop = await unsubscribe({ token });
+    expect(stop.statusCode, stop.body).toBe(200);
+    expect(stop.json<WikiUnsubscribeResult>()).toEqual({ worldName: null, unfollowed: false });
+    expect(stop.body).not.toContain(gm.world.name);
+    expect((await row(person, gm))?.emailDigest).toBe(false);
+    await gm.api.delete(gm.w);
+    const leave = await unsubscribe({ token, unfollow: true });
+    expect(leave.json<WikiUnsubscribeResult>()).toEqual({ worldName: null, unfollowed: true });
+    expect((await updates(person)).worlds).toEqual([]);
+  });
+
+  it('shows nothing at all while public wikis are switched off on the server', async () => {
+    const { gm, person } = await followed();
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: false });
+    const was = env.publicWikis;
+    env.publicWikis = false;
+    try {
+      expect((await updates(person)).worlds).toEqual([]);
+    } finally {
+      env.publicWikis = was;
+    }
+  });
+});
+
+describe('the discover page stays current', () => {
+  const discover = (query = '') => app.inject({ method: 'GET', url: `/api/discover${query}` });
+  const page = async (name: string) => {
+    const res = await discover(`?q=${encodeURIComponent(name)}`);
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json<DiscoverPage>();
+  };
+
+  async function listedWorld(name: string) {
+    const gm = await signUpWithWorld(app, `${name} ${unique()}`);
+    await entry(gm, 'Mira Vey', 'public');
+    const res = await gm.api.patch(`${gm.w}/wiki-settings`, {
+      enabled: true,
+      listed: true,
+      intro: 'A first intro',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return gm;
+  }
+
+  it('shows each change on the very next request', async () => {
+    const gm = await listedWorld('Fresh');
+    const first = await page(gm.world.name);
+    expect(first.items.map((item) => item.name)).toEqual([gm.world.name]);
+
+    // A rename and a new blurb.
+    const renamed = `${gm.world.name} Reborn`;
+    await gm.api.patch(gm.w, { name: renamed, description: 'A new blurb' });
+    expect((await page(gm.world.name)).items.map((item) => item.name)).toEqual([renamed]);
+    expect((await page(gm.world.name)).items[0]!.description).toBe('A new blurb');
+
+    // Unlisted, listed again, closed, reopened-and-relisted, locked, unlocked.
+    const find = gm.world.name;
+    const names = async () => (await page(find)).items.map((item) => item.name);
+    await gm.api.patch(`${gm.w}/wiki-settings`, { listed: false });
+    expect(await names()).toEqual([]);
+    await gm.api.patch(`${gm.w}/wiki-settings`, { listed: true });
+    expect(await names()).toEqual([renamed]);
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: false });
+    expect(await names()).toEqual([]);
+    await gm.api.patch(`${gm.w}/wiki-settings`, { enabled: true, listed: true });
+    expect(await names()).toEqual([renamed]);
+    await gm.api.patch(`${gm.w}/wiki-settings`, { password: 'open sesame' });
+    expect(await names()).toEqual([]);
+    await gm.api.patch(`${gm.w}/wiki-settings`, { password: '', listed: true });
+    expect(await names()).toEqual([renamed]);
+
+    // Deleted.
+    expect((await gm.api.delete(gm.w)).statusCode).toBe(204);
+    expect(await names()).toEqual([]);
+  });
+
+  it('shows a changed intro-sized change (entries and followers) at once too', async () => {
+    const gm = await listedWorld('Counts');
+    expect((await page(gm.world.name)).items[0]!.entryCount).toBe(1);
+    await entry(gm, 'Vesh', 'public');
+    expect((await page(gm.world.name)).items[0]!.entryCount).toBe(2);
+    await follower(gm);
+    expect((await page(gm.world.name)).items[0]!.followers).toBe(1);
+  });
+
+  it('is never kept by browsers or shared caches without asking again', async () => {
+    const gm = await listedWorld('Headers');
+    const res = await discover(`?q=${encodeURIComponent(gm.world.name)}`);
+    const control = String(res.headers['cache-control']);
+    expect(control).toContain('no-cache');
+    expect(control).not.toMatch(/max-age=[1-9]/);
+    expect(control).not.toMatch(/s-maxage/);
+    const etag = String(res.headers.etag);
+    expect(etag).toBeTruthy();
+
+    // Unchanged: a short "not modified". Changed: the full page again, with a new tag.
+    const same = await app.inject({
+      method: 'GET',
+      url: `/api/discover?q=${encodeURIComponent(gm.world.name)}`,
+      headers: { 'if-none-match': etag },
+    });
+    expect(same.statusCode).toBe(304);
+    expect(same.body).toBe('');
+    await gm.api.patch(`${gm.w}/wiki-settings`, { listed: false });
+    const changed = await app.inject({
+      method: 'GET',
+      url: `/api/discover?q=${encodeURIComponent(gm.world.name)}`,
+      headers: { 'if-none-match': etag },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.headers.etag).not.toBe(etag);
+    expect(changed.json<DiscoverPage>().items).toEqual([]);
   });
 });
 
