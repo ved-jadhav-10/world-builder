@@ -1215,6 +1215,22 @@ Batch 10 (M94 to M97) was tried in real Chrome. What turned up, and what changed
 - **Export and copies:** the GM's JSON export includes the board; player, reader and public copies leave it out. Copying a world does not copy the board.
 - **Limits:** 1,000 posts per thread, rate limits on new threads (12 per 10 minutes) and posts (40 a minute). Not built: Discord posts for threads, search over posts, notices for replies (only mentions notify), reactions.
 
+## Milestone 103 (Fixes from the batch 11 browser checks): done
+
+Batch 11 (M99 to M102) was tried in real Chrome. What turned up, and what changed:
+
+- **Audience exports leaked pins (older than M100):** a pin, line, area or journey tied to an entry the audience could not see (GM-only, held back by a date, or in the trash) stayed in the JSON, Markdown and Foundry copies with its label; only the link was cleared. The shared redaction now drops it whole, as the app does, along with the GM's fog-of-war areas, and a map's feature count follows what is left. A handout tied to a dropped pin comes out with no pin. Once the world's today reaches a held entry's date its pins return. Tested for JSON, Markdown, Foundry, game-dev and the story-bible PDF across player, reader and public (`export-redact.ts`, `export-hidden-pins.test.ts`).
+- **A date block no longer opens at once (M100):** choosing "On an in-world date" on a spoiler block wrote day 0, which is already past. A block switched to a date now has no date until one is picked and stays hidden from everyone but the GM: players, readers, previews, the wiki, exports and search text. The picker starts empty (`secret-blocks.ts`, `rich-text-embed-views.tsx`). Blocks saved with day 0 by the old bug are not repaired.
+- **Wiki map pins for entries revealed by chapter date (M100):** the wiki map judged a pin's entry by the world's today, so pins of entries held by date were missing for a reader who had reached the date. The wiki now keeps those pins and filters by the reader's own entry shelf, so nothing the reader may not see yet is shown (`wiki/maps.ts`, `listFeatures`).
+- **GM search finds hidden words again (M100):** the GM and co-GMs can once more find an entry by words in a GM-only field, a field held by a date, or a date block. Migration 0046 adds `gm_search_text` and a generated `gm_search_vector` with its own index. The vector holds the full text only for entries that have such words. Only the GM's search reads it; players, readers, commenters, previews and the wiki never do. Every write that rebuilds the search text keeps it in step, a world copy carries it, and the migration fills it in for existing entries (`search-text.ts`, `search/service.ts`).
+- **Smaller fixes:**
+  - On "Wikis you follow", a closed, password-protected or gone wiki no longer shows the daily-summary checkbox.
+  - Edit and Remove on a party-board post are at least 48 px high in the companion.
+  - The era menu in a date picker is wider, so "(no era)" is not cut off.
+  - Stat-block roll buttons and the "Only the GM sees my rolls" row are at least 56 px in the companion.
+  - `{{name: Table}}` from a table kept from the player now reads "(nothing comes up)", the same as a chain, instead of the literal text.
+- **Limits:** GM search does not include secret blocks or "show only when" blocks. The migration rewrites the entries table once, since a stored generated column is added.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.
