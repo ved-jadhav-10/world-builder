@@ -9,6 +9,7 @@ import type { Relief } from './heightfield';
 import type { ManuscriptProgress, Streaks, WritingDay, WritingGoals } from './writing-stats';
 import type { FeatureKind, FeatureSize, LineStyle, MapPoint, MapStatus } from './schemas/atlas';
 import type { CalendarDef } from './schemas/calendar';
+import type { Currency } from './schemas/currency';
 import type { NodeKind } from './schemas/manuscript';
 import type { WordCheck } from './word-check';
 import type { ProgressionChanges } from './schemas/progression';
@@ -159,6 +160,12 @@ export interface WorldExport {
   atlas: { maps: AtlasMap[]; features: MapFeature[]; layers: MapLayer[] };
   /** The world's calendar, or null if it still uses the default one. */
   calendar: { name: string; definition: CalendarDef } | null;
+  /**
+   * The world's currencies (exchange rates and coins), as set in World settings. Missing in
+   * exports made before Milestone 99. A copy for players, readers or the public leaves out the
+   * currencies marked hidden from players.
+   */
+  currencies?: Currency[];
   progressions: Progression[];
   /** Details of every gallery image. The image files themselves are not included. */
   gallery: GalleryImage[];

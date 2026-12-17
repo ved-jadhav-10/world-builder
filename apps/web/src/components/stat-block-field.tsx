@@ -15,12 +15,14 @@ export function StatBlockField({
   onChange,
   disabled,
   entityName,
+  entityId,
 }: {
   id: string;
   value: unknown;
   onChange: (value: unknown) => void;
   disabled?: boolean;
   entityName?: string;
+  entityId?: string;
 }) {
   const [editing, setEditing] = useState(false);
   const block = readStatBlock(value);
@@ -65,7 +67,7 @@ export function StatBlockField({
 
   return (
     <div id={id} className="space-y-2">
-      <StatBlockSheet block={block} name={entityName} />
+      <StatBlockSheet block={block} name={entityName} entityId={entityId} />
       {disabled ? null : (
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setEditing(true)}>

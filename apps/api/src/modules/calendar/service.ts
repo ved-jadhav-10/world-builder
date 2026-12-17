@@ -21,8 +21,9 @@ const DEFAULT_NAME = 'Default calendar';
 /**
  * The world's currencies live in the main calendar's definition (a jsonb column), under the key
  * `currencies`, so they needed no table of their own. The calendar schema does not know the key,
- * so it is kept out of every calendar response (players must never be sent hidden currencies
- * that way) and kept in place when the calendar is saved.
+ * so it is kept out of every calendar response (players must never be sent hidden currencies that
+ * way) and out of the export's calendar (the export lists currencies by themselves), and kept in
+ * place when the calendar is saved.
  */
 type StoredDefinition = CalendarDef & { currencies?: Currency[] };
 

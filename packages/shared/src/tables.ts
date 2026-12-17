@@ -153,7 +153,16 @@ export interface RollOptions {
    * `{{entry:…}}` and `{{name: entries …}}` report that there is no world to read.
    */
   pool?: EntryPool;
+  /**
+   * For a roll by someone who may not see every table: `find` only knows the tables they can see,
+   * so a chain (or a name list) into any other table is not an error that names it. It reads the
+   * same whether the table is hidden or does not exist, and shows a neutral note instead.
+   */
+  neutralUnseen?: boolean;
 }
+
+/** What a chain into a table the roller cannot see shows, so the result tells them nothing. */
+export const UNSEEN_TABLE_NOTE = 'Nothing comes up';
 
 /** A question a table asks before it is rolled. */
 export interface TableQuestion {
@@ -225,6 +234,7 @@ interface Run {
   find: (name: string) => TableLike | undefined;
   answers: Map<string, string>;
   pool: EntryPool | undefined;
+  neutralUnseen: boolean;
   /** How many more dice and `{{…}}` pieces this roll may work out. */
   budget: number;
   models: Map<string, NameModel | string>;
@@ -265,6 +275,7 @@ export function rollTable(
     find,
     answers,
     pool: options.pool,
+    neutralUnseen: options.neutralUnseen === true,
     budget: MAX_INLINE_TOKENS,
     models: new Map(),
   };
@@ -372,6 +383,10 @@ function expandCurly(
 
   if (token.kind === 'table') {
     const other = run.find(token.name);
+    if (!other && run.neutralUnseen) {
+      inline.push({ kind: 'none', source: match, reason: UNSEEN_TABLE_NOTE });
+      return `(${UNSEEN_TABLE_NOTE.toLowerCase()})`;
+    }
     if (!other) return missing(`No table called “${token.name}”`);
     if (here.includes(other.id) || here.length >= MAX_CHAIN_DEPTH) {
       return missing('Tables chain back to themselves');
@@ -422,7 +437,9 @@ function makeName(from: NameSource, run: Run): { name: string } | { error: strin
     let label: string;
     if (from.kind === 'table') {
       const source = run.find(from.name);
-      if (!source) return { error: `No table called “${from.name}”` };
+      if (!source) {
+        return { error: run.neutralUnseen ? UNSEEN_TABLE_NOTE : `No table called “${from.name}”` };
+      }
       label = `“${source.name}”`;
       words = nameWords(source.rows.map((row) => row.text));
     } else {

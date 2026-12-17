@@ -482,6 +482,22 @@ ${statBlockMarkdown(block)}
     );
   }
 
+  // ---- Currencies ----
+  const currencies = data.currencies ?? [];
+  if (currencies.length) {
+    const sections = currencies.map((currency) => {
+      const coins = currency.units
+        .map(
+          (unit) =>
+            `- ${unit.name}${unit.abbreviation ? ` (${unit.abbreviation})` : ''}: worth ${unit.value} of the main coin`,
+        )
+        .join('\n');
+      const note = currency.hidden ? '\nHidden from players.\n' : '';
+      return `## ${currency.name}\n\nWorth ${currency.rate} in the world's common measure per main coin.\n${note}\n${coins}`;
+    });
+    add('Currencies.md', `# Currencies\n\n${sections.join('\n\n')}\n`);
+  }
+
   // ---- World gallery ----
   const worldPictures = imageEmbeds(null);
   if (worldPictures.length)
@@ -565,7 +581,7 @@ ${statBlockMarkdown(block)}
     'README.md',
     `# ${data.world.name}\n\n${data.world.description ? `${data.world.description}\n\n` : ''}Exported ${data.exportedAt.slice(0, 10)} from Atlas & Ink.\n\n## What is here\n\n- **Codex/**: ${count(data.entities.length, 'entry', 'entries')}, one note each, in a folder per type\n- **Manuscript/**: ${count(data.manuscript.filter((n) => n.kind === 'scene').length, 'scene', 'scenes')} in reading order (start with Contents)\n- **Atlas/**: ${count(data.atlas.maps.length, 'map', 'maps')} with their pins and shapes (images not included)\n- **Plot/**: ${count(data.plotBoards.length, 'plot board', 'plot boards')}, one note each, beat by beat
 - **Boards/**: ${count(boardsHere.length, 'board', 'boards')}, one outline each (frames, cards, notes and arrows)
-- **Tables/**: ${count(data.rollTables.length, 'rollable table', 'rollable tables')}\n- **Timeline.md** and **Calendar.md**\n- **world.json**: everything above in one file, for a lossless copy\n\nOpen this folder as a vault in Obsidian and the links between notes work. Each note's front-matter says who it is visible to in Atlas & Ink (\`visibility\`), so you can filter before sharing anything.\n`,
+- **Tables/**: ${count(data.rollTables.length, 'rollable table', 'rollable tables')}\n- **Timeline.md** and **Calendar.md**${currencies.length ? ' and **Currencies.md**' : ''}\n- **world.json**: everything above in one file, for a lossless copy\n\nOpen this folder as a vault in Obsidian and the links between notes work. Each note's front-matter says who it is visible to in Atlas & Ink (\`visibility\`), so you can filter before sharing anything.\n`,
   );
   return files;
 }

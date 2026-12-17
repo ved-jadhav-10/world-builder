@@ -13,7 +13,7 @@ import {
 } from '../../db/schema';
 import { notFound } from '../../errors';
 import { exportAtlas } from '../atlas/service';
-import { getSavedCalendar } from '../calendar/service';
+import { getCurrencies, getSavedCalendar } from '../calendar/service';
 import { listWorldImages } from '../gallery/service';
 import { listAllHandouts } from '../handouts/service';
 import { getSceneBodies, getSceneSoundtracks, listTree } from '../manuscript/service';
@@ -90,6 +90,7 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
     soundtracks,
     atlas,
     calendar,
+    currencySet,
     progressionList,
     gallery,
     rollTableList,
@@ -106,6 +107,7 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
     getSceneSoundtracks(db, worldId),
     exportAtlas(db, worldId),
     getSavedCalendar(db, worldId),
+    getCurrencies(db, worldId, 'gm'),
     listWorldProgressions(db, worldId),
     listWorldImages(db, worldId),
     listAllTables(db, worldId),
@@ -187,6 +189,7 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
     })),
     atlas,
     calendar,
+    currencies: currencySet.currencies,
     progressions: progressionList,
     gallery,
     rollTables: rollTableList,

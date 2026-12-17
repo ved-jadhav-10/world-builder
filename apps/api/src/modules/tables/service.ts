@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { and, asc, count, desc, eq, notInArray, sql } from 'drizzle-orm';
 import {
   ROLL_LOG_LIMIT,
@@ -7,10 +7,14 @@ import {
   describeTableRoll,
   findTableExample,
   parseDice,
+  readStatBlock,
   rollEntryContent,
   rollTable,
   rollTerms,
+  statBlockRollLabel,
   tableFinder,
+  fieldSchemaFor,
+  fieldValuesFor,
   type Audience,
   type DiceRollInput,
   type Entity,
@@ -30,7 +34,8 @@ import type { Db, DbOrTx } from '../../db/client';
 import { rollTableRows, rollTables, rolls, user, worlds } from '../../db/schema';
 import { badRequest, conflict, notFound } from '../../errors';
 import { visibleTo } from '../../lib/visibility';
-import { createEntity } from '../entities/service';
+import { createEntity, getEntityRow } from '../entities/service';
+import { getEntityTypeRow } from '../entity-types/service';
 import { loadEntryPool } from './pool';
 
 type TableRow = typeof rollTables.$inferSelect;
@@ -238,6 +243,8 @@ export async function rollDiceExpression(
   worldId: string,
   userId: string,
   input: DiceRollInput,
+  // Only for a label the server built itself from something the roller can see.
+  keepLabel = false,
 ): Promise<RollLogEntry> {
   const parsed = parseDice(input.expression);
   if (!parsed.ok) throw badRequest(parsed.error);
@@ -246,7 +253,7 @@ export async function rollDiceExpression(
   const visibility = input.visibility ?? 'gm';
   // A label can name a GM-only creature, so only a roll kept to the GM carries one.
   const label =
-    visibility === 'gm'
+    visibility === 'gm' || keepLabel
       ? (input.label ?? '')
           // eslint-disable-next-line no-control-regex
           .replace(/[\u0000-\u001f\u007f]+/g, ' ')
@@ -261,9 +268,16 @@ export async function rollDiceExpression(
   });
 }
 
-/** Every table of the world with its rows. Rolling is the GM's, who can use every table. */
-async function loadRollable(db: DbOrTx, worldId: string): Promise<TableLike[]> {
-  const all = await db.select().from(rollTables).where(eq(rollTables.worldId, worldId));
+/**
+ * The tables of the world with their rows that an audience may use. The GM can use every table; a
+ * player only the ones shared with them, so a table they cannot see is never rolled for them, not
+ * even by a chain from one they can.
+ */
+async function loadRollable(db: DbOrTx, worldId: string, audience: Audience): Promise<TableLike[]> {
+  const all = await db
+    .select()
+    .from(rollTables)
+    .where(and(eq(rollTables.worldId, worldId), visibleTo(rollTables.visibility, audience)));
   const rows = await db
     .select({
       tableId: rollTableRows.tableId,
@@ -272,7 +286,7 @@ async function loadRollable(db: DbOrTx, worldId: string): Promise<TableLike[]> {
     })
     .from(rollTableRows)
     .innerJoin(rollTables, eq(rollTables.id, rollTableRows.tableId))
-    .where(eq(rollTables.worldId, worldId))
+    .where(and(eq(rollTables.worldId, worldId), visibleTo(rollTables.visibility, audience)))
     .orderBy(asc(rollTableRows.tableId), asc(rollTableRows.sortOrder));
   const byTable = new Map<string, { weight: number; text: string }[]>();
   for (const row of rows) {
@@ -292,8 +306,9 @@ export async function getTableQuestions(
   db: DbOrTx,
   worldId: string,
   tableId: string,
+  audience: Audience = 'gm',
 ): Promise<TableQuestion[]> {
-  const likes = await loadRollable(db, worldId);
+  const likes = await loadRollable(db, worldId, audience);
   const target = likes.find((table) => table.id === tableId);
   if (!target) throw notFound('Table');
   return collectQuestions(target, tableFinder(likes));
@@ -308,29 +323,75 @@ export async function rollTableById(
   userId: string,
   tableId: string,
   input: TableRollInput,
+  /** Who is rolling. A player rolls only tables shared with them, and sees only what they can. */
+  audience: Audience = 'gm',
 ): Promise<RollLogEntry> {
-  const likes = await loadRollable(db, worldId);
+  const likes = await loadRollable(db, worldId, audience);
   const target = likes.find((table) => table.id === tableId);
   if (!target) throw notFound('Table');
-  const visibility = (input.visibility ?? 'gm') as 'gm' | 'player';
+  const isGm = audience === 'gm';
+  // A try (the GM only) is read like a roll kept to the GM and is never written down.
+  const test = isGm && input.test === true;
+  const visibility = (test ? 'gm' : (input.visibility ?? (isGm ? 'gm' : 'player'))) as
+    'gm' | 'player';
   // A roll shown to the players picks only among what the players can see, so nothing the GM
   // keeps to themselves can turn up in a result (or in the log) that players are shown. A roll
-  // kept to the GM reads everything the GM can see.
+  // kept to the GM reads everything the GM can see. A player's own roll always reads as a player.
   const pool = likes.some((table) => table.rows.some((row) => READS_ENTRIES.test(row.text)))
-    ? await loadEntryPool(db, worldId, visibility === 'player' ? 'player' : 'gm')
+    ? await loadEntryPool(db, worldId, isGm && visibility === 'gm' ? 'gm' : 'player')
     : undefined;
   const outcome = rollTable(target, rand, tableFinder(likes), [], {
     answers: input.answers ?? {},
     pool,
+    neutralUnseen: !isGm,
   });
   if (!outcome.ok) throw badRequest(outcome.error);
-  return record(db, worldId, userId, {
-    kind: 'table',
+  const entry = {
+    kind: 'table' as const,
     label: target.name,
     summary: describeTableRoll(outcome.result),
     detail: outcome.result,
     visibility,
-  });
+  };
+  if (!test) return record(db, worldId, userId, entry);
+  const [who] = await db
+    .select({ id: user.id, name: user.name })
+    .from(user)
+    .where(eq(user.id, userId));
+  return { id: randomUUID(), ...entry, rolledBy: who ?? null, createdAt: new Date().toISOString() };
+}
+
+/**
+ * A player rolls dice from a stat block they can see. The roll is theirs in the log, labelled
+ * with the entry's name (read here, not taken from the player) and what was rolled. A stat block
+ * kept to the GM is not in what a player is sent, so it cannot be rolled from either.
+ */
+export async function rollFromStatBlock(
+  db: DbOrTx,
+  worldId: string,
+  userId: string,
+  entityId: string,
+  input: { expression: string; what: string; visibility?: 'gm' | 'player' },
+  audience: Audience,
+): Promise<RollLogEntry> {
+  const row = await getEntityRow(db, worldId, entityId, audience);
+  const type = await getEntityTypeRow(db, worldId, row.typeId);
+  const values = fieldValuesFor(type.fieldSchema, row.fields, audience);
+  const seen = fieldSchemaFor(type.fieldSchema, audience).some(
+    (field) => field.type === 'statBlock' && readStatBlock(values[field.key]) !== null,
+  );
+  if (!seen) throw notFound('Stat block');
+  return rollDiceExpression(
+    db,
+    worldId,
+    userId,
+    {
+      expression: input.expression,
+      visibility: input.visibility ?? 'player',
+      label: statBlockRollLabel(row.name, input.what),
+    },
+    true,
+  );
 }
 
 /**

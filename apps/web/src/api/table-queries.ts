@@ -9,6 +9,7 @@ import type {
   RollTableSummary,
   RollTableUpdateInput,
   RollToEntryInput,
+  StatBlockRollInput,
   TableQuestion,
   TableRollInput,
 } from '@atlas/shared';
@@ -98,11 +99,31 @@ export function usePlayerRoll(worldId: string) {
   });
 }
 
-export function useRollTable(worldId: string) {
+/**
+ * Rolls a table. A player's roll goes to their own route (it reads only what they can see); a
+ * "try" by the GM comes back without being logged, so the log is not asked again.
+ */
+export function useRollTable(worldId: string, asPlayer = false) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ tableId, ...input }: TableRollInput & { tableId: string }) =>
-      api<RollLogEntry>('POST', `/worlds/${worldId}/tables/${tableId}/roll`, input),
+      api<RollLogEntry>(
+        'POST',
+        `/worlds/${worldId}/tables/${tableId}/${asPlayer ? 'player-roll' : 'roll'}`,
+        input,
+      ),
+    onSuccess: (_entry, input) => {
+      if (!input.test) void qc.invalidateQueries({ queryKey: tableKeys.rolls(worldId) });
+    },
+  });
+}
+
+/** A player's roll from a stat block they can see: logged as theirs, labelled with the creature. */
+export function useStatBlockRoll(worldId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ entityId, ...input }: StatBlockRollInput & { entityId: string }) =>
+      api<RollLogEntry>('POST', `/worlds/${worldId}/entities/${entityId}/stat-roll`, input),
     onSuccess: () => void qc.invalidateQueries({ queryKey: tableKeys.rolls(worldId) }),
   });
 }

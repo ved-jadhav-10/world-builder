@@ -123,11 +123,21 @@ function Features({
 }
 
 /**
- * A stat block as the classic sheet: ruled in the app's colour, in the app's serif. For the GM the
- * attack bonuses, damage dice, hit dice, initiative, checks and saves are buttons that roll.
+ * A stat block as the classic sheet: ruled in the app's colour, in the app's serif. For the GM and
+ * for players the attack bonuses, damage dice, hit dice, initiative, checks and saves are buttons
+ * that roll.
  */
-export function StatBlockSheet({ block, name }: { block: StatBlock; name?: string }) {
-  const roller = useStatBlockRoller(name);
+export function StatBlockSheet({
+  block,
+  name,
+  entityId,
+}: {
+  block: StatBlock;
+  name?: string;
+  /** Which entry this is, so a player's roll can be named for it by the server. */
+  entityId?: string;
+}) {
+  const roller = useStatBlockRoller(name, entityId);
   const init = initiativeBonus(block);
   const pb = statBlockProficiency(block);
   const skills = block.skills
@@ -273,11 +283,28 @@ export function StatBlockSheet({ block, name }: { block: StatBlock; name?: strin
           {block.source}
         </p>
       ) : null}
-      {roller.enabled ? (
+      {roller.mode === 'gm' ? (
         <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
           <Dices className="size-3.5" /> Click a bonus or dice to roll it. Rolls go to the roll log
           for the GM only.
         </p>
+      ) : null}
+      {roller.mode === 'player' ? (
+        <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+          <p className="flex items-center gap-1">
+            <Dices className="size-3.5" /> Click a bonus or dice to roll it. The table sees your
+            roll in the roll log.
+          </p>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={roller.secret}
+              onChange={(event) => roller.setSecret(event.target.checked)}
+              className="size-3.5 accent-primary"
+            />
+            Only the GM sees my rolls
+          </label>
+        </div>
       ) : null}
     </article>
   );

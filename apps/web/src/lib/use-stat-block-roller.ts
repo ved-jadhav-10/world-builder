@@ -1,29 +1,41 @@
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { statBlockRollLabel } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
-import { useRollDice } from '@/api/table-queries';
+import { useRollDice, useStatBlockRoll } from '@/api/table-queries';
+import { rollerKind } from '@/lib/roll-helpers';
 import { useWorld } from '@/lib/world-context';
 
 /**
- * Rolls dice from a stat block. Only the GM and co-GMs can (the roll log is theirs), so for anyone
- * else the numbers stay plain text. The result shows as a short message and is kept in the roll log,
- * for the GM only, under a label that says what was rolled (the server keeps labels off any roll
- * the players can see, so a creature's name never reaches them).
+ * Rolls dice from a stat block. The GM and co-GMs roll into the roll log for themselves, under a
+ * label that says what was rolled (the server keeps labels off any GM roll the players can see,
+ * so a creature's name never reaches them). A player can roll from a stat block they were shown
+ * (so their own character, or a creature the GM shared): the roll goes to the table under their
+ * name, or to the GM alone if they tick the box. Anyone else sees plain numbers.
  */
-export function useStatBlockRoller(creature?: string) {
-  const { world, canEdit, audience } = useWorld();
-  const mutation = useRollDice(world.id);
-  const enabled = canEdit && audience === 'gm';
+export function useStatBlockRoller(creature?: string, entityId?: string) {
+  const { world, canEdit, audience, previewing } = useWorld();
+  const gmRoll = useRollDice(world.id);
+  const playerRoll = useStatBlockRoll(world.id);
+  const [secret, setSecret] = useState(false);
+  const kind = rollerKind({ role: world.role, audience, previewing, canEdit });
+  // A player's roll names its entry on the server, so it needs to know which entry this is.
+  const mode = kind === 'player' && !entityId ? null : kind;
   const roll = (expression: string, what?: string) => {
     const label = what ? statBlockRollLabel(creature, what) : undefined;
-    mutation.mutate(
-      { expression, visibility: 'gm', label },
-      {
-        onSuccess: (entry) =>
-          label ? toast(label, { description: entry.summary }) : toast(entry.summary),
-        onError: (error) => toast.error(errorMessage(error)),
-      },
-    );
+    const options = {
+      onSuccess: (entry: { summary: string }) =>
+        label ? toast(label, { description: entry.summary }) : toast(entry.summary),
+      onError: (error: unknown) => toast.error(errorMessage(error)),
+    };
+    if (mode === 'gm') {
+      gmRoll.mutate({ expression, visibility: 'gm', label }, options);
+    } else if (mode === 'player' && entityId) {
+      playerRoll.mutate(
+        { entityId, expression, what: what ?? expression, visibility: secret ? 'gm' : 'player' },
+        options,
+      );
+    }
   };
-  return { enabled, roll };
+  return { enabled: mode !== null, mode, roll, secret, setSecret };
 }

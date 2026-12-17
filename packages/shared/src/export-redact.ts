@@ -105,6 +105,8 @@ export function redactWorldExport(
         canSee(audience, image.visibility) &&
         (image.entityId === null || entityIds.has(image.entityId)),
     ),
+    // Currencies are not secret as such (like calendars), but one marked hidden stays with the GM.
+    ...(data.currencies ? { currencies: data.currencies.filter((c) => !c.hidden) } : {}),
     rollTables: data.rollTables.filter((table) => canSee(audience, table.visibility)),
     plotBoards: [],
     // A handout keeps only the ties to things this copy still holds; the manuscript is not in it.

@@ -596,6 +596,43 @@ describe('worldToMarkdown', () => {
     expect(readme).toContain('2 maps');
   });
 
+  it('writes the currencies, and mentions them in the overview, only when there are some', () => {
+    const none = byPath(worldToMarkdown(world()));
+    expect(none.has('aerth/Currencies.md')).toBe(false);
+    expect(none.get('aerth/README.md')).not.toContain('Currencies.md');
+    const files = byPath(
+      worldToMarkdown({
+        ...world(),
+        currencies: [
+          {
+            id: 'gold',
+            name: 'Gold',
+            rate: 1,
+            hidden: false,
+            units: [
+              { name: 'gold piece', abbreviation: 'gp', value: 1 },
+              { name: 'silver piece', abbreviation: 'sp', value: 0.1 },
+            ],
+          },
+          {
+            id: 'token',
+            name: 'Guild token',
+            rate: 25,
+            hidden: true,
+            units: [{ name: 'token', abbreviation: '', value: 1 }],
+          },
+        ],
+      }),
+    );
+    const note = files.get('aerth/Currencies.md')!;
+    expect(note).toContain('## Gold');
+    expect(note).toContain('- silver piece (sp): worth 0.1 of the main coin');
+    expect(note).toContain('- token: worth 1 of the main coin');
+    expect(note).toContain('## Guild token\n\nWorth 25 in the world');
+    expect(note).toContain('Hidden from players.');
+    expect(files.get('aerth/README.md')).toContain('**Currencies.md**');
+  });
+
   it('includes pictures only when their files are being included', () => {
     const without = byPath(worldToMarkdown(world()));
     expect(without.get('aerth/Codex/Character/Mira Vey.md')).not.toContain('## Gallery');

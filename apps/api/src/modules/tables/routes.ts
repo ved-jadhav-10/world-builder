@@ -2,8 +2,11 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
   TABLE_EXAMPLES,
   diceRollSchema,
+  entityRollParamsSchema,
   exampleParamsSchema,
   playerRollSchema,
+  playerTableRollSchema,
+  statBlockRollSchema,
   rollLogQuerySchema,
   rollParamsSchema,
   rollToEntrySchema,
@@ -35,6 +38,7 @@ import {
   listRolls,
   listTables,
   rollDiceExpression,
+  rollFromStatBlock,
   rollTableById,
   saveRollAsEntry,
   updateTable,
@@ -115,17 +119,21 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  // What a table asks before it is rolled (its ask: tokens), with the choices it offers.
+  // What a table asks before it is rolled (its ask: tokens), with the choices it offers. For a
+  // player only what they can see: a table shared with them, and the tables it chains to that
+  // they can also see.
   app.get(
     '/tables/:id/questions',
     {
-      onRequest: [requireRole('editor'), requireAudience('gm')],
+      onRequest: [requireRole('player'), requireAudience('gm', 'player')],
       schema: { params: tableParamsSchema },
     },
-    async (request) => getTableQuestions(db, currentWorldId(request), request.params.id),
+    async (request) =>
+      getTableQuestions(db, currentWorldId(request), request.params.id, currentAudience(request)),
   );
 
-  // Rolling is the GM's. The result goes in the log, and the GM chooses whether the table sees it.
+  // Rolling a table is the GM's (and co-GMs'). The result goes in the log, and the GM chooses
+  // whether the table sees it. With `test` it is only tried: shown, never logged or announced.
   app.post(
     '/tables/:id/roll',
     {
@@ -141,6 +149,35 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
         currentUser(request).id,
         request.params.id,
         request.body,
+      );
+      if (request.body.test) return roll;
+      postRollShared(db, worldId, roll);
+      announceRoll(worldId, roll);
+      return roll;
+    },
+  );
+
+  // A player rolls a table that is shared with them. The roll is theirs in the log, shown to the
+  // table unless they keep it to the GM, and it reads only what a player can see: a chain into a
+  // table kept from them shows a neutral note, and entries are picked from the visible ones. Only
+  // the player audience, as for dice: readers and commenters have no part in the game, and a GM
+  // previewing as a player is refused by the role guard.
+  app.post(
+    '/tables/:id/player-roll',
+    {
+      onRequest: [requireRole('player'), requireAudience('player')],
+      config: limits.playerRoll,
+      schema: { params: tableParamsSchema, body: playerTableRollSchema },
+    },
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const roll = await rollTableById(
+        db,
+        worldId,
+        currentUser(request).id,
+        request.params.id,
+        request.body,
+        currentAudience(request),
       );
       postRollShared(db, worldId, roll);
       announceRoll(worldId, roll);
@@ -172,12 +209,38 @@ export const tableRoutes: FastifyPluginAsyncZod = async (app) => {
     '/dice/player-roll',
     {
       onRequest: [requireRole('player'), requireAudience('player')],
-      config: limits.roll,
+      config: limits.playerRoll,
       schema: { body: playerRollSchema },
     },
     async (request) => {
       const worldId = currentWorldId(request);
       const roll = await rollDiceExpression(db, worldId, currentUser(request).id, request.body);
+      postRollShared(db, worldId, roll);
+      announceRoll(worldId, roll);
+      return roll;
+    },
+  );
+
+  // A player rolls from the stat block of an entry they can see (their character, or a creature
+  // the GM shared). The label is built here from the entry's own name, so it can only name what the
+  // player was shown; a stat block kept to the GM is not theirs to roll from. Same guards as above.
+  app.post(
+    '/entities/:entityId/stat-roll',
+    {
+      onRequest: [requireRole('player'), requireAudience('player')],
+      config: limits.playerRoll,
+      schema: { params: entityRollParamsSchema, body: statBlockRollSchema },
+    },
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const roll = await rollFromStatBlock(
+        db,
+        worldId,
+        currentUser(request).id,
+        request.params.entityId,
+        request.body,
+        currentAudience(request),
+      );
       postRollShared(db, worldId, roll);
       announceRoll(worldId, roll);
       return roll;

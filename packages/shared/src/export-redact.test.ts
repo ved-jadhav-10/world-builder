@@ -233,3 +233,24 @@ describe('redactWorldExport and GM-only fields', () => {
     expect(wares[1]!.entityId).toBeUndefined();
   });
 });
+
+describe('redactWorldExport: currencies', () => {
+  const coin = (id: string, hidden: boolean) => ({
+    id,
+    name: id,
+    rate: 1,
+    hidden,
+    units: [{ name: id, abbreviation: '', value: 1 }],
+  });
+  const data = { ...base, currencies: [coin('gold', false), coin('token', true)] } as WorldExport;
+
+  it('leaves hidden currencies out of every audience copy', () => {
+    for (const audience of ['player', 'reader', 'public'] as const) {
+      expect(redactWorldExport(data, audience).currencies?.map((c) => c.id)).toEqual(['gold']);
+    }
+  });
+
+  it('copes with an export made before currencies were included', () => {
+    expect(redactWorldExport(base, 'player').currencies).toBeUndefined();
+  });
+});

@@ -18,6 +18,7 @@ import {
   rowRanges,
   tableFinder,
   totalWeight,
+  UNSEEN_TABLE_NOTE,
   type RollOptions,
   type TableLike,
   type TableRollResult,
@@ -116,6 +117,51 @@ describe('rollTable', () => {
     const out = rollTable(links[0]!, picks(0), tableFinder(links));
     expect(out.ok).toBe(true);
     if (out.ok) expect(out.result.result.length).toBeLessThan(40);
+  });
+});
+
+describe('rolling when some tables are unseen', () => {
+  const secret = table('s', 'Secret plots', [1, 'The duke did it']);
+  const omens = table('o', 'Omens', [1, 'A whisper: {{Secret plots}}']);
+  // The roller's finder only knows the tables they may see.
+  const find = tableFinder([omens]);
+
+  it('shows a neutral note for a chain into a table the roller cannot see', () => {
+    const out = rollTable(omens, picks(0), find, [], { neutralUnseen: true });
+    expect(out.ok && out.result.result).toBe('A whisper: (nothing comes up)');
+    expect(out.ok && out.result.inline).toEqual([
+      { kind: 'none', source: '{{Secret plots}}', reason: UNSEEN_TABLE_NOTE },
+    ]);
+    expect(JSON.stringify(out)).not.toContain('duke');
+  });
+
+  it('reads the same for a table that does not exist', () => {
+    const typo = table('t', 'Typos', [1, 'A whisper: {{Nowhere}}']);
+    const hidden = rollTable(omens, picks(0), find, [], { neutralUnseen: true });
+    const missing = rollTable(typo, picks(0), tableFinder([typo]), [], { neutralUnseen: true });
+    expect(hidden.ok && missing.ok && hidden.result.result).toBe(
+      missing.ok && missing.result.result,
+    );
+  });
+
+  it('without the option a missing chain is still reported as an error to the GM', () => {
+    const out = rollTable(omens, picks(0), find);
+    expect(out.ok && out.result.inline[0]).toMatchObject({ kind: 'missing' });
+    const gm = rollTable(omens, picks(0), tableFinder([omens, secret]));
+    expect(gm.ok && gm.result.result).toBe('A whisper: The duke did it');
+  });
+
+  it('does not name or copy an unseen table for a name list or a question', () => {
+    const names = table('n', 'Names', [1, '{{name: Secret plots}}']);
+    const out = rollTable(names, picks(0), tableFinder([names]), [], { neutralUnseen: true });
+    expect(out.ok && out.result.inline[0]).toMatchObject({
+      kind: 'missing',
+      reason: UNSEEN_TABLE_NOTE,
+    });
+    const asking = table('a', 'Asking', [1, '{{ask: Who | Secret plots}}{{$Who}}']);
+    expect(collectQuestions(asking, tableFinder([asking]))).toEqual([
+      { name: 'Who', choices: ['Secret plots'] },
+    ]);
   });
 });
 

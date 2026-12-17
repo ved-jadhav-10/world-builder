@@ -36,3 +36,20 @@ export function defaultSaveType(types: readonly EntityType[]): string {
 
 /** A link inside the world to an entry a roll picked. */
 export const entryLink = (base: string, entryId: string): string => `${base}/e/${entryId}`;
+
+/**
+ * Who is rolling here: the GM (owner or co-GM, in their own view), a player (really one, not a GM
+ * previewing), or nobody. Readers and commenters read the roll log but do not roll, and a preview
+ * cannot change anything.
+ */
+export function rollerKind(args: {
+  role: string;
+  audience: string;
+  previewing: boolean;
+  canEdit: boolean;
+}): 'gm' | 'player' | null {
+  if (args.previewing) return null;
+  if (args.canEdit && args.audience === 'gm') return 'gm';
+  if (args.role === 'player' && args.audience === 'player') return 'player';
+  return null;
+}
