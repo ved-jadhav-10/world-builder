@@ -33,6 +33,30 @@ describe('what each live hint asks for again', () => {
     expect(stale(['entities', 'another-world', 'one', 'e1'])).toBe(false);
   });
 
+  it('asks for everything in the world, and only this world, when today moves', () => {
+    const { qc, stale } = cacheWith([
+      ['entities', W, 'one', 'e1'],
+      ['entity-types', W],
+      ['calendar', W],
+      ['search', W, 'duke'],
+      ['graph', W],
+      ['entities', 'another-world', 'one', 'e1'],
+      ['session'],
+    ]);
+    refresh(qc, W, 'today');
+    for (const key of [
+      ['entities', W, 'one', 'e1'],
+      ['entity-types', W],
+      ['calendar', W],
+      ['search', W, 'duke'],
+      ['graph', W],
+    ]) {
+      expect(stale(key)).toBe(true);
+    }
+    expect(stale(['entities', 'another-world', 'one', 'e1'])).toBe(false);
+    expect(stale(['session'])).toBe(false);
+  });
+
   it('asks for the open notification list and the unread count on a notifications hint', () => {
     const { qc, stale } = cacheWith([
       [...notificationKey(W), 'pages'],

@@ -10,7 +10,7 @@ import {
   suggestFieldMapping,
   typeMoveNotices,
 } from './field-move';
-import { resolveSpoilerBlocks, stripSecretBlocks } from './secret-blocks';
+import { resolveSpoilerBlocks, stripSecretBlocks, unwrapSpoilerBlocks } from './secret-blocks';
 import type { FieldDefinition } from './schemas/entity-type';
 
 const f = (
@@ -355,5 +355,53 @@ describe('remapChangedFields', () => {
     });
     expect(r.fields).toEqual({ years: null, open: 'x' });
     expect(r.dropped).toBe(0);
+  });
+});
+
+describe('fields held back until an in-world day', () => {
+  const held = f('plan', 'text', { revealDay: 100 });
+  const plain = f('plan', 'text');
+  it('count as exposed when the target opens on an earlier day or none', () => {
+    expect(exposesValue(held, plain)).toBe(true);
+    expect(exposesValue(held, f('x', 'text', { revealDay: 50 }))).toBe(true);
+    expect(exposesValue(held, f('x', 'text', { revealDay: 100 }))).toBe(false);
+    expect(exposesValue(held, f('x', 'text', { revealDay: 200 }))).toBe(false);
+    expect(exposesValue(held, f('x', 'text', { gmOnly: true }))).toBe(false);
+    expect(exposesValue(plain, held)).toBe(false);
+    expect(exposedFieldKeys([held], [plain], { plan: 'plan' })).toEqual(['plan']);
+  });
+
+  it('wait for their day in the note of left-out values', () => {
+    const { leftOut } = remapFieldValues({
+      source: [held],
+      target: [],
+      mapping: {},
+      values: { plan: 'Flee at dawn' },
+    });
+    const note = appendLeftOutNote({ type: 'doc', content: [] }, leftOut, 'Character')!;
+    // A player before the day gets none of it; from the day on, the words only.
+    expect(JSON.stringify(unwrapSpoilerBlocks(note, 99))).not.toContain('Flee at dawn');
+    expect(JSON.stringify(unwrapSpoilerBlocks(note, null))).not.toContain('Flee at dawn');
+    const after = JSON.stringify(unwrapSpoilerBlocks(note, 100));
+    expect(after).toContain('Plan: Flee at dawn');
+    expect(after).not.toMatch(/revealDay|spoilerBlock/);
+  });
+
+  it('wait for a chapter and a day together when the old field had both', () => {
+    const both = f('plan', 'text', { revealChapterId: 'ch3', revealDay: 100 });
+    const { leftOut } = remapFieldValues({
+      source: [both],
+      target: [],
+      mapping: {},
+      values: { plan: 'Flee at dawn' },
+    });
+    const note = appendLeftOutNote(null, leftOut, 'Character')!;
+    const seen = (chapter: boolean, today: number) =>
+      JSON.stringify(
+        resolveSpoilerBlocks(note, (id, day) => (day === null ? chapter : today >= day)),
+      );
+    expect(seen(true, 99)).not.toContain('Flee at dawn');
+    expect(seen(false, 100)).not.toContain('Flee at dawn');
+    expect(seen(true, 100)).toContain('Flee at dawn');
   });
 });

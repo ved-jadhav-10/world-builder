@@ -73,6 +73,11 @@ const everything = doc(
     attrs: { chapterId: '11111111-1111-4111-8111-111111111111' },
     content: [p(t('Held back until a chapter'))],
   },
+  {
+    type: 'spoilerBlock',
+    attrs: { chapterId: '', revealDay: 450 },
+    content: [p(t('Held back until an in-world date'))],
+  },
   { type: 'mapEmbed', attrs: { mapId: '22222222-2222-4222-8222-222222222222' } },
   { type: 'tableRoll', attrs: { tableId: '33333333-3333-4333-8333-333333333333' } },
   { type: 'timelineEmbed', attrs: { typeId: '' } },
@@ -102,6 +107,7 @@ describe('writeRichText and readRichText', () => {
       target: '_blank',
     });
     expect(JSON.stringify(read)).toContain('"chapterId":"11111111-1111-4111-8111-111111111111"');
+    expect(JSON.stringify(read)).toContain('"revealDay":450');
     expect(JSON.stringify(read)).toContain('"level":2');
   });
 

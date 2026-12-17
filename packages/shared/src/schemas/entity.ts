@@ -39,6 +39,8 @@ export const entityCreateSchema = z
     scopeBookIds: scopeSchema.default([]),
     /** Hidden from wiki readers until this chapter (or scene) of the manuscript; see wiki.ts. */
     revealNodeId: idSchema.nullable().default(null),
+    /** Hidden from players and readers until the world's "today" reaches this day (M100). */
+    revealDay: dayNumberSchema.nullable().default(null),
   })
   .refine(entityDateRange, dateRangeIssue);
 export type EntityCreateInput = z.input<typeof entityCreateSchema>;
@@ -55,6 +57,12 @@ export const entityUpdateSchema = z
     endDay: dayNumberSchema.nullable().optional(),
     scopeBookIds: scopeSchema.optional(),
     revealNodeId: idSchema.nullable().optional(),
+    revealDay: dayNumberSchema.nullable().optional(),
+    /** GM-only fields shown to players for this entry; keys of fields the type marks GM-only. */
+    revealedFields: z
+      .array(z.string().regex(/^[a-z][a-z0-9_]{0,47}$/))
+      .max(60)
+      .optional(),
   })
   .refine(entityDateRange, dateRangeIssue);
 export type EntityUpdateInput = z.input<typeof entityUpdateSchema>;

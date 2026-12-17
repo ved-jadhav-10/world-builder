@@ -52,14 +52,22 @@ const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 /**
  * Would a value move into a field that shows it to more people, or sooner, than where it is now?
  * A GM-only field going into one everyone can see does, and so does a field held back until a
- * chapter going into one that is not held back until that same chapter. (A field that is GM only
- * after the move shows it to no one, so it never does.)
+ * chapter going into one that is not held back until that same chapter, or a field held back until
+ * a day going into one that opens on an earlier day or none. (A field that is GM only after the
+ * move shows it to no one, so it never does.)
  */
 export function exposesValue(field: FieldDefinition, targetField: FieldDefinition): boolean {
   if (isGmOnlyField(targetField)) return false;
   if (isGmOnlyField(field)) return true;
+  if (
+    field.revealChapterId !== undefined &&
+    field.revealChapterId !== targetField.revealChapterId
+  ) {
+    return true;
+  }
   return (
-    field.revealChapterId !== undefined && field.revealChapterId !== targetField.revealChapterId
+    field.revealDay !== undefined &&
+    (targetField.revealDay === undefined || targetField.revealDay < field.revealDay)
   );
 }
 
@@ -200,6 +208,8 @@ export interface LeftOutValue {
   gmOnly: boolean;
   /** The chapter the old field waited for on the reader wiki: the note then waits for it too. */
   revealChapterId?: string;
+  /** The in-world day the old field waited for: the note then waits for it too. */
+  revealDay?: number;
   /** The value in words (for a value that partly fitted: only the part that did not). */
   text: string;
   reason: LeftOutReason;
@@ -233,6 +243,7 @@ export function remapFieldValues(input: {
       label: field.label,
       gmOnly: Boolean(field.gmOnly),
       ...(field.revealChapterId ? { revealChapterId: field.revealChapterId } : {}),
+      ...(field.revealDay !== undefined ? { revealDay: field.revealDay } : {}),
       text: describeFieldValue(value),
       reason,
     });
@@ -294,17 +305,24 @@ export function appendLeftOutNote(
   const kept = leftOut.filter((item) => item.text !== '');
   if (kept.length === 0) return body;
   const secret = kept.filter((item) => item.gmOnly);
-  const held = kept.filter((item) => !item.gmOnly && item.revealChapterId);
-  const visible = kept.filter((item) => !item.gmOnly && !item.revealChapterId);
+  const isHeld = (item: LeftOutValue) =>
+    Boolean(item.revealChapterId) || item.revealDay !== undefined;
+  const held = kept.filter((item) => !item.gmOnly && isHeld(item));
+  const visible = kept.filter((item) => !item.gmOnly && !isHeld(item));
   const title = `Left over from ${oldTypeName}`;
   const added: unknown[] = [];
   if (visible.length > 0) added.push(heading(title), bullets(visible));
-  for (const chapterId of new Set(held.map((item) => item.revealChapterId))) {
-    added.push({
-      type: SPOILER_BLOCK_NODE,
-      attrs: { chapterId },
-      content: [heading(title), bullets(held.filter((item) => item.revealChapterId === chapterId))],
-    });
+  // One block per place a value waits for: a chapter, a day, or both (a day inside a chapter).
+  const waits = (item: LeftOutValue) => `${item.revealChapterId ?? ''}|${item.revealDay ?? ''}`;
+  for (const key of new Set(held.map(waits))) {
+    const group = held.filter((item) => waits(item) === key);
+    const { revealChapterId: chapterId, revealDay } = group[0]!;
+    let content: unknown[] = [heading(title), bullets(group)];
+    if (revealDay !== undefined) {
+      content = [{ type: SPOILER_BLOCK_NODE, attrs: { chapterId: '', revealDay }, content }];
+    }
+    if (chapterId) added.push({ type: SPOILER_BLOCK_NODE, attrs: { chapterId }, content });
+    else added.push(...content);
   }
   if (secret.length > 0) {
     added.push({

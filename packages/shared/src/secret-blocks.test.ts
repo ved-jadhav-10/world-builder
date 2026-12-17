@@ -96,7 +96,7 @@ describe('spoiler blocks', () => {
   });
 
   it('unwraps every block for players and exports, keeping the words but not the chapter', () => {
-    const out = json(unwrapSpoilerBlocks(doc(p('Open'), spoiler('c1', p('Later')))));
+    const out = json(unwrapSpoilerBlocks(doc(p('Open'), spoiler('c1', p('Later'))), null));
     expect(out).toContain('Later');
     expect(out).not.toContain('spoilerBlock');
     expect(out).not.toContain('c1');

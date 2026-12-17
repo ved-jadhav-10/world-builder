@@ -34,7 +34,8 @@ function splitDefinition(stored: StoredDefinition): {
   return { definition, currencies };
 }
 
-async function getToday(db: DbOrTx, worldId: string): Promise<number | null> {
+/** The world's "today" as a day number, or null while the GM has not set one. */
+export async function getToday(db: DbOrTx, worldId: string): Promise<number | null> {
   const [row] = await db
     .select({ today: worlds.currentDay })
     .from(worlds)

@@ -13,6 +13,7 @@ import type { DbOrTx } from '../../db/client';
 import { manuscriptNodes, progressions, relationships, relationshipTypes } from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
 import { visibleTo } from '../../lib/visibility';
+import { getToday } from '../calendar/service';
 import { getEntityRow } from '../entities/service';
 import { withVisibleWareLinks } from '../entities/ware-links';
 import { getEntityTypeRow } from '../entity-types/service';
@@ -143,6 +144,10 @@ export async function listProgressions(
   if (audience === 'gm') return list;
   // A change to a GM-only field would give the field away, so it is left out for everyone else.
   const { fieldSchema } = await getEntityTypeRow(db, worldId, entity.typeId);
+  const access = {
+    today: await getToday(db, worldId),
+    revealed: audience === 'player' ? entity.revealedFields : [],
+  };
   return Promise.all(
     list.map(async (item) =>
       item.changes.fields
@@ -154,7 +159,7 @@ export async function listProgressions(
                 db,
                 worldId,
                 fieldSchema,
-                fieldValuesFor(fieldSchema, item.changes.fields, audience),
+                fieldValuesFor(fieldSchema, item.changes.fields, audience, access),
                 audience,
               ),
             },

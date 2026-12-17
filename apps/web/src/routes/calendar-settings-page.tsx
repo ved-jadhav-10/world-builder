@@ -707,7 +707,7 @@ function OtherCalendars() {
     <div className="space-y-6">
       <Section
         title="Today in your world"
-        hint="Set what day it is now in the story, and the timeline lists what is coming up: events ahead and the yearly return of past dates, like birthdays."
+        hint="Set what day it is now in the story, and the timeline lists what is coming up: events ahead and the yearly return of past dates, like birthdays. It is also what your players see by: entries, article blocks and fields you set to appear on a date open for them once today reaches it."
       >
         {canEdit ? (
           <DateField

@@ -5,7 +5,7 @@ import {
   deriveSearchText,
   exposedFieldKeys,
   hasFieldValue,
-  gmOnlyFieldKeys,
+  searchHiddenFieldKeys,
   mappingProblem,
   remapChangedFields,
   remapFieldValues,
@@ -158,7 +158,7 @@ export async function moveEntities(
   // A new type shows in the feed of whoever sees these entries.
   noteVisibleChange(...rows.map((row) => row.visibility));
 
-  const hidden = gmOnlyFieldKeys(target.fieldSchema);
+  const hidden = searchHiddenFieldKeys(target.fieldSchema);
   for (const { row } of plan) await keepBeforeMove(db, worldId, row.id, userId, target.name);
   for (const { row, fields, body } of plan) {
     await db
@@ -167,6 +167,8 @@ export async function moveEntities(
         typeId: target.id,
         fields,
         body,
+        // The new type's fields are not the old ones: nothing shown to players carries over.
+        revealedFields: [],
         searchText: deriveSearchText(
           { name: row.name, aliases: row.aliases, summary: row.summary, body, fields },
           hidden,

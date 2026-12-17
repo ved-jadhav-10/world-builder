@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Audience } from './audience';
 import { encounterSchema, readEncounter } from './encounter';
+import { isRevealedByDay } from './reveal-day';
 import { idSchema } from './schemas/common';
 import { readStatBlock, statBlockSchema, statBlockSummary } from './stat-block';
 import type { FieldDefinition } from './schemas/entity-type';
@@ -222,17 +223,82 @@ export function gmOnlyFieldKeys(fieldSchema: readonly FieldDefinition[]): string
 }
 
 /**
- * The field definitions an audience is told about: everyone but the GM misses the GM-only ones,
- * and no one but the GM is told which chapter of the manuscript a field waits for.
+ * The keys of fields whose words must not be in an entry's search text: the GM's own, and the
+ * ones that wait for an in-world date. Search text is the same for every audience and is stored,
+ * so a value that is hidden now but shown later cannot be in it (the GM still finds the entry by
+ * its name, summary and every other field).
+ */
+export function searchHiddenFieldKeys(fieldSchema: readonly FieldDefinition[]): string[] {
+  return fieldSchema
+    .filter((field) => isGmOnlyField(field) || field.revealDay !== undefined)
+    .map((field) => field.key);
+}
+
+/** What decides whether a field shows to someone who is not the GM. */
+export interface FieldAccess {
+  /**
+   * The day it is now for them: the world's "today" at the table, or the day the reader has
+   * reached on the wiki. Missing or null means there is none, and a field that waits for a day
+   * stays hidden.
+   */
+  today?: number | null;
+  /** GM-only fields the GM has shown to players on this entry. Used for a player, nobody else. */
+  revealed?: readonly string[];
+}
+
+/**
+ * May this audience see the field (its name and its value)? The GM sees every field. An
+ * encounter and a GM-only field stay the GM's, except that a GM-only field the GM has shown on
+ * this entry opens up to a player. A field that waits for a day opens when that day has come.
+ */
+export function isFieldShown(
+  field: FieldDefinition,
+  audience: Audience,
+  access: FieldAccess = {},
+): boolean {
+  if (audience === 'gm') return true;
+  if (field.type === 'encounter') return false;
+  if (field.gmOnly === true) {
+    if (audience !== 'player' || !access.revealed?.includes(field.key)) return false;
+  }
+  return isRevealedByDay(field.revealDay, access.today);
+}
+
+/**
+ * The field definitions an audience is told about: everyone but the GM misses the GM-only ones
+ * and the ones still waiting for a day, and no one but the GM is told which chapter of the
+ * manuscript, or which day, a field waits for. A GM-only field shown on one entry is not here (it
+ * is a type-wide list); see `shownGmOnlyFields`.
  */
 export function fieldSchemaFor(
   fieldSchema: readonly FieldDefinition[],
   audience: Audience,
+  access: Pick<FieldAccess, 'today'> = {},
 ): FieldDefinition[] {
   if (audience === 'gm') return [...fieldSchema];
   return fieldSchema
-    .filter((field) => !isGmOnlyField(field))
-    .map(({ revealChapterId: _chapter, ...field }) => field);
+    .filter((field) => isFieldShown(field, audience, access))
+    .map(({ revealChapterId: _chapter, revealDay: _day, ...field }) => field);
+}
+
+/**
+ * The definitions of GM-only fields the GM has shown to a player on one entry, so the player's
+ * page can draw them (the type's own list leaves them out). They come without the GM-only flag
+ * and without anything that points into the author's manuscript or calendar.
+ */
+export function shownGmOnlyFields(
+  fieldSchema: readonly FieldDefinition[],
+  audience: Audience,
+  revealed: readonly string[],
+  access: Pick<FieldAccess, 'today'> = {},
+): FieldDefinition[] {
+  // Fields shown at the table are for players only; the GM's own list already holds them.
+  if (audience !== 'player' || revealed.length === 0) return [];
+  return fieldSchema
+    .filter(
+      (field) => field.gmOnly === true && isFieldShown(field, 'player', { ...access, revealed }),
+    )
+    .map(({ revealChapterId: _chapter, revealDay: _day, gmOnly: _gmOnly, ...field }) => field);
 }
 
 /**
@@ -257,14 +323,20 @@ export function withoutFieldKeys(
   return Object.fromEntries(Object.entries(values).filter(([key]) => !keys.has(key)));
 }
 
-/** Field values without the GM-only ones, for anyone but the GM. */
+/**
+ * Field values without the ones this audience may not see: the GM-only ones (except those shown
+ * on this entry to a player) and the ones still waiting for a day.
+ */
 export function fieldValuesFor(
   fieldSchema: readonly FieldDefinition[],
   values: Record<string, unknown>,
   audience: Audience,
+  access: FieldAccess = {},
 ): Record<string, unknown> {
   if (audience === 'gm') return values;
-  const hidden = new Set(gmOnlyFieldKeys(fieldSchema));
+  const hidden = new Set(
+    fieldSchema.filter((field) => !isFieldShown(field, audience, access)).map((f) => f.key),
+  );
   if (hidden.size === 0) return values;
   return Object.fromEntries(Object.entries(values).filter(([key]) => !hidden.has(key)));
 }

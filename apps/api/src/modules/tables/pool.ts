@@ -3,6 +3,7 @@ import {
   describeFieldValue,
   fieldSchemaFor,
   fieldValuesFor,
+  shownGmOnlyFields,
   type Audience,
   type EntryPool,
   type EntryRecord,
@@ -10,6 +11,7 @@ import {
 import type { DbOrTx } from '../../db/client';
 import { entities, entityTags, entityTypes, tags } from '../../db/schema';
 import { visibleTo } from '../../lib/visibility';
+import { getToday } from '../calendar/service';
 
 /** A generator reads at most this many entries; a bigger world is read in name order. */
 export const MAX_POOL_ENTRIES = 5000;
@@ -54,6 +56,7 @@ export async function loadEntryPool(
       typeId: entities.typeId,
       name: entities.name,
       fields: entities.fields,
+      revealedFields: entities.revealedFields,
     })
     .from(entities)
     .where(
@@ -88,13 +91,20 @@ export async function loadEntryPool(
     }
   }
 
+  const today = audience === 'gm' ? null : await getToday(db, worldId);
   const entries: EntryRecord[] = [];
   for (const row of rows) {
     const type = typeById.get(row.typeId);
     if (!type) continue;
-    const values = fieldValuesFor(type.fieldSchema, row.fields, audience);
+    // Fields that wait for a day are read by the world's today; GM-only fields the GM showed on
+    // this entry count for a player.
+    const access = { today, revealed: row.revealedFields };
+    const values = fieldValuesFor(type.fieldSchema, row.fields, audience, access);
     const fields: Record<string, string[]> = {};
-    for (const field of fieldSchemaFor(type.fieldSchema, audience)) {
+    for (const field of [
+      ...fieldSchemaFor(type.fieldSchema, audience, access),
+      ...shownGmOnlyFields(type.fieldSchema, audience, row.revealedFields, access),
+    ]) {
       const held = valuesOf(values[field.key]);
       if (held.length === 0) continue;
       fields[norm(field.label)] = held;

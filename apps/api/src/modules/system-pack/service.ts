@@ -340,6 +340,7 @@ export async function addSrdMonsters(
       endDay: null,
       scopeBookIds: [],
       revealNodeId: null,
+      revealDay: null,
     });
     names.set(name.toLowerCase(), created.id);
     result.added.push({ key: monster.key, name, entityId: created.id });

@@ -23,6 +23,7 @@ import {
 } from '@/api/queries';
 import { useSystemPack } from '@/api/system-pack-queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { DateField } from '@/components/date-field';
 import { EntityIcon } from '@/components/entity-icon';
 import { ENTITY_ICONS } from '@/lib/entity-icons';
 import { Button } from '@/components/ui/button';
@@ -57,6 +58,8 @@ interface FieldDraft {
   gmOnly: boolean;
   /** The chapter the reader wiki waits for before showing this field; empty for none. */
   revealChapterId: string;
+  /** The in-world day players wait for before they see this field; null for none. */
+  revealDay: number | null;
 }
 
 const toDraft = (field: FieldDefinition): FieldDraft => ({
@@ -66,6 +69,7 @@ const toDraft = (field: FieldDefinition): FieldDraft => ({
   options: field.options?.join(', ') ?? '',
   gmOnly: field.gmOnly === true,
   revealChapterId: field.revealChapterId ?? '',
+  revealDay: field.revealDay ?? null,
 });
 
 /** Turns drafts into a field schema; new fields get keys derived from their labels. */
@@ -91,6 +95,7 @@ function buildFieldSchema(drafts: FieldDraft[]): FieldDefinition[] {
       ...(needsOptions ? { options } : {}),
       ...(draft.gmOnly ? { gmOnly: true } : {}),
       ...(draft.revealChapterId ? { revealChapterId: draft.revealChapterId } : {}),
+      ...(draft.revealDay !== null ? { revealDay: draft.revealDay } : {}),
     };
   });
 }
@@ -338,6 +343,19 @@ function TypeEditor({
                 />
                 GM only (players and readers never see this field)
               </label>
+              <div className="mt-2 space-y-1 text-[13px] text-muted-foreground">
+                <p>Show to players from</p>
+                <DateField
+                  label={`Show ${field.label || 'this field'} to players from`}
+                  value={field.revealDay}
+                  onChange={(day) => patchField(index, { revealDay: day })}
+                />
+                <p className="text-xs">
+                  {field.revealDay === null
+                    ? 'No date: players see it as soon as the field is not GM-only.'
+                    : 'Players and readers do not see the field, or its name, until the world’s “today” reaches that date. On the public wiki it appears once the reader’s chapter reaches it.'}
+                </p>
+              </div>
               {chapters.length > 0 || field.revealChapterId ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
                   <label htmlFor={`reveal-${index}`}>On the reader wiki</label>
@@ -384,6 +402,7 @@ function TypeEditor({
                 options: '',
                 gmOnly: false,
                 revealChapterId: '',
+                revealDay: null,
               },
             ])
           }

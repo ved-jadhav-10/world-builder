@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { dayNumberSchema } from './calendar';
 import { colorSchema, iconSchema, idSchema } from './common';
 
 export const FIELD_TYPES = [
@@ -58,6 +59,12 @@ export const fieldDefinitionSchema = z
      * back, and never see the chapter id, which points into the author's manuscript.
      */
     revealChapterId: idSchema.optional(),
+    /**
+     * An in-world day (M100). Players and readers inside the app are not shown this field (value
+     * or name) until the world's "today" reaches it, and the public wiki leaves it out until the
+     * reader's chapter has. The GM always sees it.
+     */
+    revealDay: dayNumberSchema.optional(),
   })
   .superRefine((field, ctx) => {
     const needsOptions = field.type === 'select' || field.type === 'multi_select';

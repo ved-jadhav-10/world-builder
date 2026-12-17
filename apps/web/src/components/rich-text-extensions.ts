@@ -23,8 +23,9 @@ export const SecretBlock = Node.create({
 });
 
 /**
- * A part of an article the reader wiki holds back until the reader has read a chapter. Inside the
- * app it is ordinary content; the wiki's server resolves it and never sends the chapter.
+ * A part of an article held back until the reader has read a chapter (the wiki), or until an
+ * in-world date (players inside the app as well as the wiki). The server resolves it before anyone
+ * but the GM is sent the article, and never sends the chapter or the day.
  */
 export const SpoilerBlock = Node.create({
   name: SPOILER_BLOCK_NODE,
@@ -36,6 +37,18 @@ export const SpoilerBlock = Node.create({
       default: '',
       parseHTML: (element) => element.getAttribute('data-chapter-id') ?? '',
       renderHTML: (attributes) => ({ 'data-chapter-id': String(attributes.chapterId ?? '') }),
+    },
+    // An in-world day (a number) instead of a chapter; null when the block waits for a chapter.
+    revealDay: {
+      default: null,
+      parseHTML: (element) => {
+        const value = element.getAttribute('data-reveal-day');
+        return value === null || value === '' || Number.isNaN(Number(value)) ? null : Number(value);
+      },
+      renderHTML: (attributes) =>
+        attributes.revealDay === null || attributes.revealDay === undefined
+          ? {}
+          : { 'data-reveal-day': String(attributes.revealDay) },
     },
   }),
   parseHTML: () => [{ tag: 'div[data-spoiler-block]' }],

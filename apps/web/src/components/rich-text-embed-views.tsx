@@ -11,6 +11,7 @@ import {
   chapterLabel,
   conditionOf,
   spoilerChapterId,
+  spoilerRevealDay,
   wikiChapters,
   type RollLogEntry,
 } from '@atlas/shared';
@@ -20,6 +21,7 @@ import { useVariables } from '@/api/variable-queries';
 import { useTimeline } from '@/api/timeline-queries';
 import { useAskingRoll } from '@/components/use-asking-roll';
 import { RollResult } from '@/components/roll-panel';
+import { DateField } from '@/components/date-field';
 import { Button } from '@/components/ui/button';
 import { Input, NativeSelect } from '@/components/ui/inputs';
 import { conditionState, unknownNote, valuesFromVariables } from '@/lib/conditions-ui';
@@ -37,9 +39,11 @@ function useIsEditable(editor: NodeViewProps['editor']): boolean {
 }
 
 /**
- * A "reveal after chapter" block. While writing it is labelled and has a chapter picker; to
- * anyone just reading (players, readers) it is plain content, since only the reader wiki holds
- * it back.
+ * A "reveal after chapter" or "reveal on a date" block. While writing it is labelled and has a
+ * chapter or date picker; to anyone just reading (players, readers) it is plain content, since the
+ * server has already decided: the reader wiki holds a chapter block back, and the server holds a
+ * date block back from players and readers until the world's today (or the wiki reader's date)
+ * reaches it.
  */
 export function SpoilerBlockView(props: NodeViewProps) {
   const editable = useIsEditable(props.editor);
@@ -55,14 +59,19 @@ export function SpoilerBlockView(props: NodeViewProps) {
 
 function SpoilerBlockEditView({ node, updateAttributes }: NodeViewProps) {
   const { tree } = useManuscriptTree();
+  const dates = useDates();
   const chapters = useMemo(() => wikiChapters(tree.nodes), [tree.nodes]);
   const chapterId = spoilerChapterId(node);
+  const revealDay = spoilerRevealDay(node);
+  const byDate = revealDay !== null;
   const chosen = chapters.find((chapter) => chapter.id === chapterId);
-  const label = chosen
-    ? `Revealed on the wiki after ${chapterLabel(chosen, true)}`
-    : chapterId
-      ? 'Its chapter is gone: hidden on the wiki until the whole story'
-      : 'Choose a chapter: until then it is hidden on the wiki';
+  const label = byDate
+    ? `Shown from ${dates.date(revealDay)} (players: once today reaches it; wiki: once the reader's chapter does)`
+    : chosen
+      ? `Revealed on the wiki after ${chapterLabel(chosen, true)}`
+      : chapterId
+        ? 'Its chapter is gone: hidden on the wiki until the whole story'
+        : 'Choose a chapter: until then it is hidden on the wiki';
   return (
     <NodeViewWrapper className="spoiler-block">
       <div
@@ -73,22 +82,45 @@ function SpoilerBlockEditView({ node, updateAttributes }: NodeViewProps) {
           <EyeOff className="size-3.5" /> {label}
         </span>
         <NativeSelect
-          aria-label="Reveal on the wiki after chapter"
-          className="h-7 w-auto min-w-40 text-xs"
-          value={chapterId}
-          disabled={chapters.length === 0}
-          onChange={(event) => updateAttributes({ chapterId: event.target.value })}
+          aria-label="Reveal this block"
+          className="h-7 w-auto text-xs"
+          value={byDate ? 'date' : 'chapter'}
+          onChange={(event) =>
+            event.target.value === 'date'
+              ? updateAttributes({ revealDay: 0, chapterId: '' })
+              : updateAttributes({ revealDay: null })
+          }
         >
-          <option value="">
-            {chapters.length ? 'Choose a chapter…' : 'No chapters in the manuscript yet'}
-          </option>
-          {chapters.map((chapter) => (
-            <option key={chapter.id} value={chapter.id}>
-              After {chapterLabel(chapter, true)}
-            </option>
-          ))}
-          {chapterId && !chosen ? <option value={chapterId}>A chapter that is gone</option> : null}
+          <option value="chapter">After a chapter</option>
+          <option value="date">On an in-world date</option>
         </NativeSelect>
+        {byDate ? (
+          <DateField
+            label="Reveal this block on"
+            value={revealDay}
+            onChange={(day) => updateAttributes({ revealDay: day ?? 0 })}
+          />
+        ) : (
+          <NativeSelect
+            aria-label="Reveal on the wiki after chapter"
+            className="h-7 w-auto min-w-40 text-xs"
+            value={chapterId}
+            disabled={chapters.length === 0}
+            onChange={(event) => updateAttributes({ chapterId: event.target.value })}
+          >
+            <option value="">
+              {chapters.length ? 'Choose a chapter…' : 'No chapters in the manuscript yet'}
+            </option>
+            {chapters.map((chapter) => (
+              <option key={chapter.id} value={chapter.id}>
+                After {chapterLabel(chapter, true)}
+              </option>
+            ))}
+            {chapterId && !chosen ? (
+              <option value={chapterId}>A chapter that is gone</option>
+            ) : null}
+          </NativeSelect>
+        )}
       </div>
       <NodeViewContent />
     </NodeViewWrapper>

@@ -4,6 +4,7 @@ import {
   canSee,
   commentPlainText,
   hasRole,
+  isShownByDay,
   ROLES,
   type NotificationItem,
   type NotificationKind,
@@ -15,6 +16,7 @@ import type { DbOrTx } from '../../db/client';
 import { comments, entities, manuscriptNodes, notifications, worldMembers } from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
 import { visibleTo } from '../../lib/visibility';
+import { getToday } from '../calendar/service';
 import { publishWorldEvent } from '../../lib/world-events';
 
 /*
@@ -50,13 +52,18 @@ export async function eligibleMembers(
   let canSeeSubject: (role: Role) => boolean;
   if (subject.kind === 'entity') {
     const [entry] = await db
-      .select({ visibility: entities.visibility })
+      .select({ visibility: entities.visibility, revealDay: entities.revealDay })
       .from(entities)
       .where(
         and(eq(entities.id, subject.id), eq(entities.worldId, worldId), isNull(entities.deletedAt)),
       );
     if (!entry) return new Map();
-    canSeeSubject = (role) => canSee(audienceForRole(role), entry.visibility);
+    // An entry waiting for an in-world date the world's today has not reached is the GM's alone.
+    const today = entry.revealDay === null ? null : await getToday(db, worldId);
+    canSeeSubject = (role) => {
+      const audience = audienceForRole(role);
+      return canSee(audience, entry.visibility) && isShownByDay(audience, entry.revealDay, today);
+    };
   } else {
     // Scenes belong to the manuscript, which only the GM side has.
     const [scene] = await db

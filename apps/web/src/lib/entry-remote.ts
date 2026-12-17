@@ -30,6 +30,9 @@ export interface EntryValues {
   startDay: number | null;
   endDay: number | null;
   revealNodeId: string | null;
+  /** The in-world day players are shown the entry from, and the GM-only fields shown to them. */
+  revealDay: number | null;
+  revealedFields: string[];
 }
 
 export const entryKey = (values: EntryValues, ignoreBody: boolean): string =>

@@ -109,8 +109,8 @@ describe('with secret and spoiler blocks', () => {
       secret(p('secret'), cond('war', p('cond in secret'))),
       p('end'),
     );
-    expect(texts(bodyForAudience(body, values))).toEqual(['open', 'end']);
-    expect(JSON.stringify(bodyForAudience(body, values))).not.toMatch(/secret|cond in/);
+    expect(texts(bodyForAudience(body, values, null))).toEqual(['open', 'end']);
+    expect(JSON.stringify(bodyForAudience(body, values, null))).not.toMatch(/secret|cond in/);
   });
 
   it('unwraps spoiler blocks and hides spoiler text inside a false block', () => {
@@ -119,14 +119,14 @@ describe('with secret and spoiler blocks', () => {
       cond('peace', spoiler('c2', p('hidden spoiler'))),
       cond('war', spoiler('c3', p('shown spoiler'))),
     );
-    const out = bodyForAudience(body, values);
+    const out = bodyForAudience(body, values, null);
     expect(texts(out)).toEqual(['spoiler', 'shown spoiler']);
     expect(JSON.stringify(out)).not.toMatch(/chapter-1|c2|c3|spoilerBlock/);
   });
 
   it('fails closed without variables', () => {
     const body = doc(p('a'), cond('not peace', p('b')));
-    expect(texts(bodyForAudience(body, null))).toEqual(['a']);
+    expect(texts(bodyForAudience(body, null, null))).toEqual(['a']);
   });
 
   it('keeps the words of a conditional block out of search text', () => {

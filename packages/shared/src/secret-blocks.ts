@@ -1,3 +1,5 @@
+import { isRevealedByDay } from './reveal-day';
+
 /*
  * Secret blocks: parts of an article only the GM sees. The editor wraps them in a `secretBlock`
  * node; anyone else is sent the article without those nodes, and they are left out of its
@@ -44,6 +46,11 @@ export function stripSecretBlocks<T>(doc: T): T {
  * chapter. The editor wraps them in a `spoilerBlock` node with the chapter's manuscript id in
  * `attrs.chapterId`. Inside the app (and in exports) they are ordinary content; only the reader
  * wiki resolves them, and what it sends has the node, and so the chapter id, gone.
+ *
+ * A block can wait for an in-world date instead (M100): `attrs.revealDay` is a day number. Those
+ * are held back everywhere, not only on the wiki: players and readers inside the app (and
+ * exports for them) see the block's content once the world's "today" has reached the day, and
+ * the wiki once the reader's chapter has. The GM always sees the block, labelled.
  */
 
 export const SPOILER_BLOCK_NODE = 'spoilerBlock';
@@ -61,20 +68,32 @@ export function spoilerChapterId(node: unknown): string {
   return typeof attrs?.chapterId === 'string' ? attrs.chapterId : '';
 }
 
+/** The in-world day a spoiler block waits for; null when it waits for a chapter instead. */
+export function spoilerRevealDay(node: unknown): number | null {
+  const attrs = isNode(node) ? (node.attrs as { revealDay?: unknown } | undefined) : undefined;
+  return typeof attrs?.revealDay === 'number' && Number.isFinite(attrs.revealDay)
+    ? attrs.revealDay
+    : null;
+}
+
 /**
  * The document as a reader sees it: a spoiler block the reader has reached is replaced by its own
- * content (so no trace of the node or its chapter is left), and one they have not is removed along
- * with everything in it. Blocks inside blocks are judged one by one, however deep. A new object
+ * content (so no trace of the node, its chapter or its day is left), and one they have not is
+ * removed along with everything in it. `isRevealed` is told the block's chapter id (empty for a
+ * block that waits for a date) and its day (null for one that waits for a chapter). Blocks inside blocks are judged one by one, however deep. A new object
  * is returned only when the document held a spoiler block, and an article that was only hidden
  * spoilers becomes null.
  */
-export function resolveSpoilerBlocks<T>(doc: T, isRevealed: (chapterId: string) => boolean): T {
+export function resolveSpoilerBlocks<T>(
+  doc: T,
+  isRevealed: (chapterId: string, revealDay: number | null) => boolean,
+): T {
   if (!isNode(doc) || !hasSpoilerBlocks(doc)) return doc;
   const resolveList = (list: unknown[]): unknown[] =>
     list.flatMap((child) => {
       if (!isNode(child)) return [child];
       if (child.type === SPOILER_BLOCK_NODE) {
-        return isRevealed(spoilerChapterId(child))
+        return isRevealed(spoilerChapterId(child), spoilerRevealDay(child))
           ? resolveList(Array.isArray(child.content) ? child.content : [])
           : [];
       }
@@ -88,10 +107,20 @@ export function resolveSpoilerBlocks<T>(doc: T, isRevealed: (chapterId: string) 
 }
 
 /**
- * Every spoiler block replaced by its own content: how players and readers inside the app, and
- * audience exports, get an article. They see the words, but not the chapter id, which points into
- * the author's manuscript (as `revealNodeId` does for held-back entries).
+ * Every spoiler block that waits for a chapter replaced by its own content, and the ones that wait
+ * for a date by theirs once `today` (the world's current day) has reached it, removed otherwise:
+ * how players and readers inside the app, and audience exports, get an article. They see the
+ * words, but not the chapter id, which points into the author's manuscript (as `revealNodeId` does
+ * for held-back entries). With no `today`, every date block stays hidden.
  */
-export function unwrapSpoilerBlocks<T>(doc: T): T {
-  return resolveSpoilerBlocks(doc, () => true);
+export function unwrapSpoilerBlocks<T>(doc: T, today: number | null): T {
+  return resolveSpoilerBlocks(doc, (_chapterId, revealDay) => isRevealedByDay(revealDay, today));
+}
+
+/**
+ * The document without the spoiler blocks that wait for a date, the rest unwrapped: what goes into
+ * an entry's stored search text, which cannot know what day it is.
+ */
+export function withoutDateSpoilerBlocks<T>(doc: T): T {
+  return resolveSpoilerBlocks(doc, (_chapterId, revealDay) => revealDay === null);
 }

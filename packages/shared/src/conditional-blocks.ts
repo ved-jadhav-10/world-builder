@@ -85,9 +85,10 @@ export function stripConditionalBlocks<T>(doc: T): T {
  * An article as every audience but the GM gets it: secret blocks gone, conditional blocks judged
  * by the world's variables, spoiler blocks unwrapped. The one function the server's content paths
  * share, so none of them can forget a kind of block. Pass null for `values` when the variables are
- * unknown: every conditional block is then left out. (The reader wiki also judges spoilers by the
- * reader's place in the story, so it calls the three steps itself.)
+ * unknown: every conditional block is then left out. `today` is the world's current day, which
+ * opens the spoiler blocks that wait for a date (null: they stay hidden). (The reader wiki also
+ * judges spoilers by the reader's place in the story, so it calls the steps itself.)
  */
-export function bodyForAudience<T>(doc: T, values: VariableValues | null): T {
-  return unwrapSpoilerBlocks(resolveConditionalBlocks(stripSecretBlocks(doc), values));
+export function bodyForAudience<T>(doc: T, values: VariableValues | null, today: number | null): T {
+  return unwrapSpoilerBlocks(resolveConditionalBlocks(stripSecretBlocks(doc), values), today);
 }

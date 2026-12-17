@@ -21,8 +21,7 @@ import {
   mentionedUserIds,
   hasConditionalBlocks,
   normalizeCommentMentions,
-  resolveConditionalBlocks,
-  stripSecretBlocks,
+  bodyForAudience,
   type Audience,
   type Comment,
   type commentCreateSchema,
@@ -37,6 +36,7 @@ import { comments, entities, manuscriptNodes } from '../../db/schema';
 import { badRequest, conflict, forbidden, notFound } from '../../errors';
 import { noteTeamChange } from '../../lib/activity-scope';
 import { visibleTo } from '../../lib/visibility';
+import { getToday } from '../calendar/service';
 import { loadVariableValues } from '../variables/service';
 import {
   announceNotifications,
@@ -148,10 +148,16 @@ async function withAnchorsFor(db: DbOrTx, list: Comment[], audience: Audience): 
       if (hasConditionalBlocks(row.body) && !variables.has(row.worldId)) {
         variables.set(row.worldId, await loadVariableValues(db, row.worldId));
       }
+      // The same article as they are sent: blocks that wait for an in-world date the world's
+      // today has not reached are gone too, so a quote cannot give their words away.
       texts.set(
         row.id,
         anchorText(
-          resolveConditionalBlocks(stripSecretBlocks(row.body), variables.get(row.worldId) ?? null),
+          bodyForAudience(
+            row.body,
+            variables.get(row.worldId) ?? null,
+            await getToday(db, row.worldId),
+          ),
         ),
       );
     }

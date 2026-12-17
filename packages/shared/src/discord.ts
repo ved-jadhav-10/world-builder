@@ -1,4 +1,4 @@
-import { describeFieldValue, fieldSchemaFor, fieldValuesFor } from './fields';
+import { describeFieldValue, fieldSchemaFor, fieldValuesFor, shownGmOnlyFields } from './fields';
 import { richTextToMarkdown } from './markdown';
 import type { FieldDefinition } from './schemas/entity-type';
 import { bodyForAudience } from './conditional-blocks';
@@ -240,10 +240,15 @@ export function entryMessage(input: {
   body: unknown;
   /** The world's variables, to judge "show only when" blocks by; without them those are left out. */
   variables?: VariableValues | null;
+  /** The world's current day: it opens what waits for an in-world date (none: it stays out). */
+  today?: number | null;
+  /** GM-only fields shown to players on this entry. */
+  revealedFields?: readonly string[];
   fields: Record<string, unknown>;
   fieldSchema: readonly FieldDefinition[];
 }): DiscordMessage {
-  const body = bodyForAudience(input.body, input.variables ?? null) as RichTextDoc | null;
+  const today = input.today ?? null;
+  const body = bodyForAudience(input.body, input.variables ?? null, today) as RichTextDoc | null;
   const article = richTextToMarkdown(body);
   const summary = input.summary.trim();
   const description = [
@@ -253,8 +258,12 @@ export function entryMessage(input: {
     .filter(Boolean)
     .join('\n\n');
 
-  const visibleSchema = fieldSchemaFor(input.fieldSchema, 'player');
-  const values = fieldValuesFor(input.fieldSchema, input.fields, 'player');
+  const access = { today, revealed: input.revealedFields };
+  const visibleSchema = [
+    ...fieldSchemaFor(input.fieldSchema, 'player', access),
+    ...shownGmOnlyFields(input.fieldSchema, 'player', input.revealedFields ?? [], access),
+  ];
+  const values = fieldValuesFor(input.fieldSchema, input.fields, 'player', access);
   const fields = visibleSchema
     .map((field) => ({ name: field.label, value: describeFieldValue(values[field.key]) }))
     .filter((field) => field.value !== '')

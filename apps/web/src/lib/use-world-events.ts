@@ -45,6 +45,8 @@ interface Refetch {
   key: readonly unknown[];
   /** Only this exact key, not the ones below it. */
   exact?: boolean;
+  /** Every query of this world, whatever its key (they all name the world second). */
+  all?: string;
 }
 
 /** What to ask for again, by hint. The keys start with the world's id, as everywhere else. */
@@ -66,6 +68,10 @@ const KEYS: Record<string, (worldId: string) => Refetch[]> = {
     { key: ['entities', worldId] },
     { key: ['boards', worldId] },
   ],
+  // The GM moved the world's "today" (M100): what waits for an in-world date may have opened or
+  // closed for this person, anywhere in the world, so everything in this world is asked for
+  // again. The hint carries no day; what each person may see is still decided by the server.
+  today: (worldId) => [{ key: [], all: worldId }],
   // Sent only to the people a comment mentioned or answered, never to the rest of the world.
   notifications: (worldId) => [{ key: ['notifications', worldId] }],
   // A restore from history changed scenes (the GM side only hears this). Open scenes ask again,
@@ -80,8 +86,12 @@ const KEYS: Record<string, (worldId: string) => Refetch[]> = {
 };
 
 export function refresh(qc: QueryClient, worldId: string, type: string) {
-  for (const { key, exact } of KEYS[type]?.(worldId) ?? []) {
-    void qc.invalidateQueries({ queryKey: key, exact });
+  for (const { key, exact, all } of KEYS[type]?.(worldId) ?? []) {
+    if (all) {
+      void qc.invalidateQueries({ predicate: (query) => query.queryKey[1] === all });
+    } else {
+      void qc.invalidateQueries({ queryKey: key, exact });
+    }
   }
 }
 

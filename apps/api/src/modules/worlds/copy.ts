@@ -259,10 +259,15 @@ export async function copyWorld(
           ...t,
           id: ids.assign(t.id),
           worldId: newWorldId,
-          fieldSchema: t.fieldSchema.map(({ revealChapterId, ...field }) => {
-            // A chapter that was not copied leaves the field with no chapter to wait for.
+          fieldSchema: t.fieldSchema.map(({ revealChapterId, revealDay, ...field }) => {
+            // A chapter that was not copied leaves the field with no chapter to wait for. A day a
+            // field waits for goes with the world's "today", so only a full copy keeps it.
             const chapterId = ids.get(revealChapterId);
-            return chapterId ? { ...field, revealChapterId: chapterId } : field;
+            return {
+              ...field,
+              ...(chapterId ? { revealChapterId: chapterId } : {}),
+              ...(all && revealDay !== undefined ? { revealDay } : {}),
+            };
           }),
         })),
       );
@@ -388,6 +393,10 @@ export async function copyWorld(
           scopeBookIds: e.scopeBookIds.flatMap((id) => ids.get(id) ?? []),
           // Set below, once the manuscript exists.
           revealNodeId: null,
+          // The date an entry waits for and the GM-only fields shown to players come with a
+          // full copy, which also keeps the world's "today"; a style-guide copy starts clean.
+          revealDay: all ? e.revealDay : null,
+          revealedFields: all ? e.revealedFields : [],
           createdBy: userId,
         })),
       );

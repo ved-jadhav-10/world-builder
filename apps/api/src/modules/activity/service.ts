@@ -25,6 +25,7 @@ import {
   worldMemberEvents,
 } from '../../db/schema';
 import { badRequest } from '../../errors';
+import { entityRevealed } from '../../lib/visibility';
 
 /*
  * The feed is a union of what is already recorded, newest first. Each source is one SELECT with
@@ -101,7 +102,11 @@ function branches(worldId: string, viewer: ActivityViewer): Branch[] {
       sql`${entities.worldId} = ${worldId}`,
       sql`${entities.deletedAt} is null`,
     ];
-    if (!gm) parts.push(sql`${entities.visibility}::text in (${ROW_VISIBILITIES(audience)})`);
+    if (!gm) {
+      parts.push(sql`${entities.visibility}::text in (${ROW_VISIBILITIES(audience)})`);
+      // An entry waiting for an in-world date the world's today has not reached is not in the feed.
+      parts.push(entityRevealed);
+    }
     if (extra) parts.push(extra);
     return sql.join(parts, sql` and `);
   };
@@ -243,7 +248,8 @@ function branches(worldId: string, viewer: ActivityViewer): Branch[] {
     const onEntry = gm
       ? sql`(${comments.entityId} is null or ${entities.deletedAt} is null)`
       : sql`${comments.entityId} is not null and ${entities.deletedAt} is null
-          and ${entities.visibility}::text in (${ROW_VISIBILITIES(audience)})`;
+          and ${entities.visibility}::text in (${ROW_VISIBILITIES(audience)})
+          and ${entityRevealed}`;
     out.push({
       id: idOf('comment_added', comments.id),
       kind: 'comment_added',

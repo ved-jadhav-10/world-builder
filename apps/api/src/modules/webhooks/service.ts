@@ -3,6 +3,7 @@ import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   canSee,
+  isRevealedByDay,
   entryMessage,
   handoutMessage,
   HANDOUT_IMAGE_NAME,
@@ -26,6 +27,7 @@ import { handouts, worldWebhooks, worlds } from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
 import { sendDiscord, type DiscordSendResult } from '../../lib/discord-sender';
 import { openSecret, sealSecret } from '../../lib/secret-box';
+import { getToday } from '../calendar/service';
 import { getEntityRow } from '../entities/service';
 import { getEntityTypeRow } from '../entity-types/service';
 import { fullPath } from '../gallery/files';
@@ -341,6 +343,9 @@ export async function postEntryToDiscord(
   if (!canSee('player', row.visibility)) {
     throw badRequest('Only entries your players can see can be posted. Share this one first.');
   }
+  if (!isRevealedByDay(row.revealDay, await getToday(db, worldId))) {
+    throw badRequest('This entry waits for an in-world date your players have not reached yet.');
+  }
   const queued = await countHooks(db, worldId, 'entry_posted');
   if (queued === 0) {
     throw badRequest('No Discord channel is set up for posted entries. Add one in world settings.');
@@ -349,6 +354,8 @@ export async function postEntryToDiscord(
     // Read again, so that what is posted is the entry as it is when the message is built.
     const fresh = await getEntityRow(db, worldId, entityId).catch(() => null);
     if (!fresh || !canSee('player', fresh.visibility)) return null;
+    const today = await getToday(db, worldId);
+    if (!isRevealedByDay(fresh.revealDay, today)) return null;
     const type = await getEntityTypeRow(db, worldId, fresh.typeId);
     return {
       message: entryMessage({
@@ -358,6 +365,8 @@ export async function postEntryToDiscord(
         summary: fresh.summary,
         body: fresh.body,
         variables: await loadVariableValues(db, worldId),
+        today,
+        revealedFields: fresh.revealedFields,
         fields: fresh.fields,
         fieldSchema: type.fieldSchema,
       }),

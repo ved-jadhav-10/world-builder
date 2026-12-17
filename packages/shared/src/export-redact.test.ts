@@ -233,3 +233,79 @@ describe('redactWorldExport and GM-only fields', () => {
     expect(wares[1]!.entityId).toBeUndefined();
   });
 });
+
+describe('reveals by in-world date in an audience copy', () => {
+  const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const data = {
+    ...base,
+    entityTypes: [
+      {
+        id: 't1',
+        fieldSchema: [
+          { key: 'role', label: 'Role', type: 'text' },
+          { key: 'plan', label: 'Plan', type: 'text', revealDay: 100 },
+          { key: 'secret', label: 'Secret', type: 'text', gmOnly: true },
+        ],
+      },
+    ],
+    entities: [
+      {
+        id: 'open',
+        typeId: 't1',
+        visibility: 'public',
+        revealDay: null,
+        revealedFields: ['secret'],
+        tagIds: [],
+        fields: { role: 'Duke', plan: 'flee', secret: 'is a spy' },
+        body: {
+          type: 'doc',
+          content: [
+            p('Hello'),
+            {
+              type: 'spoilerBlock',
+              attrs: { chapterId: '', revealDay: 100 },
+              content: [p('Late')],
+            },
+          ],
+        },
+      },
+      {
+        id: 'later',
+        typeId: 't1',
+        visibility: 'public',
+        revealDay: 100,
+        tagIds: [],
+        fields: {},
+        body: null,
+      },
+    ],
+  } as unknown as WorldExport;
+  const ids = (copy: WorldExport) => copy.entities.map((e) => e.id);
+
+  it('leaves out an entry whose day has not come, and with no today leaves it out too', () => {
+    expect(ids(redactWorldExport(data, 'player', null, 99))).toEqual(['open']);
+    expect(ids(redactWorldExport(data, 'player', null, null))).toEqual(['open']);
+    expect(ids(redactWorldExport(data, 'player', null, 100))).toEqual(['open', 'later']);
+    // The GM's copy is the whole export.
+    expect(redactWorldExport(data, 'gm', null, 0)).toBe(data);
+  });
+
+  it('holds back date fields and blocks, and shows a GM-only field only to a player copy', () => {
+    const before = redactWorldExport(data, 'player', null, 99);
+    expect(before.entities[0]!.fields).toEqual({ role: 'Duke', secret: 'is a spy' });
+    expect(JSON.stringify(before.entities[0]!.body)).not.toContain('Late');
+    expect(before.entityTypes[0]!.fieldSchema.map((f) => f.key)).toEqual(['role', 'secret']);
+    const after = redactWorldExport(data, 'player', null, 100);
+    expect(after.entities[0]!.fields).toEqual({ role: 'Duke', plan: 'flee', secret: 'is a spy' });
+    expect(JSON.stringify(after.entities[0]!.body)).toContain('Late');
+    // A reader copy never gets what was shown to players.
+    const reader = redactWorldExport(data, 'reader', null, 100);
+    expect(reader.entities[0]!.fields).toEqual({ role: 'Duke', plan: 'flee' });
+    expect(reader.entityTypes[0]!.fieldSchema.map((f) => f.key)).toEqual(['role', 'plan']);
+  });
+
+  it('does not carry the day or the shown fields into the copy', () => {
+    const copy = redactWorldExport(data, 'player', null, 100);
+    expect(JSON.stringify(copy)).not.toMatch(/revealDay|revealedFields/);
+  });
+});

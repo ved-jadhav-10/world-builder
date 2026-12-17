@@ -105,6 +105,11 @@ const everything = doc(
     content: [p(t('Held back until a chapter'))],
   },
   {
+    type: 'spoilerBlock',
+    attrs: { chapterId: '', revealDay: 450 },
+    content: [p(t('Held back until an in-world date'))],
+  },
+  {
     type: 'conditionalBlock',
     attrs: { condition: 'war_started and year >= 1200' },
     content: [p(t('Only while the war is on'))],

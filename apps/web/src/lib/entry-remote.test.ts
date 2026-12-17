@@ -13,6 +13,8 @@ const values = (over: Partial<EntryValues> = {}): EntryValues => ({
   startDay: null,
   endDay: null,
   revealNodeId: null,
+  revealDay: null,
+  revealedFields: [],
   ...over,
 });
 
@@ -22,6 +24,13 @@ const doc = (text: string): RichTextDoc => ({
 });
 
 describe('an entry fetched again', () => {
+  it('notices a changed reveal date or a field shown to players', () => {
+    expect(entryRemoteChange(values(), values({ revealDay: 100 }), false, false)).toBe('reload');
+    expect(entryRemoteChange(values(), values({ revealedFields: ['secret'] }), true, false)).toBe(
+      'ask',
+    );
+  });
+
   it('is the same when nothing the form holds changed', () => {
     expect(entryRemoteChange(values(), values(), false, false)).toBe('same');
     expect(entryRemoteChange(values(), values(), true, false)).toBe('same');

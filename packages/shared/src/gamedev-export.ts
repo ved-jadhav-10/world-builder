@@ -574,7 +574,7 @@ export function buildGameDevExport(data: WorldExport, options: GameDevOptions = 
           const value = gameFieldValue(def, values[def.key]);
           if (value !== undefined) fields[def.key] = value;
         }
-        const body = audience === 'gm' ? entity.body : bodyForAudience(entity.body, null);
+        const body = audience === 'gm' ? entity.body : bodyForAudience(entity.body, null, null);
         return {
           id: entity.id,
           name: entity.name,

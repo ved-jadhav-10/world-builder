@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { fieldSchemaFor, fieldValuesFor, redactWareLinks } from './fields';
+import { fieldSchemaFor, fieldValuesFor, redactWareLinks, shownGmOnlyFields } from './fields';
 import { canSee, PREVIEW_AUDIENCES, type Audience } from './audience';
+import { isRevealedByDay } from './reveal-day';
 import { boardForPlayers } from './boards';
 import { bodyForAudience } from './conditional-blocks';
 import type { VariableValues } from './conditions';
@@ -20,28 +21,38 @@ export const audienceExportQuerySchema = z.object({
  * and their names); links to entries they may not see, and the link types only those links used;
  * "show only when" blocks, judged by `variables` (with none given every such block goes); the
  * map details of a fogged map (a player is only ever shown what the GM uncovered); GM notes on
- * map features. The manuscript, plot boards, to-dos, templates, comments and faction scores are
+ * map features; entries, spoiler blocks and fields that wait for an in-world date the world's
+ * `today` has not reached (with no `today` they all stay out); GM-only fields come out too,
+ * except those the GM showed to players on an entry, which stay for a player copy. The manuscript, plot boards, to-dos, templates, comments and faction scores are
  * the author's own workspace and are always left out.
  */
 export function redactWorldExport(
   data: WorldExport,
   audience: Audience,
   variables: VariableValues | null = null,
+  today: number | null = null,
 ): WorldExport {
   if (audience === 'gm') return data;
 
   const schemaByType = new Map(data.entityTypes.map((type) => [type.id, type.fieldSchema]));
-  const visible = data.entities.filter((entity) => canSee(audience, entity.visibility));
+  const visible = data.entities.filter(
+    (entity) => canSee(audience, entity.visibility) && isRevealedByDay(entity.revealDay, today),
+  );
+  const revealedOf = new Map(visible.map((entity) => [entity.id, entity.revealedFields ?? []]));
   const visibleIds = new Set(visible.map((entity) => entity.id));
   const entities = visible.map((entity) => {
     const fieldSchema = schemaByType.get(entity.typeId) ?? [];
+    const { revealDay: _day, revealedFields: _shown, ...rest } = entity;
     return {
-      ...entity,
-      body: bodyForAudience(entity.body, variables),
+      ...rest,
+      body: bodyForAudience(entity.body, variables, today),
       // A ware linked to an entry this audience cannot see keeps its name but loses the link.
       fields: redactWareLinks(
         fieldSchema,
-        fieldValuesFor(fieldSchema, entity.fields, audience),
+        fieldValuesFor(fieldSchema, entity.fields, audience, {
+          today,
+          revealed: revealedOf.get(entity.id),
+        }),
         (id) => visibleIds.has(id),
       ),
       // The spoiler gate names a chapter of the manuscript, which is not in this copy.
@@ -79,7 +90,22 @@ export function redactWorldExport(
     ...data,
     entityTypes: data.entityTypes.map((type) => ({
       ...type,
-      fieldSchema: fieldSchemaFor(type.fieldSchema, audience),
+      // A GM-only field shown on one entry keeps its definition in the copy (its value is there).
+      fieldSchema: [
+        ...fieldSchemaFor(type.fieldSchema, audience, { today }),
+        ...shownGmOnlyFields(
+          type.fieldSchema,
+          audience,
+          [
+            ...new Set(
+              data.entities
+                .filter((e) => e.typeId === type.id && revealedOf.has(e.id))
+                .flatMap((e) => e.revealedFields ?? []),
+            ),
+          ],
+          { today },
+        ),
+      ],
     })),
     tags: data.tags.filter((tag) => usedTagIds.has(tag.id)),
     entities,
@@ -97,7 +123,10 @@ export function redactWorldExport(
         const fields = item.changes.fields;
         const entityTypeId = entities.find((e) => e.id === item.entityId)?.typeId;
         if (!fields || !entityTypeId) return item;
-        const kept = fieldValuesFor(schemaByType.get(entityTypeId) ?? [], fields, audience);
+        const kept = fieldValuesFor(schemaByType.get(entityTypeId) ?? [], fields, audience, {
+          today,
+          revealed: revealedOf.get(item.entityId),
+        });
         return { ...item, changes: { ...item.changes, fields: kept } };
       }),
     gallery: data.gallery.filter(

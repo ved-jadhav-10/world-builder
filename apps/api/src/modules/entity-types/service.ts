@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import {
   deriveSearchText,
   fieldSchemaFor,
-  gmOnlyFieldKeys,
+  searchHiddenFieldKeys,
   type Audience,
   type FieldDefinition,
   type EntityType,
@@ -14,6 +14,7 @@ import type { DbOrTx } from '../../db/client';
 import { entities, entityTypes, manuscriptNodes } from '../../db/schema';
 import { badRequest, conflict, notFound } from '../../errors';
 import { uniqueKey } from '../../lib/keys';
+import { getToday } from '../calendar/service';
 import { visibleTo } from '../../lib/visibility';
 
 type EntityTypeRow = typeof entityTypes.$inferSelect;
@@ -21,9 +22,9 @@ type EntityTypeRow = typeof entityTypes.$inferSelect;
 const sameKeys = (a: string[], b: string[]) =>
   a.length === b.length && a.every((key) => b.includes(key));
 
-/** Re-derives the search text of a type's entries, after which of its fields are GM-only changed. */
+/** Re-derives the search text of a type's entries, after which of its fields are hidden changed. */
 async function rebuildSearchTextForType(db: DbOrTx, type: EntityTypeRow): Promise<void> {
-  const hidden = gmOnlyFieldKeys(type.fieldSchema);
+  const hidden = searchHiddenFieldKeys(type.fieldSchema);
   const rows = await db.select().from(entities).where(eq(entities.typeId, type.id));
   for (const row of rows) {
     await db
@@ -102,8 +103,13 @@ export async function listEntityTypes(
     .where(eq(entityTypes.worldId, worldId))
     .groupBy(entityTypes.id)
     .orderBy(asc(entityTypes.sortOrder), asc(entityTypes.name));
+  // A field that waits for an in-world date is listed once the world's "today" has reached it.
+  const today = audience === 'gm' ? null : await getToday(db, worldId);
   return rows.map(({ entityCount, ...row }) =>
-    toEntityType({ ...row, fieldSchema: fieldSchemaFor(row.fieldSchema, audience) }, entityCount),
+    toEntityType(
+      { ...row, fieldSchema: fieldSchemaFor(row.fieldSchema, audience, { today }) },
+      entityCount,
+    ),
   );
 }
 
@@ -184,8 +190,12 @@ export async function updateEntityType(
     .where(and(eq(entityTypes.id, typeId), eq(entityTypes.worldId, worldId)))
     .returning();
   if (!row) throw notFound('Entity type');
-  // Making a field GM-only (or public again) changes what the entries' search text may hold.
-  if (before && !sameKeys(gmOnlyFieldKeys(before.fieldSchema), gmOnlyFieldKeys(row.fieldSchema))) {
+  // Making a field GM-only, or held until a date (or public again) changes what the entries'
+  // search text may hold.
+  if (
+    before &&
+    !sameKeys(searchHiddenFieldKeys(before.fieldSchema), searchHiddenFieldKeys(row.fieldSchema))
+  ) {
     await rebuildSearchTextForType(db, row);
   }
   const [counted] = await db

@@ -25,6 +25,7 @@ import {
   type EntityRevisionContent,
   type EntityType,
   type EntityUpdateInput,
+  type FieldDefinition,
   type RichTextDoc,
   type Visibility,
 } from '@atlas/shared';
@@ -45,6 +46,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityMaps } from '@/components/entity-maps';
 import { HandoutsPanel } from '@/components/handouts-panel';
+import { RevealDayField, RevealDayMark } from '@/components/reveal-day';
 import { useSystemPack } from '@/api/system-pack-queries';
 import { FieldRenderer } from '@/components/field-renderer';
 import { SaveTemplateDialog } from '@/components/save-template-dialog';
@@ -59,6 +61,7 @@ import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { formatAsOf, parseAsOf, type AsOf } from '@/lib/as-of';
 import { entityBlocks } from '@/lib/revision-text';
 import { useCanComment } from '@/lib/use-can-comment';
+import { useRevealStatus } from '@/lib/use-reveal-status';
 import { timeAgo } from '@/lib/utils';
 import { useManuscriptTree } from '@/lib/manuscript-tree';
 import { hasLiveDraft } from '@/lib/live-rest';
@@ -117,16 +120,85 @@ function RevealGate({ control, disabled }: { control: Control<FormValues>; disab
  * A small note on a field the reader wiki holds back until a chapter. Only the GM is ever told
  * the chapter (it points into the manuscript), so this only shows for them.
  */
-function FieldRevealMark({ chapterId }: { chapterId: string }) {
+function FieldRevealMark({ chapterId, day }: { chapterId?: string; day?: number }) {
   const { tree } = useManuscriptTree();
   const chapters = useMemo(() => wikiChapters(tree.nodes), [tree.nodes]);
   const chapter = chapters.find((c) => c.id === chapterId);
+  const status = useRevealStatus(day);
   return (
-    <p className="text-xs text-muted-foreground">
-      {chapter
-        ? `Revealed on the wiki after ${chapterLabel(chapter, true)}`
-        : 'Revealed on the wiki after a deleted chapter (hidden until the whole story)'}
-    </p>
+    <>
+      {chapterId ? (
+        <p className="text-xs text-muted-foreground">
+          {chapter
+            ? `Revealed on the wiki after ${chapterLabel(chapter, true)}`
+            : 'Revealed on the wiki after a deleted chapter (hidden until the whole story)'}
+        </p>
+      ) : null}
+      {status ? <p className="text-xs text-muted-foreground">{status.text}</p> : null}
+    </>
+  );
+}
+
+/**
+ * For a GM-only field: show it to players on this entry only, and hide it again. The choice is
+ * part of the entry, so it is kept with Save like the visibility next to it.
+ */
+function ShowToPlayers({
+  control,
+  fieldKey,
+  disabled,
+}: {
+  control: Control<FormValues>;
+  fieldKey: string;
+  disabled: boolean;
+}) {
+  return (
+    <Controller
+      control={control}
+      name="revealedFields"
+      render={({ field }) => {
+        const shown = field.value.includes(fieldKey);
+        return (
+          <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            <span>{shown ? 'Shown to players on this entry.' : 'Only you see this field.'}</span>
+            <button
+              type="button"
+              disabled={disabled}
+              className="underline hover:text-foreground disabled:opacity-50"
+              onClick={() =>
+                field.onChange(
+                  shown
+                    ? field.value.filter((key) => key !== fieldKey)
+                    : [...field.value, fieldKey],
+                )
+              }
+            >
+              {shown ? 'Hide again' : 'Show to players'}
+            </button>
+          </p>
+        );
+      }}
+    />
+  );
+}
+
+/** What only the GM is told about a field: where it waits, and whether players were shown it. */
+function FieldGmNotes({
+  fieldDef,
+  control,
+}: {
+  fieldDef: FieldDefinition;
+  control: Control<FormValues>;
+}) {
+  return (
+    <>
+      {fieldDef.revealChapterId || fieldDef.revealDay !== undefined ? (
+        <FieldRevealMark chapterId={fieldDef.revealChapterId} day={fieldDef.revealDay} />
+      ) : null}
+      {fieldDef.gmOnly === true && fieldDef.type !== 'encounter' ? (
+        <ShowToPlayers control={control} fieldKey={fieldDef.key} disabled={false} />
+      ) : null}
+    </>
   );
 }
 
@@ -183,6 +255,10 @@ interface FormValues {
   startDay: number | null;
   endDay: number | null;
   revealNodeId: string | null;
+  /** The in-world day players see the entry from (the GM's side only). */
+  revealDay: number | null;
+  /** GM-only fields the GM has shown to players on this entry. */
+  revealedFields: string[];
 }
 
 /**
@@ -195,11 +271,16 @@ const toFormValues = (entity: Entity, type: EntityType): FormValues => ({
   summary: entity.summary,
   visibility: entity.visibility,
   scopeBookIds: entity.scopeBookIds,
-  fields: Object.fromEntries(type.fieldSchema.map((f) => [f.key, entity.fields[f.key] ?? null])),
+  // A player is also sent the definitions of GM-only fields the GM showed them on this entry.
+  fields: Object.fromEntries(
+    [...type.fieldSchema, ...entity.extraFields].map((f) => [f.key, entity.fields[f.key] ?? null]),
+  ),
   body: entity.body,
   startDay: entity.startDay,
   endDay: entity.endDay,
   revealNodeId: entity.revealNodeId,
+  revealDay: entity.revealDay,
+  revealedFields: entity.revealedFields,
 });
 
 const FALLBACK_TYPE: EntityType = {
@@ -316,6 +397,12 @@ function EntityEditor({
   const deleteEntity = useDeleteEntity(world.id);
   const navigate = useNavigate();
 
+  // The type's fields, and the GM-only ones a player has been shown on this entry.
+  const allFields = useMemo(
+    () => [...type.fieldSchema, ...entity.extraFields],
+    [type.fieldSchema, entity.extraFields],
+  );
+
   // Same rules the API enforces, so most mistakes show inline before saving.
   const schema = useMemo(
     () =>
@@ -326,17 +413,19 @@ function EntityEditor({
           summary: z.string().max(2000),
           visibility: visibilitySchema,
           scopeBookIds: z.array(z.string()),
-          fields: buildFieldValuesSchema(type.fieldSchema),
+          fields: buildFieldValuesSchema(allFields),
           body: z.unknown(),
           startDay: z.number().int().nullable(),
           endDay: z.number().int().nullable(),
           revealNodeId: z.string().nullable(),
+          revealDay: z.number().int().nullable(),
+          revealedFields: z.array(z.string()),
         })
         .refine((v) => v.startDay === null || v.endDay === null || v.endDay >= v.startDay, {
           path: ['endDay'],
           message: 'The end cannot come before the start',
         }),
-    [type.fieldSchema],
+    [allFields],
   );
 
   const form = useForm<FormValues>({
@@ -471,7 +560,7 @@ function EntityEditor({
   }
 
   const fieldErrors = errors.fields as Record<string, { message?: string }> | undefined;
-  const wideFields = type.fieldSchema.filter(
+  const wideFields = allFields.filter(
     (def) => def.type === 'statBlock' || def.type === 'encounter',
   );
   const shownWideFields = wideFields.filter((def) =>
@@ -655,6 +744,7 @@ function EntityEditor({
           ) : null}
         </div>
         <FieldError message={errors.name?.message} />
+        {canEdit && audience === 'gm' ? <RevealDayMark day={entity.revealDay} /> : null}
 
         <div className="mt-3">
           <Controller
@@ -682,8 +772,8 @@ function EntityEditor({
             {shownWideFields.map((fieldDef) => (
               <div key={fieldDef.key} className="space-y-1.5">
                 <Label htmlFor={`field-${fieldDef.key}`}>{fieldDef.label}</Label>
-                {fieldDef.revealChapterId ? (
-                  <FieldRevealMark chapterId={fieldDef.revealChapterId} />
+                {canEdit && audience === 'gm' ? (
+                  <FieldGmNotes fieldDef={fieldDef} control={form.control} />
                 ) : null}
                 <Controller
                   control={form.control}
@@ -777,13 +867,13 @@ function EntityEditor({
                   <FieldError message={errors[name]?.message} />
                 </div>
               ))}
-              {type.fieldSchema
+              {allFields
                 .filter((def) => !wideFields.includes(def))
                 .map((fieldDef) => (
                   <div key={fieldDef.key} className="space-y-1.5">
                     <Label htmlFor={`field-${fieldDef.key}`}>{fieldDef.label}</Label>
-                    {fieldDef.revealChapterId ? (
-                      <FieldRevealMark chapterId={fieldDef.revealChapterId} />
+                    {canEdit && audience === 'gm' ? (
+                      <FieldGmNotes fieldDef={fieldDef} control={form.control} />
                     ) : null}
                     <Controller
                       control={form.control}
@@ -821,6 +911,9 @@ function EntityEditor({
                 </p>
               </div>
               <BookScope control={form.control} disabled={!canEdit} />
+              {canEdit && audience === 'gm' ? (
+                <RevealDayField control={form.control} name="revealDay" disabled={!canEdit} />
+              ) : null}
               {canEdit ? <RevealGate control={form.control} disabled={!canEdit} /> : null}
             </section>
 

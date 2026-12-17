@@ -199,6 +199,21 @@ export function isSpoilerRevealed(
   return isRevealedToReader(chapterId || NO_CHAPTER, point, chapters, scenes);
 }
 
+/**
+ * The in-world day a reader has reached, for entries, blocks and fields that wait for a date
+ * (M100): the latest day among the scenes up to the chapter they chose, in reading order. A scene
+ * with no day does not move it. At the end of the book it is the latest day of any scene. Null
+ * when no scene read so far has a day, and then everything that waits for a date stays hidden.
+ */
+export function wikiReaderDay(point: ReaderPoint | null, scenes: SceneIndex): number | null {
+  if (point) return point.day;
+  let day: number | null = null;
+  for (const scene of scenes.values()) {
+    if (scene.day !== null) day = day === null ? scene.day : Math.max(day, scene.day);
+  }
+  return day;
+}
+
 /** How a chapter is named in the picker. */
 export function chapterLabel(chapter: WikiChapter, showTitle: boolean): string {
   const title = chapter.title.trim();

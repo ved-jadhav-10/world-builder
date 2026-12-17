@@ -10,6 +10,7 @@ import {
   fieldValuesFor,
   hasConditionalBlocks,
   isActiveAt,
+  isRevealedByDay,
   isRevealedToReader,
   isSpoilerRevealed,
   placeProgression,
@@ -23,6 +24,7 @@ import {
   withoutFieldKeys,
   wikiHeldBackFieldKeys,
   wikiChapters,
+  wikiReaderDay,
   wikiTimelineYears,
   type Progression,
   type SceneIndex,
@@ -202,6 +204,11 @@ export interface Book {
   /** Null at the end of the book. */
   reader: ReturnType<typeof readerPoint>;
   point: StoryPoint;
+  /**
+   * The in-world day the reader has reached (see wikiReaderDay): what entries, blocks and fields
+   * that wait for a date are judged by. Null while no scene read so far has a day.
+   */
+  day: number | null;
   progress: WikiProgress;
 }
 
@@ -220,6 +227,7 @@ export async function openBook(db: DbOrTx, worldId: string, progress: WikiProgre
     scenes,
     reader,
     point: reader ? toStoryPoint(reader) : THE_END,
+    day: wikiReaderDay(reader, scenes),
     progress: safe,
   };
 }
@@ -286,6 +294,8 @@ export async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promis
   const entries: Shelf['entries'] = new Map();
   for (const row of entityRows) {
     if (!isRevealedToReader(row.revealNodeId, book.reader, book.chapters, book.scenes)) continue;
+    // An entry that waits for an in-world date is not here until the reader's chapter reaches it.
+    if (!isRevealedByDay(row.revealDay, book.day)) continue;
     const type = types.get(row.typeId);
     if (!type) continue;
     // GM-only fields are the author's, and a field that waits for a chapter the reader has not
@@ -294,8 +304,13 @@ export async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promis
     const held = new Set(
       wikiHeldBackFieldKeys(type.fieldSchema, book.reader, book.chapters, book.scenes),
     );
+    // Fields that wait for a date are open once the reader's date has reached it. GM-only fields
+    // stay out, whatever the GM showed to players at the table.
     const visibleValues = (values: Record<string, unknown>) =>
-      withoutFieldKeys(fieldValuesFor(type.fieldSchema, values, 'public'), held);
+      withoutFieldKeys(
+        fieldValuesFor(type.fieldSchema, values, 'public', { today: book.day }),
+        held,
+      );
     const own = (changes.get(row.id) ?? []).map((item) =>
       item.changes.fields
         ? {
@@ -394,10 +409,12 @@ export async function wikiEntry(
     .from(entities)
     .where(eq(entities.id, entry.row.id));
 
-  const fields = fieldSchemaFor(type.fieldSchema, 'public').flatMap((definition) => {
-    const text = describeFieldValue(entry.state.fields[definition.key]);
-    return text ? [{ key: definition.key, label: definition.label, text }] : [];
-  });
+  const fields = fieldSchemaFor(type.fieldSchema, 'public', { today: book.day }).flatMap(
+    (definition) => {
+      const text = describeFieldValue(entry.state.fields[definition.key]);
+      return text ? [{ key: definition.key, label: definition.label, text }] : [];
+    },
+  );
 
   // Links, from both sides, to entries the reader can also see, as they stand at this point.
   const linkRows = await db
@@ -474,7 +491,7 @@ export async function wikiEntry(
     type: { key: type.key, name: type.name, icon: type.icon, color: type.color },
     fields,
     // Secret blocks go for everyone; a spoiler block stays only if the reader has reached its
-    // chapter, and then only its content is sent, never the node or the chapter it waited for.
+    // chapter (or the date it waits for), and then only its content is sent, never the node or the chapter it waited for.
     // Conditional blocks are judged by the world's variables: a false one is gone, a true one is
     // unwrapped, so neither the condition nor a hidden branch reaches the page.
     body: resolveSpoilerBlocks(
@@ -482,7 +499,10 @@ export async function wikiEntry(
         stripSecretBlocks(article),
         hasConditionalBlocks(article) ? await loadVariableValues(db, world.id) : null,
       ),
-      (chapterId) => isSpoilerRevealed(chapterId, book.reader, book.chapters, book.scenes),
+      (chapterId, revealDay) =>
+        revealDay === null
+          ? isSpoilerRevealed(chapterId, book.reader, book.chapters, book.scenes)
+          : isRevealedByDay(revealDay, book.day),
     ),
     links,
     images: pictures,

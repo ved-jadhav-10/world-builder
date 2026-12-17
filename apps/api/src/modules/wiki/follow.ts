@@ -48,6 +48,7 @@ const readableEntry = and(
   isNull(entities.deletedAt),
   eq(entities.visibility, 'public'),
   isNull(entities.revealNodeId),
+  isNull(entities.revealDay),
 );
 
 /* Following and unfollowing. */
@@ -151,6 +152,7 @@ async function followedWorlds(db: DbOrTx, userId: string): Promise<WikiFollowedW
       and ${wikiUpdates.createdAt} >= ${wikiFollows.createdAt}
       and ${wikiUpdates.createdAt} > ${wikiFollows.seenAt}
       and ${entities.deletedAt} is null and ${entities.visibility} = 'public' and ${entities.revealNodeId} is null
+      and ${entities.revealDay} is null
   )`;
   const rows = await db
     .select({

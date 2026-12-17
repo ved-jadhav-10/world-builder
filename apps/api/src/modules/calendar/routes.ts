@@ -6,6 +6,7 @@ import {
   todaySchema,
 } from '@atlas/shared';
 import { db } from '../../db/client';
+import { publishWorldEvent } from '../../lib/world-events';
 import { currentAudience, currentWorldId, requireRole } from '../../plugins/auth-guard';
 import {
   createExtraCalendar,
@@ -28,9 +29,15 @@ export const calendarRoutes: FastifyPluginAsyncZod = async (app) => {
     saveCalendar(db, currentWorldId(request), request.body),
   );
 
-  app.put('/calendar/today', { ...write, schema: { body: todaySchema } }, async (request) =>
-    setToday(db, currentWorldId(request), request.body.day),
-  );
+  // Moving "today" opens or closes whatever waits for an in-world date (entries, blocks of an
+  // article, fields), so every open page is told to ask again (the hint carries no day or name;
+  // each page then asks the normal endpoints, which decide what each person may see now).
+  app.put('/calendar/today', { ...write, schema: { body: todaySchema } }, async (request) => {
+    const worldId = currentWorldId(request);
+    const calendar = await setToday(db, worldId, request.body.day);
+    publishWorldEvent(worldId, 'today');
+    return calendar;
+  });
 
   // Hidden currencies are left out for anyone but the GM's own view.
   app.get('/currencies', async (request) =>

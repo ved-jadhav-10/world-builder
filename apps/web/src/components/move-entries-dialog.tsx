@@ -175,8 +175,10 @@ function MoveForm({
                     label={row.label}
                     typeLabel={FIELD_TYPE_LABELS[row.type]}
                     gmOnly={row.gmOnly}
-                    heldBack={Boolean(
-                      source.fieldSchema.find((field) => field.key === row.key)?.revealChapterId,
+                    heldBack={source.fieldSchema.some(
+                      (field) =>
+                        field.key === row.key &&
+                        (field.revealChapterId !== undefined || field.revealDay !== undefined),
                     )}
                     filled={row.filled}
                     total={ids.length}

@@ -105,6 +105,7 @@ async function coverImages(db: DbOrTx, worldIds: string[]): Promise<Map<string, 
         eq(entities.visibility, 'public'),
         isNull(entities.deletedAt),
         isNull(entities.revealNodeId),
+        isNull(entities.revealDay),
       ),
     )
     .orderBy(

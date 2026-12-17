@@ -27,6 +27,9 @@ export const WORLD_EVENT_TYPES = [
   'variables',
   // The initiative order the GM shares with players changed (M97). Players and GMs only.
   'initiative',
+  // The world's "today" moved (M100): whatever waits for an in-world date may have opened or
+  // closed, so every page that shows world content asks again. No day is sent.
+  'today',
 ] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 

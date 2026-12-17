@@ -13,7 +13,7 @@ import {
 } from '../../db/schema';
 import { notFound } from '../../errors';
 import { exportAtlas } from '../atlas/service';
-import { getSavedCalendar } from '../calendar/service';
+import { getSavedCalendar, getToday } from '../calendar/service';
 import { listWorldImages } from '../gallery/service';
 import { listAllHandouts } from '../handouts/service';
 import { getSceneBodies, getSceneSoundtracks, listTree } from '../manuscript/service';
@@ -39,8 +39,14 @@ export async function exportWorld(
 ): Promise<WorldExport> {
   const data = await exportEverything(db, worldId);
   if (audience === 'gm') return data;
-  // "Show only when" blocks are judged by the world's variables, which are never in the export.
-  return redactWorldExport(data, audience, await loadVariableValues(db, worldId));
+  // "Show only when" blocks are judged by the world's variables, which are never in the export;
+  // what waits for an in-world date is judged by the world's "today".
+  return redactWorldExport(
+    data,
+    audience,
+    await loadVariableValues(db, worldId),
+    await getToday(db, worldId),
+  );
 }
 
 async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExport> {
@@ -167,6 +173,8 @@ async function exportEverything(db: DbOrTx, worldId: string): Promise<WorldExpor
       startDay: e.startDay,
       endDay: e.endDay,
       revealNodeId: e.revealNodeId,
+      revealDay: e.revealDay,
+      revealedFields: e.revealedFields,
       tagIds: tagIdsByEntity.get(e.id) ?? [],
       createdAt: e.createdAt.toISOString(),
       updatedAt: e.updatedAt.toISOString(),

@@ -87,6 +87,21 @@ export interface Entity extends EntitySummary {
   endDay: number | null;
   /** The chapter (or scene) readers of the wiki must reach before they see this entry. */
   revealNodeId: string | null;
+  /**
+   * The in-world day players and readers are shown this entry from, once the world's today has
+   * reached it (the GM's side only; everyone else gets null, the entry is already open to them).
+   */
+  revealDay: number | null;
+  /**
+   * Keys of GM-only fields the GM has shown to players on this entry. The GM is sent the whole
+   * list; everyone else only the ones they can now see.
+   */
+  revealedFields: string[];
+  /**
+   * What players and readers need to draw the fields in `revealedFields`: their definitions,
+   * which the type's schema leaves out because the field is GM-only. Empty for the GM.
+   */
+  extraFields: FieldDefinition[];
   tags: Tag[];
   createdAt: string;
 }
@@ -143,7 +158,12 @@ export interface WorldExport {
   entityTypes: Omit<EntityType, 'entityCount'>[];
   relationshipTypes: RelationshipType[];
   tags: Tag[];
-  entities: (Omit<Entity, 'tags'> & { tagIds: string[] })[];
+  entities: (Omit<Entity, 'tags' | 'extraFields' | 'revealDay' | 'revealedFields'> & {
+    tagIds: string[];
+    /** The GM's own export keeps both (M100); an export for an audience leaves them out. */
+    revealDay?: number | null;
+    revealedFields?: string[];
+  })[];
   relationships: {
     id: string;
     sourceId: string;

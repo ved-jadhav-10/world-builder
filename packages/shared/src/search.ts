@@ -1,5 +1,5 @@
 import { stripConditionalBlocks } from './conditional-blocks';
-import { stripSecretBlocks } from './secret-blocks';
+import { stripSecretBlocks, withoutDateSpoilerBlocks } from './secret-blocks';
 
 /** Postgres caps a tsvector at 1 MB; stay well under it. */
 const MAX_SEARCH_TEXT = 200_000;
@@ -28,7 +28,7 @@ export interface SearchableEntity {
 /** The text an entity is found by: name, aliases, summary, body and text-like field values. */
 export function deriveSearchText(
   entity: SearchableEntity,
-  /** Fields only the GM sees: their words are not searchable by anyone, like secret blocks. */
+  /** Fields only the GM sees, or that wait for a date: their words are not searchable by anyone. */
   hiddenFieldKeys: readonly string[] = [],
 ): string {
   const hidden = new Set(hiddenFieldKeys);
@@ -55,8 +55,10 @@ export function deriveSearchText(
     entity.summary,
     // Secret blocks are the GM's alone, so their words are not searchable by anyone. Search text
     // is the same for every audience and cannot know the variables, so the words of a "show only
-    // when" block are left out too.
-    richTextToPlainText(stripConditionalBlocks(stripSecretBlocks(entity.body))),
+    // when" block are left out too, and so are the blocks that wait for an in-world date.
+    richTextToPlainText(
+      withoutDateSpoilerBlocks(stripConditionalBlocks(stripSecretBlocks(entity.body))),
+    ),
     ...fieldText,
   ]
     .filter(Boolean)

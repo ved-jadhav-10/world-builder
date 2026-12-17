@@ -15,8 +15,9 @@ import type { z } from 'zod';
 import {
   deriveSearchText,
   fieldValuesFor,
-  gmOnlyFieldKeys,
   parseFieldValues,
+  searchHiddenFieldKeys,
+  shownGmOnlyFields,
   type Audience,
   type BulkEntityResult,
   type bulkEntitySchema,
@@ -37,6 +38,7 @@ import { entities, entityTags, images, manuscriptNodes, tags } from '../../db/sc
 import { badRequest, notFound } from '../../errors';
 import { noteVisibleChange } from '../../lib/activity-scope';
 import { visibleTo } from '../../lib/visibility';
+import { getToday } from '../calendar/service';
 import { getEntityTypeRow } from '../entity-types/service';
 import { removeImageFiles } from '../gallery/files';
 import { rebuildSceneMentions } from '../manuscript/mentions';
@@ -79,6 +81,9 @@ function toEntity(row: EntityRow, entityTagList: Tag[]): Entity {
     startDay: row.startDay,
     endDay: row.endDay,
     revealNodeId: row.revealNodeId,
+    revealDay: row.revealDay,
+    revealedFields: row.revealedFields,
+    extraFields: [],
     tags: entityTagList,
     createdAt: row.createdAt.toISOString(),
   };
@@ -130,19 +135,30 @@ export async function getEntity(
   // Secret blocks and GM-only fields are the GM's: everyone else is sent the entry without them,
   // and "show only when" blocks already judged by the world's variables.
   const type = await getEntityTypeRow(db, worldId, row.typeId);
+  // What waits for an in-world date is judged by the world's "today"; GM-only fields the GM showed
+  // on this entry open up for a player only.
+  const today = await getToday(db, worldId);
+  const revealed = audience === 'player' ? row.revealedFields : [];
+  const access = { today, revealed };
+  const extraFields = shownGmOnlyFields(type.fieldSchema, audience, revealed, access);
   return {
     ...entity,
-    // Where an entry is held back until would point into the author's manuscript.
+    // Where an entry is held back until would point into the author's manuscript, and the day
+    // it waits for is the GM's own business: this entry is already open to them.
     revealNodeId: null,
+    revealDay: null,
+    revealedFields: extraFields.map((field) => field.key),
+    extraFields,
     body: bodyForAudience(
       entity.body,
       hasConditionalBlocks(entity.body) ? await loadVariableValues(db, worldId) : null,
+      today,
     ),
     fields: await withVisibleWareLinks(
       db,
       worldId,
       type.fieldSchema,
-      fieldValuesFor(type.fieldSchema, entity.fields, audience),
+      fieldValuesFor(type.fieldSchema, entity.fields, audience, access),
       audience,
     ),
   };
@@ -201,6 +217,8 @@ export async function createEntity(
     .insert(entities)
     .values({
       revealNodeId,
+      revealDay: input.revealDay,
+      revealedFields: [],
       worldId,
       typeId: type.id,
       name: input.name,
@@ -212,7 +230,7 @@ export async function createEntity(
       startDay: input.startDay,
       endDay: input.endDay,
       scopeBookIds,
-      searchText: deriveSearchText({ ...input, fields }, gmOnlyFieldKeys(type.fieldSchema)),
+      searchText: deriveSearchText({ ...input, fields }, searchHiddenFieldKeys(type.fieldSchema)),
       createdBy: userId,
     })
     .returning();
@@ -254,6 +272,17 @@ export async function updateEntity(
     input.revealNodeId === undefined
       ? existing.revealNodeId
       : await checkRevealNode(db, worldId, input.revealNodeId);
+  const revealDay = input.revealDay === undefined ? existing.revealDay : input.revealDay;
+  // Only GM-only fields (an encounter never) can be shown to players; anything else is dropped.
+  const openable = new Set(
+    type.fieldSchema
+      .filter((field) => field.gmOnly === true && field.type !== 'encounter')
+      .map((field) => field.key),
+  );
+  const revealedFields =
+    input.revealedFields === undefined
+      ? existing.revealedFields
+      : [...new Set(input.revealedFields)].filter((key) => openable.has(key));
   const [row] = await db
     .update(entities)
     .set({
@@ -262,7 +291,9 @@ export async function updateEntity(
       endDay,
       scopeBookIds,
       revealNodeId,
-      searchText: deriveSearchText(merged, gmOnlyFieldKeys(type.fieldSchema)),
+      revealDay,
+      revealedFields,
+      searchText: deriveSearchText(merged, searchHiddenFieldKeys(type.fieldSchema)),
     })
     .where(eq(entities.id, existing.id))
     .returning();

@@ -219,6 +219,20 @@ export const entities = pgTable(
     revealNodeId: uuid('reveal_node_id').references((): AnyPgColumn => manuscriptNodes.id, {
       onDelete: 'set null',
     }),
+    /**
+     * Reveal by in-world date (M100): the day number (same scale as startDay) from which players
+     * and readers inside the app may see the entry, once the world's "today" has reached it. The
+     * reader wiki shows it once the reader's chapter has reached that date. Null = no date gate.
+     */
+    revealDay: bigint('reveal_day', { mode: 'number' }),
+    /**
+     * Keys of GM-only fields the GM has shown to players for this entry (M100). Only meaningful
+     * for fields the type marks GM-only; an encounter never opens up this way.
+     */
+    revealedFields: text('revealed_fields')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
