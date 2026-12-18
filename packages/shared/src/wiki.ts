@@ -68,6 +68,8 @@ export interface WikiSettings {
   searchEngines: boolean;
   /** False when the server has public wikis switched off altogether. */
   available: boolean;
+  /** Whether an administrator has this world on the discover page's Featured row right now. */
+  featured: boolean;
 }
 
 /** A chapter as the reader picks it: its place in the book and the scenes it covers. */

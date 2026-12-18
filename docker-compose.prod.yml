@@ -21,6 +21,7 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:-Atlas & Ink <onboarding@resend.dev>}
       PUBLIC_WIKIS: ${PUBLIC_WIKIS:-false}
       ABUSE_EMAIL: ${ABUSE_EMAIL:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
     ports:
       - '127.0.0.1:3000:3000'
     volumes:

@@ -1,4 +1,4 @@
-import { BookOpen, Copy, ExternalLink } from 'lucide-react';
+import { BookOpen, Copy, ExternalLink, Star } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -164,6 +164,17 @@ export function WikiSettingsCard() {
                   </span>
                 </span>
               </label>
+
+              {data.featured ? (
+                <p className="flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
+                  <Star className="size-4 shrink-0 text-primary" />
+                  <span>
+                    <span className="font-medium">Featured on discover.</span> The site picked this
+                    world for the Featured row. It stays there while the wiki is open, listed and
+                    has a public entry.
+                  </span>
+                </p>
+              ) : null}
 
               <label className="flex items-start gap-2.5 text-sm">
                 <input

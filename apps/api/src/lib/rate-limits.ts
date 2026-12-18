@@ -49,4 +49,8 @@ export const limits = {
   boardThread: limit(12, '10 minutes'),
   /** A calendar app asking for a private feed; counted by address, since it has no session. */
   scheduleFeed: limit(120, '10 minutes'),
+  /** Joining a challenge and linking or clearing answers; a person at a keyboard, not a script. */
+  challengeWrite: limit(120, '10 minutes'),
+  /** An administrator's own changes (prompts, challenges, featured worlds). */
+  adminWrite: limit(120, '10 minutes'),
 };

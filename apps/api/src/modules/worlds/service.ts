@@ -12,6 +12,7 @@ import { entityTypes, relationshipTypes, worldMembers, worlds } from '../../db/s
 import { BUILTIN_ENTITY_TYPES, BUILTIN_RELATIONSHIP_TYPES } from '../../db/seed-definitions';
 import { notFound } from '../../errors';
 import { randomSuffix } from '../../lib/keys';
+import { dropWorldFromChallenges } from '../challenges/cleanup';
 
 type WorldRow = typeof worlds.$inferSelect;
 
@@ -118,4 +119,6 @@ export async function updateWorld(
 
 export async function softDeleteWorld(db: DbOrTx, worldId: string): Promise<void> {
   await db.update(worlds).set({ deletedAt: new Date() }).where(eq(worlds.id, worldId));
+  // The world's place in writing challenges and on the Featured row goes with it.
+  await dropWorldFromChallenges(db, worldId);
 }

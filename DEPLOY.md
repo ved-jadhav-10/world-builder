@@ -95,6 +95,13 @@ in a browser should show the front page.
 | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` | `console` prints emails to the log; `resend` sends them. With real email, new accounts must confirm their address before signing in |
 | `PUBLIC_WIKIS`                                   | `true` lets world owners open public reader wikis. Leave `false` until your terms and takedown process exist                        |
 | `ABUSE_EMAIL`                                    | Adds "Report this wiki" to wiki pages                                                                                               |
+| `ADMIN_EMAILS`                                   | Comma-separated emails of site administrators (confirmed accounts only). See below                                                  |
+
+`ADMIN_EMAILS` names who may feature worlds on the discover page and set up writing prompts and
+challenges. It is read when the server starts, so restart after changing it. An address counts only
+once the account has confirmed it (so turn on real email first); everyone else, signed in or not,
+gets "not found" from the admin routes. There is no other admin page: the buttons appear on
+/discover, /prompts and /challenges when an administrator is signed in.
 
 The app trusts the proxy's `X-Forwarded-For` header for rate limits (`TRUST_PROXY=true` in the
 compose file), so do not expose port 3000 to the internet directly.

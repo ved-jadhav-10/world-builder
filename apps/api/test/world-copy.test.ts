@@ -112,8 +112,21 @@ const NEVER_COPIED = [
   'session_poll_options',
   'session_poll_answers',
   'session_reminder_optins',
+  'challenge_participants',
+  'challenge_answers',
+  'featured_worlds',
 ];
-const ACCOUNT_TABLES = ['user', 'session', 'account', 'verification', 'session_calendar_feeds'];
+const ACCOUNT_TABLES = [
+  'user',
+  'session',
+  'account',
+  'verification',
+  'session_calendar_feeds',
+  // Site-wide, not in any world: prompts and challenges an administrator set up (M110).
+  'writing_prompts',
+  'challenges',
+  'challenge_prompts',
+];
 
 /** How a table that has no world column of its own reaches its world, through its parent. */
 const BELONGS: Record<string, string> = {

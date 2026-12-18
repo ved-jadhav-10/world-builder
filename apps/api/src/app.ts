@@ -68,6 +68,7 @@ import { publishActivityDebounced } from './lib/world-events';
 import { requireSession, requireWorldMember } from './plugins/auth-guard';
 import { authRoutes } from './plugins/auth-routes';
 import { createCollab } from './modules/collab/collab';
+import { adminRoutes, challengeRoutes } from './modules/challenges/routes';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -216,6 +217,9 @@ export async function buildApp(
   await app.register(worldScopedRoutes, { prefix: '/api/worlds/:worldId' });
   // Wiki pages with their content in, for search engines, and the sitemaps (needs WEB_DIST for the pages).
   await app.register(wikiSeoRoutes, { webDist });
+  // Writing prompts, challenges and the site administrator's routes (M110).
+  await app.register(challengeRoutes, { prefix: '/api' });
+  await app.register(adminRoutes, { prefix: '/api/admin' });
 
   return app;
 }

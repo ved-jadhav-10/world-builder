@@ -57,6 +57,7 @@ import { badRequest, notFound } from '../../errors';
 import { getCalendar } from '../calendar/service';
 import { listTree } from '../manuscript/service';
 import { loadVariableValues } from '../variables/service';
+import { isFeaturedNow } from './discover';
 
 /*
  * The reader wiki's server side. Everything a visitor sees is what the "public" audience sees,
@@ -182,7 +183,7 @@ export async function pageLocks(db: DbOrTx, worldId: string): Promise<Map<string
 
 /* Settings, for the owner and co-GMs. */
 
-function toSettings(world: WorldRow): WikiSettings {
+function toSettings(world: WorldRow, featured: boolean): WikiSettings {
   return {
     enabled: world.wikiEnabled,
     intro: world.wikiIntro,
@@ -192,6 +193,7 @@ function toSettings(world: WorldRow): WikiSettings {
     listed: world.wikiListed && world.wikiEnabled && world.wikiPasswordHash === null,
     searchEngines: world.wikiSearchEngines && world.wikiEnabled && world.wikiPasswordHash === null,
     available: env.publicWikis,
+    featured,
   };
 }
 
@@ -205,7 +207,8 @@ async function worldRow(db: DbOrTx, worldId: string): Promise<WorldRow> {
 }
 
 export async function getWikiSettings(db: DbOrTx, worldId: string): Promise<WikiSettings> {
-  return toSettings(await worldRow(db, worldId));
+  const world = await worldRow(db, worldId);
+  return toSettings(world, await isFeaturedNow(db, world.slug));
 }
 
 export async function updateWikiSettings(
@@ -256,7 +259,7 @@ export async function updateWikiSettings(
     })
     .where(eq(worlds.id, worldId))
     .returning();
-  return toSettings(row!);
+  return toSettings(row!, await isFeaturedNow(db, row!.slug));
 }
 
 /* Reading. */

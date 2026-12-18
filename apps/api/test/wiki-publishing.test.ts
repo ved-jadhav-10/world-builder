@@ -780,11 +780,12 @@ describe('the discover page', () => {
     const was = env.publicWikis;
     env.publicWikis = false;
     try {
-      expect(await discover()).toEqual({ available: false, items: [], total: 0 });
+      expect(await discover()).toEqual({ available: false, items: [], total: 0, featured: [] });
       expect(await discover(find(gm.world.name))).toEqual({
         available: false,
         items: [],
         total: 0,
+        featured: [],
       });
       // Unlisting is still allowed; listing is not.
       const relist = await gm.api.patch(`${gm.w}/wiki-settings`, { listed: true });

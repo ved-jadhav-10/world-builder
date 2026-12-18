@@ -2,13 +2,22 @@ import { BellRing, Check, Globe, Mail, Plus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { ROLE_LABELS, type Invitation, type JoinResult, type WorldCopyMode } from '@atlas/shared';
+import {
+  daysLeftLabel,
+  ROLE_LABELS,
+  type Invitation,
+  type JoinResult,
+  type WorldCopyMode,
+} from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import { useAnswerInvitation, useInvitations } from '@/api/member-queries';
 import { useCopyWorld, useCreateWorld, useWorlds } from '@/api/queries';
+import { useMyChallenges } from '@/api/challenge-queries';
 import { useWikiUnreadCount } from '@/api/wiki-publishing-queries';
 import { AmbienceControl } from '@/components/ambience-control';
 import { Brand } from '@/components/brand';
+import { PromptOfTheDay } from '@/components/challenge-parts';
+import { todayUtc } from '@/lib/challenge-dates';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { Input, Label, NativeSelect, Textarea } from '@/components/ui/inputs';
@@ -310,7 +319,52 @@ function FollowingLink() {
       >
         Discover worlds
       </Link>
+      <Link
+        to="/prompts"
+        className="font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+      >
+        Writing prompts
+      </Link>
+      <Link
+        to="/challenges"
+        className="font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+      >
+        Challenges
+      </Link>
     </p>
+  );
+}
+
+/** Challenges the person joined that are still running, with how far along they are and the time left. */
+function MyChallengesSection() {
+  const mine = useMyChallenges();
+  const items = mine.data?.items ?? [];
+  if (items.length === 0) return null;
+  return (
+    <section className="mt-6 space-y-2" aria-labelledby="my-challenges">
+      <h2 id="my-challenges" className="font-serif text-xl font-medium">
+        Your challenges
+      </h2>
+      <ul className="divide-y rounded-xl border bg-card">
+        {items.map((item) => {
+          const left = daysLeftLabel(item.endsOn, todayUtc());
+          return (
+            <li key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+              <Link
+                to={`/challenges/${item.id}`}
+                className="min-w-40 flex-1 truncate text-sm font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+              >
+                {item.title}
+              </Link>
+              <span className="text-xs text-muted-foreground">
+                {item.answered} of {item.promptCount} answered with {item.worldName}
+              </span>
+              {left ? <Badge>{left}</Badge> : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -351,6 +405,10 @@ export function WorldsPage() {
         <InvitationsSection />
 
         <FollowingLink />
+
+        <PromptOfTheDay className="mt-6" />
+
+        <MyChallengesSection />
 
         <div className="mt-8">
           {isPending ? (

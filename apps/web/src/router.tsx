@@ -176,6 +176,10 @@ export const router = createBrowserRouter([
           },
         ],
       },
+      // Writing prompts and challenges: readable by anyone, answering needs an account (M110).
+      { path: '/prompts', lazy: () => import('@/routes/prompts-page') },
+      { path: '/challenges', lazy: () => import('@/routes/challenges-page') },
+      { path: '/challenges/:id', lazy: () => import('@/routes/challenge-page') },
       { path: '*', element: <NotFoundScreen /> },
     ],
   },

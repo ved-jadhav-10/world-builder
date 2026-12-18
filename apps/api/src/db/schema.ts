@@ -1549,3 +1549,116 @@ export const sessionReminderOptins = pgTable(
     index('session_optins_user_idx').on(t.userId),
   ],
 );
+
+/*
+ * Prompts, challenges and featured worlds (M110). These belong to the whole site, not to a
+ * world, except what a person links from their own world (`challenge_participants` and
+ * `challenge_answers`), which goes with the world when it is deleted and is never copied.
+ */
+
+/** A writing prompt an administrator added. The built-in ones live in packages/shared. */
+export const writingPrompts = pgTable('writing_prompts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  topic: text('topic').notNull(),
+  text: text('text').notNull(),
+  createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+});
+
+/** A challenge an administrator set up. Dates are UTC days; it runs through the end date. */
+export const challenges = pgTable(
+  'challenges',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    startsOn: date('starts_on', { mode: 'string' }).notNull(),
+    endsOn: date('ends_on', { mode: 'string' }).notNull(),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('challenges_dates_idx').on(t.endsOn, t.startsOn),
+    check('challenges_dates_chk', sql`${t.endsOn} >= ${t.startsOn}`),
+  ],
+);
+
+/** One prompt of a challenge, with its words copied in so a later change to a list never moves it. */
+export const challengePrompts = pgTable(
+  'challenge_prompts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    challengeId: uuid('challenge_id')
+      .notNull()
+      .references(() => challenges.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    text: text('text').notNull(),
+  },
+  (t) => [index('challenge_prompts_challenge_idx').on(t.challengeId, t.position)],
+);
+
+/** A person taking part, with the world their answers come from. One row for each person. */
+export const challengeParticipants = pgTable(
+  'challenge_participants',
+  {
+    challengeId: uuid('challenge_id')
+      .notNull()
+      .references(() => challenges.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.challengeId, t.userId] }),
+    index('challenge_participants_user_idx').on(t.userId),
+    index('challenge_participants_world_idx').on(t.worldId),
+  ],
+);
+
+/**
+ * An entry linked as someone's answer to a prompt. It holds no text: what may be shown is worked
+ * out when the page is read, from the entry as it is then. The entry leaving the database
+ * removes the answer; the Trash does not, but a trashed entry is never shown.
+ */
+export const challengeAnswers = pgTable(
+  'challenge_answers',
+  {
+    promptId: uuid('prompt_id')
+      .notNull()
+      .references(() => challengePrompts.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    challengeId: uuid('challenge_id')
+      .notNull()
+      .references(() => challenges.id, { onDelete: 'cascade' }),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    entityId: uuid('entity_id')
+      .notNull()
+      .references(() => entities.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.promptId, t.userId] }),
+    index('challenge_answers_challenge_idx').on(t.challengeId, t.userId),
+    index('challenge_answers_world_idx').on(t.worldId),
+    index('challenge_answers_entity_idx').on(t.entityId),
+  ],
+);
+
+/** A world an administrator picked for the Featured row on the discover page, with a short note. */
+export const featuredWorlds = pgTable('featured_worlds', {
+  worldId: uuid('world_id')
+    .primaryKey()
+    .references(() => worlds.id, { onDelete: 'cascade' }),
+  note: text('note').notNull().default(''),
+  featuredBy: text('featured_by').references(() => user.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+});

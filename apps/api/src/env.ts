@@ -44,6 +44,11 @@ const schema = z.object({
     .transform((value) => (value === undefined ? undefined : value === 'true')),
   /** Shown on wiki pages as the address for reporting a page; leave unset to show none. */
   ABUSE_EMAIL: z.email().optional(),
+  /**
+   * Site administrators: a comma-separated list of account emails. Only an account whose address
+   * is confirmed counts (see lib/admin.ts). Leave unset for no administrator.
+   */
+  ADMIN_EMAILS: z.string().optional(),
   /** Set when the API sits behind a proxy or load balancer, so rate limits see real client IPs. */
   TRUST_PROXY: z
     .enum(['true', 'false'])
@@ -70,6 +75,11 @@ export const env = {
   /** Tests always run against the separate test database. */
   databaseUrl: isTest ? testDatabaseUrl! : parsed.data.DATABASE_URL,
   storageDir: resolve(repoRoot, parsed.data.STORAGE_DIR),
+  /** Lower-cased administrator addresses, read once at start. Tests may replace the list. */
+  adminEmails: (parsed.data.ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean),
   publicWikis: parsed.data.PUBLIC_WIKIS ?? parsed.data.NODE_ENV !== 'production',
   requireEmailVerification:
     parsed.data.REQUIRE_EMAIL_VERIFICATION ?? parsed.data.EMAIL_PROVIDER !== 'console',

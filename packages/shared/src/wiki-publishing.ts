@@ -202,11 +202,21 @@ export interface DiscoverWorld {
   updatedAt: string;
 }
 
+/** A world an administrator picked for the Featured row, with their short note (may be empty). */
+export interface FeaturedDiscoverWorld extends DiscoverWorld {
+  note: string;
+}
+
 export interface DiscoverPage {
   /** False when the server has public wikis switched off: nothing is listed then. */
   available: boolean;
   items: DiscoverWorld[];
   total: number;
+  /**
+   * The Featured row. Each world is checked on every request, so one that stops qualifying (closed,
+   * given a password, unlisted, deleted) is not here.
+   */
+  featured: FeaturedDiscoverWorld[];
 }
 
 /** A card's description: a few lines, cut at a word. */

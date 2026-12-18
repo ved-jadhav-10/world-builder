@@ -1,12 +1,16 @@
-import { Search } from 'lucide-react';
+import { Search, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import type { DiscoverSort } from '@atlas/shared';
+import { toast } from 'sonner';
+import type { DiscoverSort, DiscoverWorld, FeaturedDiscoverWorld } from '@atlas/shared';
+import { errorMessage } from '@/api/client';
+import { useChallenges, useIsAdmin, useSetFeatured } from '@/api/challenge-queries';
 import { wikiImageUrl } from '@/api/wiki-queries';
 import { useDiscover } from '@/api/wiki-publishing-queries';
-import { Brand } from '@/components/brand';
+import { ChallengeCard, PromptOfTheDay, PublicHeader } from '@/components/challenge-parts';
 import { Button } from '@/components/ui/button';
-import { Input, NativeSelect } from '@/components/ui/inputs';
+import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
+import { Input, Label, NativeSelect } from '@/components/ui/inputs';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { WorldCover } from '@/components/world-cover';
 import { useSession } from '@/lib/auth-client';
@@ -26,6 +30,9 @@ export function Component() {
   const [offset, setOffset] = useState(0);
   const found = useDiscover({ sort, q: search, offset });
   const data = found.data;
+  const isAdmin = useIsAdmin(Boolean(session.data));
+  const running = (useChallenges().data?.items ?? []).filter((item) => item.status === 'running');
+  const featuredSlugs = new Set((data?.featured ?? []).map((world) => world.slug));
 
   // Searching waits for a pause in typing, and starts again from the first page.
   useEffect(() => {
@@ -45,18 +52,7 @@ export function Component() {
 
   return (
     <div className="min-h-dvh">
-      <header className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-4">
-        <Brand />
-        {session.data ? (
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/following">Wikis you follow</Link>
-          </Button>
-        ) : (
-          <Button asChild variant="outline" size="sm">
-            <Link to="/sign-in?next=%2Fdiscover">Sign in</Link>
-          </Button>
-        )}
-      </header>
+      <PublicHeader here="discover" />
       <main className="mx-auto max-w-5xl px-4 pb-16 pt-8">
         <h1 className="font-serif text-5xl font-medium">Discover worlds</h1>
         <p className="mt-2 max-w-xl text-muted-foreground">
@@ -64,7 +60,50 @@ export function Component() {
           how far you have read.
         </p>
 
-        <div className="mt-6 flex flex-wrap items-center gap-3">
+        {data?.available && data.featured.length > 0 ? (
+          <section className="mt-8" aria-labelledby="featured-heading">
+            <h2
+              id="featured-heading"
+              className="flex items-center gap-2 font-serif text-2xl font-medium"
+            >
+              <Star className="size-5 text-primary" /> Featured
+            </h2>
+            <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {data.featured.map((world) => (
+                <li key={world.slug}>
+                  <WorldCard world={world} />
+                  {isAdmin ? <AdminFeature slug={world.slug} featured note={world.note} /> : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <div className="mt-8 grid gap-4 lg:grid-cols-2">
+          <PromptOfTheDay />
+          {running.length > 0 ? (
+            <section aria-labelledby="running-challenges" className="space-y-3">
+              <h2 id="running-challenges" className="font-serif text-xl font-medium">
+                Challenges running now
+              </h2>
+              <ul className="space-y-3">
+                {running.slice(0, 3).map((challenge) => (
+                  <li key={challenge.id}>
+                    <ChallengeCard challenge={challenge} />
+                  </li>
+                ))}
+              </ul>
+              {running.length > 3 ? (
+                <Link to="/challenges" className="text-sm underline underline-offset-4">
+                  All challenges
+                </Link>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+
+        <h2 className="mt-10 font-serif text-2xl font-medium">All worlds</h2>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
           <label className="relative block min-w-56 flex-1 sm:max-w-xs">
             <span className="sr-only">Search by name</span>
             <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
@@ -91,7 +130,7 @@ export function Component() {
           </label>
         </div>
 
-        <div className="mt-8">
+        <div className="mt-6">
           {!data ? (
             found.isError ? (
               <p className="text-muted-foreground">The list could not be loaded. Try again soon.</p>
@@ -115,32 +154,10 @@ export function Component() {
               <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {data.items.map((world) => (
                   <li key={world.slug}>
-                    <Link
-                      to={`/wiki/${world.slug}`}
-                      className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card transition-colors hover:border-foreground/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    >
-                      {world.coverImageId ? (
-                        <img
-                          src={wikiImageUrl(world.slug, world.coverImageId, 'thumbnail')}
-                          alt=""
-                          loading="lazy"
-                          className="h-28 w-full border-b object-cover"
-                        />
-                      ) : (
-                        <WorldCover seed={world.slug} className="h-28 border-b" />
-                      )}
-                      <div className="flex flex-1 flex-col p-5">
-                        <h2 className="font-serif text-2xl font-medium">{world.name}</h2>
-                        <p className="mt-2 line-clamp-4 flex-1 text-sm text-muted-foreground">
-                          {world.description || 'No description yet.'}
-                        </p>
-                        <p className="mt-4 text-xs text-muted-foreground">
-                          {world.entryCount} {world.entryCount === 1 ? 'entry' : 'entries'} ·{' '}
-                          {world.followers} {world.followers === 1 ? 'follower' : 'followers'} ·
-                          updated {timeAgo(world.updatedAt)}
-                        </p>
-                      </div>
-                    </Link>
+                    <WorldCard world={world} />
+                    {isAdmin ? (
+                      <AdminFeature slug={world.slug} featured={featuredSlugs.has(world.slug)} />
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -169,6 +186,100 @@ export function Component() {
           )}
         </div>
       </main>
+    </div>
+  );
+}
+
+/** A world on the discover page: its picture, name, a few lines and its numbers. Opens its wiki. */
+function WorldCard({ world }: { world: DiscoverWorld | FeaturedDiscoverWorld }) {
+  const note = 'note' in world ? world.note : '';
+  return (
+    <Link
+      to={`/wiki/${world.slug}`}
+      className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card transition-colors hover:border-foreground/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      {world.coverImageId ? (
+        <img
+          src={wikiImageUrl(world.slug, world.coverImageId, 'thumbnail')}
+          alt=""
+          loading="lazy"
+          className="h-28 w-full border-b object-cover"
+        />
+      ) : (
+        <WorldCover seed={world.slug} className="h-28 border-b" />
+      )}
+      <div className="flex flex-1 flex-col p-5">
+        <h3 className="font-serif text-2xl font-medium">{world.name}</h3>
+        {note ? <p className="mt-1 text-sm font-medium text-primary">{note}</p> : null}
+        <p className="mt-2 line-clamp-4 flex-1 text-sm text-muted-foreground">
+          {world.description || 'No description yet.'}
+        </p>
+        <p className="mt-4 text-xs text-muted-foreground">
+          {world.entryCount} {world.entryCount === 1 ? 'entry' : 'entries'} · {world.followers}{' '}
+          {world.followers === 1 ? 'follower' : 'followers'} · updated {timeAgo(world.updatedAt)}
+        </p>
+      </div>
+    </Link>
+  );
+}
+
+/** Site administrators only: put a world on the Featured row (with a short note), or take it off. */
+function AdminFeature({
+  slug,
+  featured,
+  note = '',
+}: {
+  slug: string;
+  featured: boolean;
+  note?: string;
+}) {
+  const set = useSetFeatured();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(note);
+
+  async function save(next: boolean, withNote = '') {
+    try {
+      await set.mutateAsync({ slug, featured: next, note: withNote });
+      toast.success(next ? 'Featured' : 'Taken off the Featured row');
+      setOpen(false);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-2">
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger asChild>
+          <Button variant="outline" size="sm">
+            {featured ? 'Edit the note' : 'Feature'}
+          </Button>
+        </DialogTrigger>
+        <DialogContent
+          title={featured ? 'Edit the featured note' : 'Feature this world'}
+          description="It shows first on this page, with your note, for as long as the wiki stays open and listed."
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor={`note-${slug}`}>Short note (optional)</Label>
+            <Input
+              id={`note-${slug}`}
+              value={text}
+              maxLength={200}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button onClick={() => void save(true, text)} disabled={set.isPending}>
+              {featured ? 'Save' : 'Feature it'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {featured ? (
+        <Button variant="ghost" size="sm" disabled={set.isPending} onClick={() => void save(false)}>
+          Take off the row
+        </Button>
+      ) : null}
     </div>
   );
 }
