@@ -510,6 +510,8 @@ function ThreadHeader({
       onError: (error) => toast.error(errorMessage(error)),
     });
   const size = big ? 'lg' : 'sm';
+  // In the companion every thread button is a full touch target (48 px), like a post's Edit and Remove.
+  const tall = big ? 'min-h-12' : undefined;
 
   return (
     <header className="space-y-2">
@@ -530,6 +532,7 @@ function ThreadHeader({
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size={size}
+            className={tall}
             variant="outline"
             aria-pressed={thread.following}
             disabled={follow.isPending}
@@ -555,6 +558,7 @@ function ThreadHeader({
             <>
               <Button
                 size={size}
+                className={tall}
                 variant="outline"
                 aria-pressed={thread.pinned}
                 disabled={update.isPending}
@@ -564,6 +568,7 @@ function ThreadHeader({
               </Button>
               <Button
                 size={size}
+                className={tall}
                 variant="outline"
                 aria-pressed={thread.locked}
                 disabled={update.isPending}
@@ -574,7 +579,13 @@ function ThreadHeader({
               {thread.gmOnly ? (
                 <ConfirmDialog
                   trigger={
-                    <Button size={size} variant="outline" aria-pressed disabled={update.isPending}>
+                    <Button
+                      size={size}
+                      className={tall}
+                      variant="outline"
+                      aria-pressed
+                      disabled={update.isPending}
+                    >
                       <EyeOff /> Show to everyone
                     </Button>
                   }
@@ -587,6 +598,7 @@ function ThreadHeader({
               ) : (
                 <Button
                   size={size}
+                  className={tall}
                   variant="outline"
                   aria-pressed={false}
                   disabled={update.isPending}
@@ -598,14 +610,19 @@ function ThreadHeader({
             </>
           ) : null}
           {canRename ? (
-            <Button size={size} variant="outline" onClick={() => setRenaming((v) => !v)}>
+            <Button
+              size={size}
+              className={tall}
+              variant="outline"
+              onClick={() => setRenaming((v) => !v)}
+            >
               Rename
             </Button>
           ) : null}
           {canDelete ? (
             <ConfirmDialog
               trigger={
-                <Button size={size} variant="outline">
+                <Button size={size} className={tall} variant="outline">
                   Delete thread
                 </Button>
               }
@@ -692,13 +709,14 @@ export function ThreadView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId, unread, lastPostAt, previewing]);
 
-  // A link from a notification opens at the post that mentioned you.
+  // A link from a notification or a search result opens at that post. It runs once the post is
+  // there: a thread already in the cache may only get the new reply when it refreshes. Later
+  // refreshes must not pull the page back.
+  const hasWanted = !!wanted && !!detail?.posts.some((post) => post.id === wanted);
   useEffect(() => {
-    if (!wanted || !detail) return;
+    if (!wanted || !hasWanted) return;
     document.getElementById(`post-${wanted}`)?.scrollIntoView({ block: 'center' });
-    // Only once the thread has loaded; later refreshes must not pull the page back.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wanted, detail !== undefined]);
+  }, [wanted, hasWanted]);
 
   if (query.isPending) return <PageSpinner />;
   if (query.error || !detail) {
