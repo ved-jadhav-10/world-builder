@@ -351,6 +351,13 @@
       "when": 1797566423768,
       "tag": "0049_wiki_page_passwords",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797566463716,
+      "tag": "0050_session_scheduling",
+      "breakpoints": true
     }
   ]
 }

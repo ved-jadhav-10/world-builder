@@ -28,6 +28,11 @@ import { commentRoutes } from './modules/comments/routes';
 import { notificationRoutes } from './modules/notifications/routes';
 import { journalRoutes } from './modules/journals/routes';
 import { partyBoardRoutes } from './modules/party-board/routes';
+import {
+  scheduleFeedManageRoutes,
+  scheduleFeedRoutes,
+  scheduleRoutes,
+} from './modules/schedule/routes';
 import { templateRoutes } from './modules/templates/routes';
 import { diplomacyRoutes } from './modules/diplomacy/routes';
 import { todoRoutes } from './modules/todos/routes';
@@ -140,6 +145,7 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(variableRoutes);
   await app.register(systemPackRoutes);
   await app.register(partyBoardRoutes);
+  await app.register(scheduleRoutes);
 };
 
 export async function buildApp(
@@ -204,6 +210,8 @@ export async function buildApp(
   // The reader wiki is the one part of the API that needs no account.
   await app.register(wikiRoutes, { prefix: '/api/wiki' });
   await app.register(wikiPublishingRoutes, { prefix: '/api' });
+  await app.register(scheduleFeedManageRoutes, { prefix: '/api/schedule' });
+  await app.register(scheduleFeedRoutes, { prefix: '/api/schedule-feed' });
   await app.register(worldCollectionRoutes, { prefix: '/api/worlds' });
   await app.register(worldScopedRoutes, { prefix: '/api/worlds/:worldId' });
   // Wiki pages with their content in, for search engines, and the sitemaps (needs WEB_DIST for the pages).

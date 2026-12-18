@@ -126,3 +126,19 @@ ${htmlParts}
 </div></body></html>`;
   return { to, subject, text, html };
 }
+
+/** The reminder for a scheduled session, sent to members who asked for it. Names the session and its time, nothing more. */
+export function sessionReminderEmail(
+  to: string,
+  options: { worldName: string; label: string; when: string; url: string },
+): Mail {
+  const { worldName, label, when, url } = options;
+  return layout({
+    to,
+    subject: `${label} is about a day away`,
+    intro: `"${label}" in ${worldName} starts ${when}.`,
+    buttonLabel: 'Open the sessions page',
+    url,
+    outro: 'You asked for this reminder. You can turn it off on the Sessions page of this world.',
+  });
+}

@@ -134,6 +134,18 @@ describe('what each live hint asks for again', () => {
     expect(stale(['initiative', 'another-world'])).toBe(false);
   });
 
+  it('asks for the schedule on a schedule hint, in this world only', () => {
+    const { qc, stale } = cacheWith([
+      ['schedule', W],
+      ['schedule', 'another-world'],
+      ['handouts', W],
+    ]);
+    refresh(qc, W, 'schedule');
+    expect(stale(['schedule', W])).toBe(true);
+    expect(stale(['schedule', 'another-world'])).toBe(false);
+    expect(stale(['handouts', W])).toBe(false);
+  });
+
   it('ignores a hint it does not know', () => {
     const { qc, stale } = cacheWith([['activity', W]]);
     refresh(qc, W, 'nonsense');

@@ -66,6 +66,9 @@ const KEYS: Record<string, (worldId: string) => Refetch[]> = {
   // A comment on a board of cards, or its history, changed (M106). Open boards ask for their
   // comments and versions again; the hint goes only to people who may see the comment.
   canvas: (worldId) => [{ key: ['comments', worldId] }, { key: ['revisions', worldId, 'board'] }],
+  // Session scheduling changed (M104): polls, answers and the next-session cards ask again. The
+  // server still decides what each person gets (readers never get polls).
+  schedule: (worldId) => [{ key: ['schedule', worldId] }],
   // A world variable changed: text that depends on it reads differently now. The GM's variable
   // list and every open article, board card and list of entries ask again; what each person gets
   // is still decided by the server for them. The hint carries no name or value.

@@ -5,6 +5,7 @@ import type { SessionSummary } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import { useCreateSession, useSessions } from '@/api/gm-queries';
 import { EntityIcon } from '@/components/entity-icon';
+import { SchedulePanel } from '@/components/schedule-parts';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState, PageSpinner } from '@/components/ui/misc';
 import { cn } from '@/lib/utils';
@@ -75,14 +76,17 @@ export function SessionsPage() {
 
   if (!typeByKey.get('session')) {
     return (
-      <EmptyState icon={<NotebookPen />} title="No session type">
-        <p>This world has no Session type. Add one in Manage types to keep session notes.</p>
-        {canEdit ? (
-          <Button asChild variant="outline" className="mt-4">
-            <Link to={`${base}/settings/types`}>Manage types</Link>
-          </Button>
-        ) : null}
-      </EmptyState>
+      <div className="space-y-6">
+        <SchedulePanel />
+        <EmptyState icon={<NotebookPen />} title="No session type">
+          <p>This world has no Session type. Add one in Manage types to keep session notes.</p>
+          {canEdit ? (
+            <Button asChild variant="outline" className="mt-4">
+              <Link to={`${base}/settings/types`}>Manage types</Link>
+            </Button>
+          ) : null}
+        </EmptyState>
+      </div>
     );
   }
 
@@ -103,14 +107,17 @@ export function SessionsPage() {
 
   if (!sessions?.length) {
     return (
-      <EmptyState icon={<NotebookPen />} title="No sessions yet">
-        <p>
-          {isGm
-            ? 'Keep prep and notes for each session: what you plan, what happened, and the threads to pick up next time. A session is an entry, so you can link the characters, places and quests it features and choose whether the players see the recap.'
-            : 'Recaps the GM shares with you appear here.'}
-        </p>
-        {startButton ? <div className="mt-4">{startButton}</div> : null}
-      </EmptyState>
+      <div className="space-y-6">
+        <SchedulePanel />
+        <EmptyState icon={<NotebookPen />} title="No sessions yet">
+          <p>
+            {isGm
+              ? 'Keep prep and notes for each session: what you plan, what happened, and the threads to pick up next time. A session is an entry, so you can link the characters, places and quests it features and choose whether the players see the recap.'
+              : 'Recaps the GM shares with you appear here.'}
+          </p>
+          {startButton ? <div className="mt-4">{startButton}</div> : null}
+        </EmptyState>
+      </div>
     );
   }
 
@@ -126,6 +133,7 @@ export function SessionsPage() {
         </div>
         {startButton}
       </div>
+      <SchedulePanel />
       <ul className="max-w-3xl space-y-3">
         {sessions.map((session) => (
           <SessionCard key={session.id} session={session} />
