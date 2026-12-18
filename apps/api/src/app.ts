@@ -19,6 +19,7 @@ import { eventRoutes } from './modules/events/routes';
 import { handoutRoutes } from './modules/handouts/routes';
 import { wikiRoutes, wikiSettingsRoutes } from './modules/wiki/routes';
 import { wikiPublishingRoutes } from './modules/wiki/publishing-routes';
+import { wikiSeoRoutes } from './modules/wiki/seo-routes';
 import { webhookRoutes } from './modules/webhooks/routes';
 import { variableRoutes } from './modules/variables/routes';
 import { systemPackRoutes } from './modules/system-pack/routes';
@@ -27,6 +28,11 @@ import { commentRoutes } from './modules/comments/routes';
 import { notificationRoutes } from './modules/notifications/routes';
 import { journalRoutes } from './modules/journals/routes';
 import { partyBoardRoutes } from './modules/party-board/routes';
+import {
+  scheduleFeedManageRoutes,
+  scheduleFeedRoutes,
+  scheduleRoutes,
+} from './modules/schedule/routes';
 import { templateRoutes } from './modules/templates/routes';
 import { diplomacyRoutes } from './modules/diplomacy/routes';
 import { todoRoutes } from './modules/todos/routes';
@@ -139,6 +145,7 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(variableRoutes);
   await app.register(systemPackRoutes);
   await app.register(partyBoardRoutes);
+  await app.register(scheduleRoutes);
 };
 
 export async function buildApp(
@@ -174,6 +181,8 @@ export async function buildApp(
       root: webDist,
       wildcard: false,
       maxAge: '1h',
+      // robots.txt is answered by wikiSeoRoutes, which adds the sitemap address to it.
+      globIgnore: ['robots.txt'],
       // The service worker and the page that names the built files must be asked for every time,
       // or a new version of the app would not be noticed for an hour.
       setHeaders: (reply, path) => {
@@ -201,8 +210,12 @@ export async function buildApp(
   // The reader wiki is the one part of the API that needs no account.
   await app.register(wikiRoutes, { prefix: '/api/wiki' });
   await app.register(wikiPublishingRoutes, { prefix: '/api' });
+  await app.register(scheduleFeedManageRoutes, { prefix: '/api/schedule' });
+  await app.register(scheduleFeedRoutes, { prefix: '/api/schedule-feed' });
   await app.register(worldCollectionRoutes, { prefix: '/api/worlds' });
   await app.register(worldScopedRoutes, { prefix: '/api/worlds/:worldId' });
+  // Wiki pages with their content in, for search engines, and the sitemaps (needs WEB_DIST for the pages).
+  await app.register(wikiSeoRoutes, { webDist });
 
   return app;
 }

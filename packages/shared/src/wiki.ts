@@ -41,10 +41,21 @@ export const wikiSettingsSchema = z.object({
   password: z.string().max(200).optional(),
   /** List the world on the public discover page. Only while the wiki is open and has no password. */
   listed: z.boolean().optional(),
+  /** Let search engines index the wiki. Only while the wiki is open and has no password. */
+  searchEngines: z.boolean().optional(),
 });
 export type WikiSettingsInput = z.infer<typeof wikiSettingsSchema>;
 
 export const wikiUnlockSchema = z.object({ password: z.string().min(1).max(200) });
+
+/** A password for one wiki page; an empty string removes it. */
+export const wikiPagePasswordSchema = z.object({ password: z.string().max(200) });
+export type WikiPagePasswordInput = z.infer<typeof wikiPagePasswordSchema>;
+
+/** Whether an entry has its own wiki password; the password itself is never sent. */
+export interface WikiPageLock {
+  hasPassword: boolean;
+}
 
 export interface WikiSettings {
   enabled: boolean;
@@ -53,6 +64,8 @@ export interface WikiSettings {
   hasPassword: boolean;
   /** Whether the world is on the discover page (always false while closed or password-protected). */
   listed: boolean;
+  /** Whether search engines may index the wiki (always false while closed or password-protected). */
+  searchEngines: boolean;
   /** False when the server has public wikis switched off altogether. */
   available: boolean;
 }
@@ -230,6 +243,11 @@ export interface WikiEntryCard {
   name: string;
   aliases: string[];
   summary: string;
+  /**
+   * The page has its own password and this reader has not given it. The name and type stay; the
+   * summary, aliases and everything on the page are left out.
+   */
+  locked: boolean;
 }
 
 export interface WikiType {

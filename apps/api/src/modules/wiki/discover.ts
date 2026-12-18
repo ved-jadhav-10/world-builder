@@ -88,7 +88,7 @@ export async function discoverWorlds(
 /**
  * A picture for each world's card: a public picture of a public, readable entry, not tied to a
  * scene or a date (those wait for a chapter, so they are not shown to everyone), preferring a
- * wide one and then the oldest. The wiki's own picture route serves it, which checks the same.
+ * wide one and then the oldest. Pages with their own password are passed over. The wiki's own picture route serves it, which checks the same.
  */
 async function coverImages(db: DbOrTx, worldIds: string[]): Promise<Map<string, string>> {
   if (worldIds.length === 0) return new Map();
@@ -106,6 +106,8 @@ async function coverImages(db: DbOrTx, worldIds: string[]): Promise<Map<string, 
         isNull(entities.deletedAt),
         isNull(entities.revealNodeId),
         isNull(entities.revealDay),
+        // A picture on a page with its own password is that page's content, not a cover.
+        sql`not exists (select 1 from wiki_page_passwords p where p.entity_id = ${entities.id})`,
       ),
     )
     .orderBy(

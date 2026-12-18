@@ -73,6 +73,7 @@ import { useLiveEditing } from '@/lib/use-live-editing';
 import { useMyCharacter } from '@/lib/use-my-character';
 import { openPopout } from '@/lib/popout';
 import { queryGone } from '@/lib/query-gone';
+import { WikiPagePassword } from '@/components/wiki-page-password';
 import { VISIBILITY_LABELS } from '@/lib/visibility-labels';
 import { useWorld } from '@/lib/world-context';
 
@@ -915,6 +916,9 @@ function EntityEditor({
                 <RevealDayField control={form.control} name="revealDay" disabled={!canEdit} />
               ) : null}
               {canEdit ? <RevealGate control={form.control} disabled={!canEdit} /> : null}
+              {canEdit && audience === 'gm' ? (
+                <WikiPagePassword worldId={world.id} entityId={entity.id} />
+              ) : null}
             </section>
 
             <RelationshipsPanel entity={entity} />

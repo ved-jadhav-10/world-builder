@@ -12,6 +12,8 @@ import {
   MAX_WEBHOOKS_PER_WORLD,
   parseDiscordWebhookUrl,
   rollMessage,
+  sessionReminderMessage,
+  sessionScheduledMessage,
   testMessage,
   WEBHOOK_EVENTS,
   type DiscordFile,
@@ -26,7 +28,14 @@ import {
 import { user } from '../../db/auth-schema';
 import type { Db, DbOrTx } from '../../db/client';
 import { env } from '../../env';
-import { boardPosts, boardThreads, handouts, worldWebhooks, worlds } from '../../db/schema';
+import {
+  boardPosts,
+  boardThreads,
+  handouts,
+  sessionPolls,
+  worldWebhooks,
+  worlds,
+} from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
 import { sendDiscord, type DiscordSendResult } from '../../lib/discord-sender';
 import { openSecret, sealSecret } from '../../lib/secret-box';
@@ -427,6 +436,47 @@ export function postBoardPost(
         excerpt: await plainBodyFor(db, worldId, row.post.body, 'player', 'an entry'),
         url: `${env.WEB_ORIGIN}/w/${row.slug}/board/${row.thread.id}?post=${row.post.id}`,
       }),
+    };
+  });
+}
+
+/**
+ * A session the GM has just confirmed. The message is built from the poll's public name and its
+ * time alone: the row is read again with only those columns, so neither the poll's note nor the
+ * linked session entry can reach the channel.
+ */
+export function postSessionScheduled(db: Db, worldId: string, pollId: string): void {
+  postSessionEvent(db, worldId, pollId, 'session_scheduled');
+}
+
+/** The reminder for a session about 24 hours away; built the same way. */
+export function postSessionReminder(db: Db, worldId: string, pollId: string): void {
+  postSessionEvent(db, worldId, pollId, 'session_reminder');
+}
+
+function postSessionEvent(
+  db: Db,
+  worldId: string,
+  pollId: string,
+  event: 'session_scheduled' | 'session_reminder',
+): void {
+  postToDiscord(db, worldId, event, async (worldName) => {
+    const [poll] = await db
+      .select({
+        label: sessionPolls.label,
+        status: sessionPolls.status,
+        startsAt: sessionPolls.startsAt,
+      })
+      .from(sessionPolls)
+      .where(and(eq(sessionPolls.id, pollId), eq(sessionPolls.worldId, worldId)));
+    // Something cancelled or moved since is not announced.
+    if (!poll || poll.status !== 'scheduled' || !poll.startsAt) return null;
+    const input = { worldName, label: poll.label, startsAt: poll.startsAt };
+    return {
+      message:
+        event === 'session_scheduled'
+          ? sessionScheduledMessage(input)
+          : sessionReminderMessage(input),
     };
   });
 }

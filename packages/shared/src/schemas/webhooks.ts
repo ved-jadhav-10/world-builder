@@ -7,6 +7,8 @@ export const WEBHOOK_EVENTS = [
   'roll_shared',
   'entry_posted',
   'board_posted',
+  'session_scheduled',
+  'session_reminder',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
@@ -15,6 +17,8 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
   roll_shared: 'A roll is shared with the table',
   entry_posted: 'I post an entry (such as a session recap)',
   board_posted: 'Someone starts a thread or replies on the party board (never GMs-only threads)',
+  session_scheduled: 'A session is scheduled',
+  session_reminder: 'A scheduled session is 24 hours away',
 };
 
 export const MAX_WEBHOOKS_PER_WORLD = 5;

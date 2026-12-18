@@ -7,6 +7,7 @@ import { useSystemPack } from '@/api/system-pack-queries';
 import { BulkPanel, SelectButton } from '@/components/bulk-bar';
 import { EntityIcon } from '@/components/entity-icon';
 import { EntityRow } from '@/components/entity-row';
+import { NextSessionCard } from '@/components/schedule-parts';
 import { SavedFiltersBar } from '@/components/saved-filters-bar';
 import { SrdDialog } from '@/components/srd-dialog';
 import { NewEntityDialog } from '@/components/new-entity-dialog';
@@ -51,6 +52,10 @@ export function CodexHome() {
             }
           />
         ) : null}
+      </div>
+
+      <div className="max-w-xl empty:hidden">
+        <NextSessionCard />
       </div>
 
       <section>

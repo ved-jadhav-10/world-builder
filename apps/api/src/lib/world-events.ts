@@ -36,6 +36,10 @@ export const WORLD_EVENT_TYPES = [
   // A comment on a board of cards (or its history) changed (M106). A comment on something hidden
   // from players goes to the GM side alone (scope `gm`); any other, to the GMs and players.
   'canvas',
+  // Session scheduling changed (M104): a poll, an answer, or a confirmed time. A hint about an
+  // open poll goes to the GMs and players (scope `player`); a confirmed or cancelled session
+  // is announced to every member (scope `public`).
+  'schedule',
 ] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 

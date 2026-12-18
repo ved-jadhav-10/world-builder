@@ -7,6 +7,7 @@ import {
   wikiFollowInputSchema,
   wikiProgressSchema,
   wikiSaveProgressSchema,
+  wikiPagePasswordSchema,
   wikiSettingsSchema,
   wikiStatsQuerySchema,
   wikiUnlockSchema,
@@ -24,7 +25,9 @@ import { readTile, readThumbnail } from '../atlas/service';
 import { readImage } from '../gallery/service';
 import { countWikiView, wikiStats, wikiViewBuffer } from './analytics';
 import { followState, followWiki } from './follow';
+import { getPageLock, setPageLock, unlockPage } from './page-locks';
 import {
+  addPagePass,
   checkWikiPassword,
   getSavedProgress,
   getWikiSettings,
@@ -54,11 +57,32 @@ export const wikiSettingsRoutes: FastifyPluginAsyncZod = async (app) => {
     '/wiki-settings',
     { onRequest: requireRole('editor'), schema: { body: wikiSettingsSchema } },
     async (request) => {
-      if ((request.body.enabled || request.body.listed) && !env.publicWikis) {
+      if (
+        (request.body.enabled || request.body.listed || request.body.searchEngines) &&
+        !env.publicWikis
+      ) {
         throw forbidden('Public wikis are switched off on this server');
       }
       return updateWikiSettings(db, currentWorldId(request), request.body);
     },
+  );
+
+  // A password on one page of the wiki, set from the entry (beta readers need it to read the page).
+  // Only whether there is one is ever sent back.
+  const entryParams = z.object({ id: idSchema });
+  app.get(
+    '/entities/:id/wiki-password',
+    { onRequest: requireRole('editor'), schema: { params: entryParams } },
+    async (request) => getPageLock(db, currentWorldId(request), request.params.id),
+  );
+  app.put(
+    '/entities/:id/wiki-password',
+    {
+      onRequest: requireRole('editor'),
+      schema: { params: entryParams, body: wikiPagePasswordSchema },
+    },
+    async (request) =>
+      setPageLock(db, currentWorldId(request), request.params.id, request.body.password),
   );
 
   // World settings › Reader wiki › Readers. Counts only, never anything about a reader.
@@ -85,6 +109,10 @@ async function readerId(request: FastifyRequest): Promise<string | null> {
 }
 
 const cookieName = (world: WorldRow) => `wiki_${world.id}`;
+/** One cookie holds the passes for every page of this wiki that has its own password. */
+const pageCookieName = (world: WorldRow) => `wikip_${world.id}`;
+const pagePass = (request: FastifyRequest, world: WorldRow) =>
+  readCookie(request, pageCookieName(world));
 
 function readCookie(request: FastifyRequest, name: string): string | undefined {
   for (const part of (request.headers.cookie ?? '').split(';')) {
@@ -134,7 +162,7 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
       const world = await openWiki(request, reply, request.params.slug);
       if (!world) return reply;
       return {
-        ...(await wikiHome(db, world, request.query.chapter)),
+        ...(await wikiHome(db, world, request.query.chapter, pagePass(request, world))),
         reportTo: env.ABUSE_EMAIL ?? null,
       };
     },
@@ -149,7 +177,13 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       const world = await openWiki(request, reply, request.params.slug);
       if (!world) return reply;
-      return wikiEntry(db, world, request.params.id, request.query.chapter);
+      return wikiEntry(
+        db,
+        world,
+        request.params.id,
+        request.query.chapter,
+        pagePass(request, world),
+      );
     },
   );
 
@@ -159,7 +193,7 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       const world = await openWiki(request, reply, request.params.slug);
       if (!world) return reply;
-      return wikiTimeline(db, world, request.query.chapter);
+      return wikiTimeline(db, world, request.query.chapter, pagePass(request, world));
     },
   );
 
@@ -309,6 +343,30 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  // The password of one page, for a reader who already has the wiki open. The pass joins the
+  // others in one cookie and works for that page alone. Counted as an attempt, right or wrong.
+  app.post(
+    '/:slug/entries/:id/unlock',
+    {
+      config: limits.wikiUnlock,
+      schema: { params: slugParams.extend({ id: idSchema }), body: wikiUnlockSchema },
+    },
+    async (request, reply) => {
+      const world = await openWiki(request, reply, request.params.slug);
+      if (!world) return reply;
+      const pass = await unlockPage(db, world, request.params.id, request.body.password);
+      if (pass) {
+        const secure = env.isProduction ? '; Secure' : '';
+        const value = addPagePass(pagePass(request, world), request.params.id, pass);
+        void reply.header(
+          'set-cookie',
+          `${pageCookieName(world)}=${value}; Path=/api/wiki; Max-Age=${wikiPassSeconds}; HttpOnly; SameSite=Lax${secure}`,
+        );
+      }
+      return { ok: true };
+    },
+  );
+
   for (const [path, which] of [
     ['file', 'full'],
     ['thumbnail', 'thumb'],
@@ -319,7 +377,7 @@ export const wikiRoutes: FastifyPluginAsyncZod = async (app) => {
       async (request, reply) => {
         const world = await openWiki(request, reply, request.params.slug);
         if (!world) return reply;
-        await wikiImageWorld(db, world, request.params.id);
+        await wikiImageWorld(db, world, request.params.id, pagePass(request, world));
         const file = await readImage(db, world.id, request.params.id, which, 'public');
         return reply
           .header('content-type', 'image/webp')

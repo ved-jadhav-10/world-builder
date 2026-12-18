@@ -5,6 +5,7 @@ import type {
   WikiHome,
   WikiMaps,
   WikiMapView,
+  WikiPageLock,
   WikiProgress,
   WikiSavedProgress,
   WikiSettings,
@@ -153,6 +154,16 @@ export function useWikiUnlock(slug: string) {
   });
 }
 
+/** A reader gives the password of one locked page; the answer sets the pass cookie for that page. */
+export function useWikiPageUnlock(slug: string, entryId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (password: string) =>
+      api<{ ok: true }>('POST', `/wiki/${slug}/entries/${entryId}/unlock`, { password }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['wiki', slug] }),
+  });
+}
+
 export const wikiImageUrl = (slug: string, imageId: string, which: 'file' | 'thumbnail') =>
   `/api/wiki/${slug}/images/${imageId}/${which}`;
 
@@ -178,5 +189,29 @@ export function useUpdateWikiSettings(worldId: string) {
       // The discover page may have just gained or lost this world.
       void qc.invalidateQueries({ queryKey: ['discover'] });
     },
+  });
+}
+
+/* The password on one page, set from the entry (GMs only). Only whether there is one is sent. */
+
+const pageLockKey = (worldId: string, entityId: string) => ['wiki-page-lock', worldId, entityId];
+
+export function useWikiPageLock(worldId: string, entityId: string, enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: pageLockKey(worldId, entityId),
+    queryFn: () =>
+      api<WikiPageLock>('GET', `/worlds/${worldId}/entities/${entityId}/wiki-password`),
+  });
+}
+
+export function useSetWikiPageLock(worldId: string, entityId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (password: string) =>
+      api<WikiPageLock>('PUT', `/worlds/${worldId}/entities/${entityId}/wiki-password`, {
+        password,
+      }),
+    onSuccess: (lock) => qc.setQueryData(pageLockKey(worldId, entityId), lock),
   });
 }

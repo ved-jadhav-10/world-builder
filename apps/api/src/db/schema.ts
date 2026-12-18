@@ -76,6 +76,11 @@ export const worlds = pgTable('worlds', {
   wikiShowChapterTitles: boolean('wiki_show_chapter_titles').notNull().default(false),
   /** On the public discover page (modules/wiki/discover): opt-in, open wikis without a password only. */
   wikiListed: boolean('wiki_listed').notNull().default(false),
+  /**
+   * Search engines may index the wiki (modules/wiki/seo): pages are sent with their content, and a
+   * sitemap lists them. Opt-in, and open wikis without a password only, like the discover page.
+   */
+  wikiSearchEngines: boolean('wiki_search_engines').notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
   deletedAt: deletedAt(),
@@ -1407,5 +1412,140 @@ export const wikiUpdates = pgTable(
   (t) => [
     primaryKey({ columns: [t.worldId, t.entityId] }),
     index('wiki_updates_world_idx').on(t.worldId, t.createdAt),
+  ],
+);
+
+/**
+ * A password on one page of the public wiki, for beta readers. One row for each locked entry; a
+ * scrypt hash, like the wiki's own password. It lives in its own table so it can never travel with
+ * an entry row (exports, copies, search). Readers who give it keep a pass for that page, signed
+ * with this hash, so changing or removing the password ends every pass.
+ */
+export const wikiPagePasswords = pgTable(
+  'wiki_page_passwords',
+  {
+    entityId: uuid('entity_id')
+      .primaryKey()
+      .references(() => entities.id, { onDelete: 'cascade' }),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    passwordHash: text('password_hash').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('wiki_page_passwords_world_idx').on(t.worldId)],
+);
+
+/**
+ * A proposal to play (M104): the GM suggests real-world times, members answer, the GM confirms
+ * one. `label` is the name players, the calendar and Discord see; the linked session entry (which
+ * may be GM-only) is never shown to anyone but a GM. Once confirmed, `startsAt` and `endsAt` hold
+ * the chosen moment in UTC; cancelling keeps them (so a calendar feed can say it was cancelled).
+ * `revision` goes up whenever the time changes or the session is cancelled (the calendar's SEQUENCE).
+ * `reminderSentAt` claims the 24-hour reminder so two runs of the job never send it twice.
+ */
+export const sessionPolls = pgTable(
+  'session_polls',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    entityId: uuid('entity_id').references(() => entities.id, { onDelete: 'set null' }),
+    label: text('label').notNull(),
+    note: text('note').notNull().default(''),
+    status: text('status').notNull().default('open'),
+    chosenOptionId: uuid('chosen_option_id'),
+    startsAt: timestamp('starts_at', { withTimezone: true }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    revision: integer('revision').notNull().default(0),
+    reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('session_polls_world_idx').on(t.worldId, t.status),
+    index('session_polls_starts_idx').on(t.startsAt),
+    check(
+      'session_polls_status_chk',
+      sql`${t.status} IN ('open', 'closed', 'scheduled', 'cancelled')`,
+    ),
+  ],
+);
+
+/** One time a poll proposes: a start (UTC) and a length. */
+export const sessionPollOptions = pgTable(
+  'session_poll_options',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pollId: uuid('poll_id')
+      .notNull()
+      .references(() => sessionPolls.id, { onDelete: 'cascade' }),
+    startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+    durationMinutes: integer('duration_minutes').notNull(),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [
+    index('session_poll_options_poll_idx').on(t.pollId, t.position),
+    check('session_poll_options_duration_chk', sql`${t.durationMinutes} BETWEEN 15 AND 720`),
+  ],
+);
+
+/** One person's answer to one time: yes, maybe or no, with a short comment. */
+export const sessionPollAnswers = pgTable(
+  'session_poll_answers',
+  {
+    optionId: uuid('option_id')
+      .notNull()
+      .references(() => sessionPollOptions.id, { onDelete: 'cascade' }),
+    pollId: uuid('poll_id')
+      .notNull()
+      .references(() => sessionPolls.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    answer: text('answer').notNull(),
+    comment: text('comment').notNull().default(''),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.optionId, t.userId] }),
+    index('session_poll_answers_poll_idx').on(t.pollId),
+    check('session_poll_answers_answer_chk', sql`${t.answer} IN ('yes', 'maybe', 'no')`),
+  ],
+);
+
+/**
+ * A person's private calendar feed: one link for the scheduled sessions of every world they are
+ * in. Only a SHA-256 hash of the secret is kept, like invite links; making a new link or turning
+ * the feed off replaces or deletes the row, so the old address stops working at once.
+ */
+export const sessionCalendarFeeds = pgTable('session_calendar_feeds', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  createdAt: createdAt(),
+});
+
+/** Members who want an email about 24 hours before a scheduled session of a world. */
+export const sessionReminderOptins = pgTable(
+  'session_reminder_optins',
+  {
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** The person's own time zone, so the email can give the time their way. */
+    timeZone: text('time_zone'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.worldId, t.userId] }),
+    index('session_optins_user_idx').on(t.userId),
   ],
 );

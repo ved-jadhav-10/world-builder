@@ -49,6 +49,7 @@ import {
   readerProgress,
   relationships,
   relationshipTypes,
+  wikiPagePasswords,
   worlds,
 } from '../../db/schema';
 import { env } from '../../env';
@@ -114,6 +115,71 @@ export function wikiPassValid(world: WorldRow, pass: string | undefined, now = D
 
 export const wikiPassSeconds = PASS_DAYS * 86_400;
 
+/*
+ * A password on one page. A reader who gives it gets a pass for that page, kept in one cookie
+ * next to the others (`entry.expires.signature`, joined by `~`). Each is signed with the server's
+ * secret and the page's current password hash, so changing or removing the password ends every
+ * pass for that page, and a pass for one page opens no other.
+ */
+
+const PAGE_PASS_JOIN = '~';
+const MAX_PAGE_PASSES = 30;
+
+function pagePassSignature(world: WorldRow, entityId: string, hash: string, expires: number) {
+  return createHmac('sha256', env.BETTER_AUTH_SECRET)
+    .update(`wiki-page:${world.id}:${entityId}:${hash}:${expires}`)
+    .digest('hex');
+}
+
+export function signPagePass(
+  world: WorldRow,
+  entityId: string,
+  hash: string,
+  now = Date.now(),
+): string {
+  const expires = now + PASS_DAYS * 86_400_000;
+  return `${entityId}.${expires}.${pagePassSignature(world, entityId, hash, expires)}`;
+}
+
+/** The pages (of those with a password: id to hash) that this cookie holds a good pass for. */
+export function unlockedPages(
+  world: WorldRow,
+  locks: ReadonlyMap<string, string>,
+  cookie: string | undefined,
+  now = Date.now(),
+): Set<string> {
+  const open = new Set<string>();
+  if (!cookie) return open;
+  for (const part of cookie.split(PAGE_PASS_JOIN)) {
+    const [entityId, expiresText, signature] = part.split('.');
+    const hash = entityId ? locks.get(entityId) : undefined;
+    const expires = Number(expiresText);
+    if (!entityId || !signature || hash === undefined) continue;
+    if (!Number.isFinite(expires) || expires < now) continue;
+    const expected = Buffer.from(pagePassSignature(world, entityId, hash, expires));
+    const given = Buffer.from(signature);
+    if (given.length === expected.length && timingSafeEqual(given, expected)) open.add(entityId);
+  }
+  return open;
+}
+
+/** The cookie value with a fresh pass added (replacing an earlier one for the same page). */
+export function addPagePass(cookie: string | undefined, entityId: string, pass: string): string {
+  const kept = (cookie ?? '')
+    .split(PAGE_PASS_JOIN)
+    .filter((part) => part && !part.startsWith(`${entityId}.`));
+  return [...kept, pass].slice(-MAX_PAGE_PASSES).join(PAGE_PASS_JOIN);
+}
+
+/** The pages of a world that have a password: entry id to hash. */
+export async function pageLocks(db: DbOrTx, worldId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ entityId: wikiPagePasswords.entityId, hash: wikiPagePasswords.passwordHash })
+    .from(wikiPagePasswords)
+    .where(eq(wikiPagePasswords.worldId, worldId));
+  return new Map(rows.map((row) => [row.entityId, row.hash]));
+}
+
 /* Settings, for the owner and co-GMs. */
 
 function toSettings(world: WorldRow): WikiSettings {
@@ -124,6 +190,7 @@ function toSettings(world: WorldRow): WikiSettings {
     hasPassword: world.wikiPasswordHash !== null,
     // Listing needs an open wiki without a password; anything else reads as "not listed".
     listed: world.wikiListed && world.wikiEnabled && world.wikiPasswordHash === null,
+    searchEngines: world.wikiSearchEngines && world.wikiEnabled && world.wikiPasswordHash === null,
     available: env.publicWikis,
   };
 }
@@ -165,7 +232,16 @@ export async function updateWikiSettings(
         : 'A wiki with a password cannot be listed on the discover page',
     );
   }
+  if (input.searchEngines === true && (!enabled || locked)) {
+    throw badRequest(
+      !enabled
+        ? 'Open the wiki before letting search engines find it'
+        : 'A wiki with a password cannot be found by search engines',
+    );
+  }
   const listed = !enabled || locked ? false : (input.listed ?? current.wikiListed);
+  const searchEngines =
+    !enabled || locked ? false : (input.searchEngines ?? current.wikiSearchEngines);
   const [row] = await db
     .update(worlds)
     .set({
@@ -176,6 +252,7 @@ export async function updateWikiSettings(
         : { wikiShowChapterTitles: input.showChapterTitles }),
       ...password,
       wikiListed: listed,
+      wikiSearchEngines: searchEngines,
     })
     .where(eq(worlds.id, worldId))
     .returning();
@@ -242,6 +319,8 @@ export interface Shelf {
   types: Map<string, TypeRow>;
   /** Entries the reader may see, each as it stands at their point in the book. */
   entries: Map<string, { row: EntityRow; state: ReturnType<typeof applyProgressions> }>;
+  /** Pages with their own password (entry id to hash), whether or not the reader has the pass. */
+  locks: Map<string, string>;
 }
 
 function toProgression(row: typeof progressions.$inferSelect): Progression {
@@ -270,7 +349,7 @@ const {
 
 /** Every public entry the reader has reached, resolved at their point. */
 export async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promise<Shelf> {
-  const [typeRows, entityRows, progressionRows] = await Promise.all([
+  const [typeRows, entityRows, progressionRows, locks] = await Promise.all([
     db.select().from(entityTypes).where(eq(entityTypes.worldId, worldId)),
     // Not the article or the search text: the shelf is every public entry, and only the one being
     // read needs its article (wikiEntry fetches it).
@@ -289,6 +368,7 @@ export async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promis
       .from(progressions)
       .where(and(eq(progressions.worldId, worldId), eq(progressions.visibility, 'public')))
       .orderBy(asc(progressions.createdAt)),
+    pageLocks(db, worldId),
   ]);
   const types = new Map(typeRows.map((type) => [type.id, type]));
   const changes = new Map<string, Progression[]>();
@@ -343,16 +423,33 @@ export async function fillShelf(db: DbOrTx, worldId: string, book: Book): Promis
     const schema = types.get(entry.row.typeId)?.fieldSchema ?? [];
     entry.state.fields = redactWareLinks(schema, entry.state.fields, (id) => entries.has(id));
   }
-  return { types, entries };
+  return { types, entries, locks };
 }
 
-function toCard(entry: Shelf['entries'] extends Map<string, infer V> ? V : never, type: TypeRow) {
+/** The shelf's pages that have a password this reader has not given (their cookie decides). */
+export function closedPages(world: WorldRow, shelf: Shelf, pass: string | undefined): Set<string> {
+  if (shelf.locks.size === 0) return new Set();
+  const open = unlockedPages(world, shelf.locks, pass);
+  return new Set([...shelf.locks.keys()].filter((id) => !open.has(id)));
+}
+
+/**
+ * A card for the lists. A page still locked for this reader keeps its name and type (so links,
+ * maps and the timeline still lead somewhere) but not its summary or other names, which are the
+ * page's content.
+ */
+function toCard(
+  entry: Shelf['entries'] extends Map<string, infer V> ? V : never,
+  type: TypeRow,
+  closed = false,
+) {
   const card: WikiEntryCard = {
     id: entry.row.id,
     typeKey: type.key,
     name: entry.state.name || entry.row.name,
-    aliases: entry.state.aliases,
-    summary: entry.state.summary,
+    aliases: closed ? [] : entry.state.aliases,
+    summary: closed ? '' : entry.state.summary,
+    locked: closed,
   };
   return card;
 }
@@ -361,11 +458,13 @@ export async function wikiHome(
   db: DbOrTx,
   world: WorldRow,
   progress: WikiProgress,
+  pass?: string,
 ): Promise<WikiHome> {
   const book = await openBook(db, world.id, progress);
   const shelf = await fillShelf(db, world.id, book);
+  const closed = closedPages(world, shelf, pass);
   const cards = [...shelf.entries.values()]
-    .map((entry) => toCard(entry, shelf.types.get(entry.row.typeId)!))
+    .map((entry) => toCard(entry, shelf.types.get(entry.row.typeId)!, closed.has(entry.row.id)))
     .sort((a, b) => a.name.localeCompare(b.name));
   const counts = new Map<string, number>();
   for (const card of cards) counts.set(card.typeKey, (counts.get(card.typeKey) ?? 0) + 1);
@@ -401,6 +500,7 @@ export async function wikiEntry(
   world: WorldRow,
   entryId: string,
   progress: WikiProgress,
+  pass?: string,
 ): Promise<WikiEntry> {
   const book = await openBook(db, world.id, progress);
   const shelf = await fillShelf(db, world.id, book);
@@ -408,6 +508,19 @@ export async function wikiEntry(
   // Not public, not reached yet, or not there at all: the same answer for each.
   if (!entry) throw notFound('Entry');
   const type = shelf.types.get(entry.row.typeId)!;
+  const closed = closedPages(world, shelf, pass);
+  // A page with a password the reader has not given: the name and type, and nothing of the page.
+  // The article is not even read from the database.
+  if (closed.has(entryId)) {
+    return {
+      ...toCard(entry, type, true),
+      type: { key: type.key, name: type.name, icon: type.icon, color: type.color },
+      fields: [],
+      body: null,
+      links: [],
+      images: [],
+    };
+  }
   // The shelf holds no articles (see fillShelf); this entry is on it, so it is public and reached.
   const [{ body: article = null } = { body: null }] = await db
     .select({ body: entities.body })
@@ -458,7 +571,8 @@ export async function wikiEntry(
     if (!linkType) continue;
     links.push({
       label: outgoing ? linkType.label : linkType.inverseLabel,
-      notes: change.notes ?? link.notes,
+      // A note belongs to the link, so it is left out when the page at the other end is locked.
+      notes: closed.has(other.row.id) ? '' : (change.notes ?? link.notes),
       other: { id: other.row.id, name: other.state.name || other.row.name },
     });
   }
@@ -523,12 +637,14 @@ export async function wikiTimeline(
   db: DbOrTx,
   world: WorldRow,
   progress: WikiProgress,
+  pass?: string,
 ): Promise<WikiTimeline> {
   const book = await openBook(db, world.id, progress);
   const [shelf, calendar] = await Promise.all([
     fillShelf(db, world.id, book),
     getCalendar(db, world.id),
   ]);
+  const closed = closedPages(world, shelf, pass);
   const dated: WikiDatedEntry[] = [];
   const typesUsed = new Set<string>();
   for (const { row, state } of shelf.entries.values()) {
@@ -538,7 +654,7 @@ export async function wikiTimeline(
       id: row.id,
       typeKey: type.key,
       name: state.name || row.name,
-      summary: state.summary,
+      summary: closed.has(row.id) ? '' : state.summary,
       startDay: row.startDay,
       endDay: row.endDay,
     });
@@ -556,9 +672,14 @@ export async function wikiTimeline(
 }
 
 /** Proves a picture is public and belongs to this world's wiki before its file is sent. */
-export async function wikiImageWorld(db: DbOrTx, world: WorldRow, imageId: string): Promise<void> {
+export async function wikiImageWorld(
+  db: DbOrTx,
+  world: WorldRow,
+  imageId: string,
+  pass?: string,
+): Promise<void> {
   const [row] = await db
-    .select({ id: images.id })
+    .select({ id: images.id, entityId: entities.id })
     .from(images)
     .innerJoin(entities, eq(entities.id, images.entityId))
     .where(
@@ -571,6 +692,14 @@ export async function wikiImageWorld(db: DbOrTx, world: WorldRow, imageId: strin
       ),
     );
   if (!row) throw notFound('Image');
+  // A picture on a page with a password is the page's content: not without the pass.
+  const [lock] = await db
+    .select({ hash: wikiPagePasswords.passwordHash })
+    .from(wikiPagePasswords)
+    .where(eq(wikiPagePasswords.entityId, row.entityId));
+  if (lock && !unlockedPages(world, new Map([[row.entityId, lock.hash]]), pass).has(row.entityId)) {
+    throw notFound('Image');
+  }
 }
 
 /* A signed-in reader's saved place. Private to them: every query here is keyed by their own id. */

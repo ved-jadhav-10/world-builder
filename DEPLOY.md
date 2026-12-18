@@ -135,8 +135,10 @@ gunzip -c atlas-2026-11-14.sql.gz | docker compose -f docker-compose.prod.yml ex
   offline editing: a dropped connection pauses typing, then falls back to autosave.
 - **Files on local disk.** Fine for one machine with backups. Object storage (Cloudflare R2 or S3)
   is the next step and is not built yet.
-- **No server-side rendering.** Search engines see little of the front page or the public wikis
-  beyond their titles.
+- **Search engines read public wikis, not the rest.** A wiki whose owner ticked "Let search engines
+  find this wiki" is served with its text in the page (no scripts needed), and `/sitemap.xml` (linked
+  from `/robots.txt`) lists those wikis. Pages are kept for a minute by caches. The front page and
+  the signed-in app are still an empty shell until scripts run.
 - **This image has been built and started on a development machine, not run in production.** Treat the first
   deployment as a test: watch the logs (`docker compose ... logs -f app`) through sign-up, an
   upload and an export.
