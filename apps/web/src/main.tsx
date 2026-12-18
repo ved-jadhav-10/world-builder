@@ -14,6 +14,7 @@ import { OfflineOwner } from '@/components/offline-watcher';
 import { persistQueries, restoreQueries } from '@/lib/query-persist';
 import { registerServiceWorker } from '@/lib/register-sw';
 import { watchSystemTheme } from '@/lib/theme';
+import { mountPoint } from '@/lib/wiki-handoff';
 import { router } from '@/router';
 import './index.css';
 
@@ -59,7 +60,21 @@ async function start() {
 }
 
 function render() {
-  createRoot(document.getElementById('root')!).render(
+  // A public wiki page arrives with its text already in #root; it stays on screen until the app's
+  // first wiki page is ready (see lib/wiki-handoff.ts). Every other page mounts in #root as usual.
+  const container = mountPoint({
+    root: document.getElementById('root')!,
+    makeStage: (root) => {
+      const stage = document.createElement('div');
+      root.after(stage);
+      return stage;
+    },
+    later: (run, ms) => {
+      const timer = setTimeout(run, ms);
+      return () => clearTimeout(timer);
+    },
+  });
+  createRoot(container).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <OfflineOwner />

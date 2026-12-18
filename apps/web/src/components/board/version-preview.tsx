@@ -1,6 +1,7 @@
 import {
   Background,
   BackgroundVariant,
+  ConnectionMode,
   Controls,
   ReactFlow,
   ReactFlowProvider,
@@ -22,7 +23,8 @@ import { useTheme } from './use-theme';
 const noop = () => {};
 
 /**
- * An older version of the board, drawn over the canvas and read-only: nothing can be moved,
+ * An older version of the board, drawn over the canvas (up to the History panel, which stays in
+ * view, so the Restore and Back buttons are always reachable) and read-only: nothing can be moved,
  * selected, connected or commented on, and nothing here is saved. The board underneath is
  * untouched. Restoring is the one button that changes anything.
  */
@@ -73,7 +75,7 @@ export function BoardVersionPreview({
 
   return (
     <div
-      className="absolute inset-0 z-10 flex flex-col bg-background"
+      className="absolute inset-y-0 left-0 right-0 z-10 flex flex-col bg-background sm:right-80"
       aria-label="An older version"
     >
       <div className="flex flex-wrap items-center gap-2 border-b bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
@@ -101,7 +103,8 @@ export function BoardVersionPreview({
           onConfirm={onRestore}
         />
         <Button size="sm" variant="outline" onClick={onClose}>
-          <X /> Back to the board
+          <X /> <span className="sm:hidden">Back to versions</span>
+          <span className="max-sm:hidden">Back to the board</span>
         </Button>
       </div>
       <div className="relative min-h-0 flex-1">
@@ -121,6 +124,7 @@ export function BoardVersionPreview({
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={boardNodeTypes}
+                connectionMode={ConnectionMode.Loose}
                 nodesDraggable={false}
                 nodesConnectable={false}
                 elementsSelectable={false}

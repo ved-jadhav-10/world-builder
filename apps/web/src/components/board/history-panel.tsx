@@ -64,7 +64,11 @@ export function BoardHistoryPanel({
   return (
     <aside
       aria-label="Version history"
-      className="absolute inset-y-0 right-0 z-20 flex w-80 max-w-[92vw] flex-col border-l bg-card shadow-xl"
+      className={cn(
+        'absolute inset-y-0 right-0 z-20 flex w-80 max-w-[92vw] flex-col border-l bg-card shadow-xl',
+        // On a phone the old version takes the whole canvas; "Back" there returns to this list.
+        picked && 'max-sm:hidden',
+      )}
     >
       <div className="flex items-center gap-1 border-b p-2">
         <h2 className="flex-1 px-1 font-serif text-lg font-semibold">Version history</h2>

@@ -31,8 +31,11 @@ export function BoardCommentsPanel({
   /** The item a new thread would be pinned to, or null for the whole board. */
   pinned: string | null;
   onPinChange: (itemId: string | null) => void;
-  /** What to call an item, and whether it is still on the board. */
-  describe: (itemId: string) => { label: string; present: boolean };
+  /**
+   * What to call an item, whether it is still on the board, and whether players are kept from it
+   * (a GM-only item, an entry or picture they cannot see, or one taken off the board).
+   */
+  describe: (itemId: string) => { label: string; present: boolean; gmOnly: boolean };
   /** Brings an item into view on the canvas. */
   onShow: (itemId: string) => void;
   onClose: () => void;
@@ -75,6 +78,11 @@ export function BoardCommentsPanel({
               <span className="min-w-0 flex-1 truncate" title={info.label}>
                 On: {info.label}
               </span>
+              {info.gmOnly ? (
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-medium text-foreground">
+                  GM only
+                </span>
+              ) : null}
               {info.present ? (
                 <Button
                   size="icon-sm"
@@ -92,7 +100,7 @@ export function BoardCommentsPanel({
           )}
         </p>
         <ul>
-          <ThreadView thread={thread} subject={subject} />
+          <ThreadView thread={thread} subject={subject} readOnly={!canPost} />
         </ul>
       </li>
     );

@@ -534,7 +534,11 @@ function eventOf(
   };
 }
 
-/** One confirmed session as a .ics file. Only scheduled sessions have one. */
+/**
+ * One confirmed session as a .ics file. Only sessions that were confirmed have one: a cancelled
+ * one still answers, marked cancelled with a higher sequence number, so a calendar that imported
+ * the file earlier can be updated by opening it again. A poll that never got a time is a 404.
+ */
 export async function sessionIcs(
   db: DbOrTx,
   worldId: string,
@@ -542,7 +546,8 @@ export async function sessionIcs(
   now: Date = new Date(),
 ): Promise<{ text: string; fileName: string }> {
   const poll = await getPollRow(db, worldId, pollId);
-  if (poll.status !== 'scheduled' || !poll.startsAt || !poll.endsAt) throw notFound('Session');
+  const confirmed = poll.status === 'scheduled' || poll.status === 'cancelled';
+  if (!confirmed || !poll.startsAt || !poll.endsAt) throw notFound('Session');
   const [world] = await db
     .select({ name: worlds.name, slug: worlds.slug })
     .from(worlds)
