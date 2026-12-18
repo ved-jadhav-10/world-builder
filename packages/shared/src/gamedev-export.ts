@@ -333,28 +333,105 @@ export function fieldJsonSchema(def: FieldDefinition): Schema {
       return {
         ...base,
         type: 'object',
-        description: 'A creature stat block of the D&D 5th edition system pack.',
-        required: ['kind', 'ac', 'hp'],
-        properties: {
-          size: { type: 'string' },
-          kind: { type: 'string' },
-          alignment: { type: 'string' },
-          ac: { type: 'integer' },
-          hp: { type: 'integer' },
-          speed: { type: 'string' },
-          cr: { type: 'string' },
-          abilities: {
+        description:
+          'A creature stat block. A value with "system": "pf2e" is a Pathfinder 2e one; any other is a D&D 5th edition one.',
+        oneOf: [
+          {
             type: 'object',
+            description: 'A creature stat block of the D&D 5th edition system pack.',
+            required: ['kind', 'ac', 'hp'],
             properties: {
-              str: STAT_ABILITIES,
-              dex: STAT_ABILITIES,
-              con: STAT_ABILITIES,
-              int: STAT_ABILITIES,
-              wis: STAT_ABILITIES,
-              cha: STAT_ABILITIES,
+              size: { type: 'string' },
+              kind: { type: 'string' },
+              alignment: { type: 'string' },
+              ac: { type: 'integer' },
+              hp: { type: 'integer' },
+              speed: { type: 'string' },
+              cr: { type: 'string' },
+              abilities: {
+                type: 'object',
+                properties: {
+                  str: STAT_ABILITIES,
+                  dex: STAT_ABILITIES,
+                  con: STAT_ABILITIES,
+                  int: STAT_ABILITIES,
+                  wis: STAT_ABILITIES,
+                  cha: STAT_ABILITIES,
+                },
+              },
             },
           },
-        },
+          {
+            type: 'object',
+            description: 'A creature stat block of the Pathfinder 2e system pack.',
+            required: ['system', 'level', 'perception', 'ac', 'hp'],
+            properties: {
+              system: { const: 'pf2e' },
+              level: { type: 'integer' },
+              rarity: { enum: ['common', 'uncommon', 'rare', 'unique'] },
+              size: { type: 'string' },
+              traits: { type: 'array', items: { type: 'string' } },
+              perception: { type: 'integer', description: 'The Perception modifier.' },
+              ac: { type: 'integer' },
+              hp: { type: 'integer' },
+              hardness: { type: 'integer' },
+              speed: { type: 'string' },
+              abilityMods: {
+                type: 'object',
+                description: 'Ability modifiers, not scores.',
+                properties: {
+                  str: { type: 'integer' },
+                  dex: { type: 'integer' },
+                  con: { type: 'integer' },
+                  int: { type: 'integer' },
+                  wis: { type: 'integer' },
+                  cha: { type: 'integer' },
+                },
+              },
+              saves: {
+                type: 'object',
+                properties: {
+                  fortitude: { type: 'integer' },
+                  reflex: { type: 'integer' },
+                  will: { type: 'integer' },
+                },
+              },
+              strikes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['name', 'bonus'],
+                  properties: {
+                    name: { type: 'string' },
+                    kind: { enum: ['melee', 'ranged'] },
+                    bonus: { type: 'integer' },
+                    traits: { type: 'string' },
+                    damage: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: { dice: { type: 'string' }, type: { type: 'string' } },
+                      },
+                    },
+                  },
+                },
+              },
+              actions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['name'],
+                  properties: {
+                    name: { type: 'string' },
+                    cost: { enum: ['one', 'two', 'three', 'reaction', 'free', 'none'] },
+                    traits: { type: 'string' },
+                    text: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+        ],
       };
     case 'encounter':
       return {

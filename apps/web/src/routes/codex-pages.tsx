@@ -118,7 +118,7 @@ export function EntityListPage() {
     world.id,
     canEdit && audience === 'gm' && typeKey === CREATURE_TYPE_KEY,
   );
-  const offerSrd = pack.data !== undefined && pack.data.system !== 'none';
+  const offerSrd = pack.data?.system === 'dnd5e_2024';
   const [sort, setSort] = useState<EntitySort>('name');
   const [tagId, setTagId] = useState('');
   const [visibility, setVisibility] = useState<Visibility | ''>('');

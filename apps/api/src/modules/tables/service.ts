@@ -7,7 +7,7 @@ import {
   describeTableRoll,
   findTableExample,
   parseDice,
-  readStatBlock,
+  readAnyStatBlock,
   rollEntryContent,
   rollTable,
   rollTerms,
@@ -385,7 +385,7 @@ export async function rollFromStatBlock(
   const seen = [
     ...fieldSchemaFor(type.fieldSchema, audience, access),
     ...shownGmOnlyFields(type.fieldSchema, audience, row.revealedFields, access),
-  ].some((field) => field.type === 'statBlock' && readStatBlock(values[field.key]) !== null);
+  ].some((field) => field.type === 'statBlock' && readAnyStatBlock(values[field.key]) !== null);
   if (!seen) throw notFound('Stat block');
   return rollDiceExpression(
     db,

@@ -3,7 +3,7 @@ import { boardOutline } from './board-markdown';
 import { boardForPlayers } from './boards';
 import { DEFAULT_CALENDAR, dayToDate, formatDate, formatYear } from './calendar';
 import { describeFieldValue } from './fields';
-import { readStatBlock, statBlockMarkdown } from './stat-block';
+import { anyStatBlockMarkdown, readAnyStatBlock } from './stat-block-any';
 import { richTextToMarkdown } from './markdown';
 import type { CalendarDef } from './schemas/calendar';
 import type { FieldDefinition } from './schemas/entity-type';
@@ -237,7 +237,7 @@ export function worldToMarkdown(
 
     // A stat block is a section of its own, written out in full; the other fields are a list.
     const statBlocks = (type?.fieldSchema ?? []).flatMap((def) => {
-      const block = def.type === 'statBlock' ? readStatBlock(entity.fields[def.key]) : null;
+      const block = def.type === 'statBlock' ? readAnyStatBlock(entity.fields[def.key]) : null;
       return block ? [{ label: def.label, block }] : [];
     });
     const details = (type?.fieldSchema ?? [])
@@ -251,7 +251,7 @@ export function worldToMarkdown(
     for (const { label, block } of statBlocks) {
       note += `## ${label}
 
-${statBlockMarkdown(block)}
+${anyStatBlockMarkdown(block)}
 
 `;
     }

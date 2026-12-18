@@ -5,16 +5,20 @@ import { z } from 'zod';
  * a pack only adds fields, an entry type and some tools when the owner or a co-GM switches it on,
  * and switching it off only hides the tools (it never removes or renames anything).
  *
- * Today there is one pack, "D&D 5th edition (2024 rules)": stat blocks (stat-block.ts), the
- * encounter builder (encounter.ts) and an opt-in compendium of SRD 5.2.1 creatures (srd-monsters.ts).
+ * There are two packs. "D&D 5th edition (2024 rules)": stat blocks (stat-block.ts), the encounter
+ * builder (encounter.ts) and an opt-in compendium of SRD 5.2.1 creatures (srd-monsters.ts).
+ * "Pathfinder 2e (remaster, ORC)": stat blocks (pf2e-stat-block.ts) and the encounter budget
+ * (pf2e-encounter.ts), mechanics only, with no creatures. Both keep their stat blocks in the same
+ * field type, told apart by a marker inside the value (stat-block-any.ts).
  */
 
-export const GAME_SYSTEMS = ['none', 'dnd5e_2024'] as const;
+export const GAME_SYSTEMS = ['none', 'dnd5e_2024', 'pf2e_remaster'] as const;
 export type GameSystem = (typeof GAME_SYSTEMS)[number];
 
 export const GAME_SYSTEM_LABELS: Record<GameSystem, string> = {
   none: 'None',
   dnd5e_2024: 'D&D 5th edition (2024 rules)',
+  pf2e_remaster: 'Pathfinder 2e (remaster, ORC)',
 };
 
 /** The keys the pack gives the things it adds. */
@@ -55,12 +59,18 @@ export interface SystemPackState {
 export interface RosterCreature {
   id: string;
   name: string;
+  /** Which game system the creature's stat block is for. */
+  system: 'dnd5e' | 'pf2e';
+  /** Challenge Rating (D&D 5e); empty for a Pathfinder 2e creature. */
   cr: string;
+  /** XP of the creature (D&D 5e); 0 for a Pathfinder 2e creature, whose XP depends on the party level. */
   xp: number;
+  /** A Pathfinder 2e creature's level; null for a D&D 5e one. */
+  level: number | null;
   ac: number;
   hp: number;
   hpFormula: string;
-  /** Initiative bonus: the stat block's own, or its Dexterity modifier. */
+  /** Initiative bonus: the stat block's own, or its Dexterity modifier (Perception in Pathfinder 2e). */
   initiativeBonus: number;
 }
 

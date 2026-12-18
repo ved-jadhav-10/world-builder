@@ -5,14 +5,16 @@ import {
   ENCOUNTER_TYPE_KEY,
   findSrdMonster,
   GAME_SYSTEM_VARIABLE,
+  GAME_SYSTEMS,
   initiativeBonus,
   levelFromFieldValue,
-  readStatBlock,
+  readAnyStatBlock,
   SRD_52_STATEMENT,
   SRD_MONSTERS,
   srdEntryBody,
   srdSummary,
   STAT_BLOCK_FIELD_KEY,
+  pf2eInitiativeBonus,
   statBlockXp,
   USES_SRD_VARIABLE,
   type FieldDefinition,
@@ -33,7 +35,7 @@ import { createEntity } from '../entities/service';
 import { createEntityType, updateEntityType } from '../entity-types/service';
 
 /*
- * System packs, server side. Only one pack exists ("D&D 5th edition (2024 rules)"). The world has
+ * System packs, server side: "D&D 5th edition (2024 rules)" and "Pathfinder 2e (remaster, ORC)". The world has
  * no settings column, so the choice is two variables of the world with reserved names (see
  * system-pack.ts in shared): `__game_system` and `__uses_srd`. They are never listed with the
  * GM's variables. Switching a pack on only adds (a stat block field, an Encounter type); switching
@@ -84,6 +86,19 @@ export async function worldUsesSrd(db: DbOrTx, worldId: string): Promise<boolean
   return (await readVariables(db, worldId)).get(USES_SRD_VARIABLE) === 'true';
 }
 
+/** What a book's Legal page needs to know about the world's game system and SRD material. */
+export async function worldLicenceFacts(
+  db: DbOrTx,
+  worldId: string,
+): Promise<{ usesSrd: boolean; system: GameSystem }> {
+  const vars = await readVariables(db, worldId);
+  const stored = vars.get(GAME_SYSTEM_VARIABLE);
+  return {
+    usesSrd: vars.get(USES_SRD_VARIABLE) === 'true',
+    system: GAME_SYSTEMS.find((key) => key === stored) ?? 'none',
+  };
+}
+
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const findType = (types: TypeRow[], key: string, names: string[]) =>
@@ -98,8 +113,8 @@ const hasField = (fields: readonly FieldDefinition[], type: FieldDefinition['typ
 
 export async function getPackState(db: DbOrTx, worldId: string): Promise<SystemPackState> {
   const [vars, types] = await Promise.all([readVariables(db, worldId), loadTypes(db, worldId)]);
-  const system: GameSystem =
-    vars.get(GAME_SYSTEM_VARIABLE) === 'dnd5e_2024' ? 'dnd5e_2024' : 'none';
+  const stored = vars.get(GAME_SYSTEM_VARIABLE);
+  const system: GameSystem = GAME_SYSTEMS.find((key) => key === stored) ?? 'none';
   const creature = findType(types, CREATURE_TYPE_KEY, ['creature', 'creatures']);
   const encounter = findType(types, ENCOUNTER_TYPE_KEY, ['encounter', 'encounters']);
   const character = types.find((type) => type.key === 'character');
@@ -148,7 +163,8 @@ async function ensureField(
 }
 
 /**
- * Switches a game system on or off. On: a stat block field on the Creature type (made if the
+ * Switches a game system on or off (or from one to another: the types and fields it needs are
+ * added and nothing the other one made is touched, so every stat block is kept). On: a stat block field on the Creature type (made if the
  * world has none) and, if asked, on Character; an Encounter type with its encounter field.
  * Idempotent: calling it again changes nothing. Off: only the switch is turned off.
  */
@@ -196,7 +212,7 @@ export async function setSystemPack(
       ],
     });
   }
-  await writeVariable(db, worldId, GAME_SYSTEM_VARIABLE, 'text', 'dnd5e_2024');
+  await writeVariable(db, worldId, GAME_SYSTEM_VARIABLE, 'text', input.system);
   return getPackState(db, worldId);
 }
 
@@ -225,13 +241,33 @@ export async function getRoster(db: DbOrTx, worldId: string): Promise<SystemPack
       .where(and(eq(entities.typeId, type.id), isNull(entities.deletedAt)))
       .orderBy(sql`lower(${entities.name})`);
     for (const row of rows) {
-      const block = readStatBlock(row.fields[key]);
-      if (!block) continue;
+      const any = readAnyStatBlock(row.fields[key]);
+      if (!any) continue;
+      if (any.system === 'pf2e') {
+        const block = any.block;
+        creatures.push({
+          id: row.id,
+          name: row.name,
+          system: 'pf2e',
+          cr: '',
+          xp: 0,
+          level: block.level,
+          ac: block.ac,
+          hp: block.hp,
+          hpFormula: '',
+          // Perception doubles as initiative.
+          initiativeBonus: pf2eInitiativeBonus(block),
+        });
+        continue;
+      }
+      const block = any.block;
       creatures.push({
         id: row.id,
         name: row.name,
+        system: 'dnd5e',
         cr: block.cr,
         xp: statBlockXp(block),
+        level: null,
         ac: block.ac,
         hp: block.hp,
         hpFormula: block.hpFormula,
@@ -274,8 +310,17 @@ async function creatureNames(db: DbOrTx, typeId: string): Promise<Map<string, st
   return new Map(rows.map((row) => [row.name.trim().toLowerCase(), row.id]));
 }
 
-export async function listSrd(db: DbOrTx, worldId: string): Promise<SrdList> {
+/** The SRD compendium is the D&D pack's; the Pathfinder pack ships no creatures. */
+async function requireDndPack(db: DbOrTx, worldId: string): Promise<SystemPackState> {
   const state = await requirePackOn(db, worldId);
+  if (state.system !== 'dnd5e_2024') {
+    throw badRequest('The SRD monsters belong to the D&D 5th edition game system');
+  }
+  return state;
+}
+
+export async function listSrd(db: DbOrTx, worldId: string): Promise<SrdList> {
+  const state = await requireDndPack(db, worldId);
   const existing = state.creatureTypeId
     ? await creatureNames(db, state.creatureTypeId)
     : new Map<string, string>();
@@ -304,7 +349,7 @@ export async function addSrdMonsters(
   userId: string,
   input: SrdAddInput & { duplicate: 'skip' | 'copy' },
 ): Promise<SrdAddResult> {
-  const state = await requirePackOn(db, worldId);
+  const state = await requireDndPack(db, worldId);
   const types = await loadTypes(db, worldId);
   const type = types.find((row) => row.id === state.creatureTypeId);
   const statKey = type ? statKeyOf(type) : null;

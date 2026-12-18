@@ -3,12 +3,17 @@ import { useState } from 'react';
 import {
   MAX_COMBATANTS,
   MAX_CONDITIONS,
+  PF2E_CONDITIONS,
   applyDamage,
   insertCombatant,
   isDown,
+  isValuedCondition,
+  newCondition,
   nextTurn,
   removeCombatant,
+  splitCondition,
   startCombat,
+  stepCondition,
   type Combatant,
   type GmWidget,
   type InitiativeState,
@@ -41,11 +46,14 @@ function CombatantRow({
   active,
   onChange,
   onRemove,
+  system,
 }: {
   combatant: Combatant;
   active: boolean;
   onChange: (next: Combatant) => void;
   onRemove: () => void;
+  /** The game system of the fight: Pathfinder 2e offers its own conditions, some with a number. */
+  system?: 'pf2e';
 }) {
   const [delta, setDelta] = useState('');
   const down = isDown(combatant);
@@ -144,7 +152,8 @@ function CombatantRow({
           value=""
           disabled={combatant.conditions.length >= MAX_CONDITIONS}
           onChange={(event) => {
-            const condition = event.target.value;
+            const condition =
+              system === 'pf2e' ? newCondition(event.target.value) : event.target.value;
             if (condition && !combatant.conditions.includes(condition)) {
               onChange({ ...combatant, conditions: [...combatant.conditions, condition] });
             }
@@ -152,28 +161,65 @@ function CombatantRow({
           className="h-8 rounded-md border bg-card px-2 text-[13px]"
         >
           <option value="">+ Condition</option>
-          {COMMON_CONDITIONS.filter((c) => !combatant.conditions.includes(c)).map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
+          {(system === 'pf2e' ? PF2E_CONDITIONS.map((c) => c.name) : COMMON_CONDITIONS)
+            .filter(
+              (c) =>
+                !combatant.conditions.some(
+                  (have) => splitCondition(have).name.toLowerCase() === c.toLowerCase(),
+                ),
+            )
+            .map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
         </select>
-        {combatant.conditions.map((condition) => (
-          <button
-            key={condition}
-            type="button"
-            aria-label={`Clear ${condition} from ${combatant.name}`}
-            onClick={() =>
-              onChange({
-                ...combatant,
-                conditions: combatant.conditions.filter((c) => c !== condition),
-              })
-            }
-            className="inline-flex items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-xs hover:bg-muted/60"
-          >
-            {condition} <X className="size-3" />
-          </button>
-        ))}
+        {combatant.conditions.map((condition) => {
+          const valued =
+            system === 'pf2e' &&
+            splitCondition(condition).value !== null &&
+            isValuedCondition(splitCondition(condition).name);
+          // Replaces one condition of the list, or drops it (null).
+          const change = (next: string | null) =>
+            onChange({
+              ...combatant,
+              conditions: combatant.conditions.flatMap((c) =>
+                c === condition ? (next === null ? [] : [next]) : [c],
+              ),
+            });
+          return (
+            <span key={condition} className="inline-flex items-center gap-0.5">
+              {valued ? (
+                <button
+                  type="button"
+                  aria-label={`Lower ${splitCondition(condition).name} on ${combatant.name}`}
+                  onClick={() => change(stepCondition(condition, -1))}
+                  className="size-6 rounded-full border bg-muted text-xs hover:bg-muted/60"
+                >
+                  −
+                </button>
+              ) : null}
+              <button
+                type="button"
+                aria-label={`Clear ${condition} from ${combatant.name}`}
+                onClick={() => change(null)}
+                className="inline-flex items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-xs hover:bg-muted/60"
+              >
+                {condition} <X className="size-3" />
+              </button>
+              {valued ? (
+                <button
+                  type="button"
+                  aria-label={`Raise ${splitCondition(condition).name} on ${combatant.name}`}
+                  onClick={() => change(stepCondition(condition, 1))}
+                  className="size-6 rounded-full border bg-muted text-xs hover:bg-muted/60"
+                >
+                  +
+                </button>
+              ) : null}
+            </span>
+          );
+        })}
       </div>
     </li>
   );
@@ -182,9 +228,12 @@ function CombatantRow({
 export function InitiativeWidget({
   widget,
   onChange,
+  system,
 }: {
   widget: Widget;
   onChange: (patch: Partial<Widget>) => void;
+  /** Pathfinder 2e fights get that game's conditions (some with a number). */
+  system?: 'pf2e';
 }) {
   const [name, setName] = useState('');
   const [initiative, setInitiative] = useState('');
@@ -260,6 +309,7 @@ export function InitiativeWidget({
         <ol className="space-y-1.5" aria-label="Turn order">
           {widget.combatants.map((combatant, index) => (
             <CombatantRow
+              system={system}
               key={combatant.id}
               combatant={combatant}
               active={index === widget.turn}

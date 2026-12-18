@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { idSchema } from './schemas/common';
 import type { Combatant } from './schemas/gm-screen';
 import type { Rand } from './dice';
+import { PF2E_DIFFICULTIES } from './pf2e-encounter';
 
 /*
  * The encounter builder of the "D&D 5th edition (2024 rules)" system pack: the value of an
@@ -80,6 +81,8 @@ export const encounterSchema = z
     party: z.array(encounterPartyMemberSchema).max(MAX_PARTY_SIZE).default([]),
     /** The difficulty the GM is aiming for; the builder shows how close the creatures come. */
     target: z.enum(ENCOUNTER_DIFFICULTIES).default('moderate'),
+    /** The same for a Pathfinder 2e world, kept apart so switching systems loses neither. */
+    pf2eTarget: z.enum(PF2E_DIFFICULTIES).optional(),
   })
   .strict();
 export type EncounterValue = z.infer<typeof encounterSchema>;

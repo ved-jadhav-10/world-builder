@@ -21,7 +21,15 @@ import { buildMentionMatcher } from './mentions';
 import type { Visibility } from './schemas/common';
 import type { FieldDefinition } from './schemas/entity-type';
 import { slugify } from './slug';
+import {
+  PF2E_BAND_LABELS,
+  PF2E_DIFFICULTY_LABELS,
+  pf2eCreatureXp,
+  pf2eReadDifficulty,
+} from './pf2e-encounter';
+import { isPf2eStatBlockValue, readPf2eStatBlock, type Pf2eStatBlock } from './pf2e-stat-block';
 import { readStatBlock, statBlockXp, type StatBlock } from './stat-block';
+import { anyStatBlockText, readAnyStatBlock } from './stat-block-any';
 import { tableFinder } from './tables';
 import type { MapFeature, WorldExport } from './types';
 
@@ -172,6 +180,12 @@ function fieldValueHtml(def: FieldDefinition, value: unknown): string {
       ? `<a href="${escapeXml(value)}">${escapeXml(value)}</a>`
       : escapeXml(value);
   }
+  // A Pathfinder 2e stat block has no actor (the module only maps the dnd5e system), so it is
+  // written out in full here instead of as a one-line summary.
+  if (def.type === 'statBlock') {
+    const any = readAnyStatBlock(value);
+    if (any?.system === 'pf2e') return newlineToBreak(anyStatBlockText(any));
+  }
   // Lists, stat blocks and encounters are put in words; anything else is shown as it is.
   return newlineToBreak(typeof value === 'object' ? describeFieldValue(value) : String(value));
 }
@@ -280,11 +294,23 @@ export function buildFoundryModule(
   // Whether the stat block sits in a field only the GM may see.
   const hiddenStatBlocks = new Set<string>();
   let unreadableStatBlocks = 0;
+  // Pathfinder 2e stat blocks: written as text on the Details page, with no actor.
+  let textStatBlocks = 0;
+  const pf2eBlocks = new Map<string, Pf2eStatBlock>();
   for (const entity of data.entities) {
     for (const def of typeById.get(entity.typeId)?.fieldSchema ?? []) {
       if (def.type !== 'statBlock' || (!isGm && isGmOnlyField(def))) continue;
       const value = entity.fields[def.key];
       if (value === undefined || value === null || value === '') continue;
+      if (isPf2eStatBlockValue(value)) {
+        const pf2e = readPf2eStatBlock(value);
+        if (!pf2e) unreadableStatBlocks++;
+        else {
+          textStatBlocks++;
+          if (!pf2eBlocks.has(entity.id)) pf2eBlocks.set(entity.id, pf2e);
+        }
+        continue;
+      }
       const block = readStatBlock(value);
       if (!block) unreadableStatBlocks++;
       else if (!statBlocks.has(entity.id)) {
@@ -465,8 +491,50 @@ export function buildFoundryModule(
     });
   };
 
+  const pf2eEncounterHtml = (encounter: NonNullable<ReturnType<typeof readEncounter>>): string => {
+    const levels = encounter.party.map((member) => member.level);
+    const target = encounter.pf2eTarget ?? 'moderate';
+    const reading = pf2eReadDifficulty(
+      levels,
+      encounter.creatures.flatMap((creature) => {
+        const block = pf2eBlocks.get(creature.entityId);
+        return block ? [{ level: block.level, count: creature.count }] : [];
+      }),
+      target,
+    );
+    const rows: string[] = [];
+    for (const creature of encounter.creatures) {
+      const entity = entityById.get(creature.entityId);
+      if (!entity) continue;
+      const block = pf2eBlocks.get(entity.id);
+      const link = entryTarget(entity.id);
+      const xp =
+        block && reading.partyLevel !== null
+          ? pf2eCreatureXp(block.level, reading.partyLevel)
+          : null;
+      rows.push(
+        `<tr><td>${link ? contentLink(link) : escapeXml(entity.name)}</td><td>${creature.count}</td><td>${
+          block ? block.level : '—'
+        }</td><td>${xp ?? '—'}</td></tr>`,
+      );
+    }
+    if (rows.length === 0) return '';
+    const budget = reading.budget;
+    const party = encounter.party.length
+      ? `<p>Party of ${encounter.party.length}, level ${reading.partyLevel}. XP budget: trivial ${budget.trivial}, low ${budget.low}, moderate ${budget.moderate}, severe ${budget.severe}, extreme ${budget.extreme}. Aiming for ${escapeXml(PF2E_DIFFICULTY_LABELS[target].toLowerCase())}.</p>`
+      : '';
+    const left = reading.outOfRange
+      ? ` ${plural(reading.outOfRange, 'creature is', 'creatures are')} too far from the party level to count.`
+      : '';
+    return `<section class="secret"><p><strong>GM only</strong></p><table><thead><tr><th>Creature</th><th>Count</th><th>Level</th><th>XP each</th></tr></thead><tbody>${rows.join('')}</tbody></table><p>Total XP: ${reading.total}. ${escapeXml(PF2E_BAND_LABELS[reading.band])}.${left}</p>${party}</section>`;
+  };
+
   /** The encounter as a table of creatures, with the XP budget. GM copy only, in a secret section. */
   const encounterHtml = (encounter: NonNullable<ReturnType<typeof readEncounter>>): string => {
+    // Creatures with a Pathfinder 2e stat block: that game's budget and XP (they have no actors).
+    if (encounter.creatures.some((creature) => pf2eBlocks.has(creature.entityId))) {
+      return pf2eEncounterHtml(encounter);
+    }
     const rows: string[] = [];
     const xpEntries: { xp: number; count: number }[] = [];
     for (const creature of encounter.creatures) {
@@ -955,6 +1023,11 @@ export function buildFoundryModule(
     notes: noteCount,
     actors: actors.length,
   };
+  if (textStatBlocks) {
+    notes.push(
+      `${plural(textStatBlocks, 'Pathfinder 2e stat block is', 'Pathfinder 2e stat blocks are')} written out as text on the entry's Details page: the actors are made for the dnd5e system only.`,
+    );
+  }
   if (unreadableStatBlocks) {
     notes.push(
       `${plural(unreadableStatBlocks, 'stat block could not be read and was', 'stat blocks could not be read and were')} left out of the actors.`,

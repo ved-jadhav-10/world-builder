@@ -1,4 +1,5 @@
-import type { BookLicences } from './schemas/book';
+import type { BookLicences, BookOrcWork } from './schemas/book';
+import type { GameSystem } from './system-pack';
 
 /*
  * The "Legal" page of a published book: the statements each licence the GM ticks requires.
@@ -94,3 +95,66 @@ export function legalNotices(licences: BookLicences): LegalNotice[] {
 /** Whether anything in the choices needs a Legal page. */
 export const needsLegalPage = (licences: BookLicences): boolean =>
   legalNotices(licences).length > 0;
+
+// ---- The Pathfinder 2e pack ---------------------------------------------------------------------
+
+/**
+ * The work the Pathfinder 2e pack's numbers come from (the encounter budget and XP tables, the
+ * multiple attack penalty and the degrees of success), credited as the ORC License's Attribution
+ * Notice asks. The pack carries no text of the rulebooks, no creatures and no art.
+ *
+ * NOT reviewed by a lawyer: the title and the copyright line are written from the published
+ * books' own credit lines and the licence's wording, and the owner should check them (and whether
+ * the plain compatibility line below is wanted) before a book that uses the pack is published.
+ */
+export const PF2E_ORC_WORK: BookOrcWork = {
+  title: 'Pathfinder Player Core and Pathfinder GM Core (Second Edition, remaster)',
+  copyright: '© Paizo Inc.',
+  author: '',
+};
+
+/** The plain compatibility wording shown with the pack. No logo, and nothing that says "official". */
+export const PF2E_COMPATIBILITY_NOTE =
+  'Compatible with Pathfinder Second Edition (remaster). This is an independent work: it is not published, endorsed or approved by Paizo Inc.';
+
+/**
+ * The licences a book needs once the world's game system is taken into account: a world that
+ * uses the SRD always carries the SRD 5.2.1 statement, and a Pathfinder 2e world always carries
+ * the ORC Notice and the attribution to Paizo's ORC-licensed rules (added once, even if the GM
+ * ticked ORC and credited the same work themselves).
+ */
+export function licencesWithPacks(
+  licences: BookLicences,
+  pack: { usesSrd: boolean; system: GameSystem },
+): BookLicences {
+  let next = licences;
+  if (pack.usesSrd) next = { ...next, srd52: true };
+  if (pack.system === 'pf2e_remaster') {
+    const credited = next.orcWorks.some(
+      (work) => work.title.trim().toLowerCase() === PF2E_ORC_WORK.title.toLowerCase(),
+    );
+    next = {
+      ...next,
+      orc: true,
+      orcWorks: credited ? next.orcWorks : [...next.orcWorks, PF2E_ORC_WORK],
+    };
+  }
+  return next;
+}
+
+/** The ORC Notice and attribution the pack puts on a book's Legal page, for the pack card. */
+export function pf2ePackNotice(): LegalNotice {
+  const licences = licencesWithPacks(
+    {
+      srd52: false,
+      srd51: false,
+      orc: false,
+      orcWorks: [],
+      orcReserved: '',
+      ccWorks: [],
+      copyrightLine: '',
+    },
+    { usesSrd: false, system: 'pf2e_remaster' },
+  );
+  return legalNotices(licences)[0]!;
+}

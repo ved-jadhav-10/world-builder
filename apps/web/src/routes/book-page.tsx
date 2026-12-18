@@ -408,6 +408,7 @@ export function BookPage() {
         value={choices.licences}
         onChange={(licences) => set({ licences })}
         srdLocked={pack.data?.usesSrd === true}
+        system={pack.data?.system}
       />
 
       <div className="flex flex-wrap items-center gap-2">

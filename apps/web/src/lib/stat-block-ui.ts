@@ -1,5 +1,8 @@
 import {
   encounterSchema,
+  type Pf2eAbility,
+  type Pf2eSpellcasting,
+  type Pf2eStrike,
   type AbilityKey,
   type EncounterPartyMember,
   type EncounterValue,
@@ -79,6 +82,50 @@ export function toInteger(text: string): number | null {
   if (!/^[+-]?\d+$/.test(trimmed)) return null;
   return Number.parseInt(trimmed, 10);
 }
+
+// ---- Pathfinder 2e stat blocks ------------------------------------------------------------------
+
+/** The traits typed as "Humanoid, Goblin" as a list: trimmed, no empties, no repeats (any case), at most 20. */
+export function parseTraits(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of text.split(',')) {
+    const trait = part.trim().slice(0, 40);
+    if (!trait || seen.has(trait.toLowerCase())) continue;
+    seen.add(trait.toLowerCase());
+    out.push(trait);
+  }
+  return out.slice(0, 20);
+}
+
+/** Replaces one entry of a list (or removes it when `next` is null); a bad index changes nothing. */
+export function changeAt<T>(items: readonly T[], index: number, next: T | null): T[] {
+  if (index < 0 || index >= items.length) return [...items];
+  return next === null
+    ? items.filter((_, i) => i !== index)
+    : items.map((item, i) => (i === index ? next : item));
+}
+
+export const emptyPf2eStrike = (): Pf2eStrike => ({
+  name: '',
+  kind: 'melee',
+  bonus: 0,
+  traits: '',
+  damage: [{ dice: '1d6', type: '' }],
+  effects: '',
+});
+export const emptyPf2eAbility = (): Pf2eAbility => ({
+  name: '',
+  cost: 'none',
+  traits: '',
+  text: '',
+});
+export const emptyPf2eSpellcasting = (): Pf2eSpellcasting => ({
+  name: '',
+  dc: null,
+  attack: null,
+  text: '',
+});
 
 // ---- Encounters --------------------------------------------------------------------------------
 

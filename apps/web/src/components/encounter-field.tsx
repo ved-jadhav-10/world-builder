@@ -9,16 +9,21 @@ import {
   MAX_ENCOUNTER_CREATURES,
   MAX_PARTY_SIZE,
   buildCombatants,
+  pf2eCreatureXp,
+  pf2eReadDifficulty,
+  pf2ePartyLevel,
   readDifficulty,
   startCombat,
   type EncounterDifficulty,
   type EncounterValue,
   type InitiativeState,
+  type Pf2eDifficulty,
 } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import { useGmScreen, useSaveGmScreen } from '@/api/gm-screen-queries';
-import { useRoster } from '@/api/system-pack-queries';
+import { useRoster, useSystemPack } from '@/api/system-pack-queries';
 import { InitiativeWidget } from '@/components/initiative-widget';
+import { Pf2eDifficultySection } from '@/components/pf2e-encounter-parts';
 import { Button } from '@/components/ui/button';
 import { Input, NativeSelect } from '@/components/ui/inputs';
 import { Spinner } from '@/components/ui/misc';
@@ -59,15 +64,30 @@ export function EncounterField({
   const { world, canEdit, audience } = useWorld();
   const isGm = canEdit && audience === 'gm';
   const roster = useRoster(world.id, isGm);
+  const pack = useSystemPack(world.id, isGm);
+  // Which game's creatures are offered: the one the world has switched on. A stat block of the
+  // other game stays in its entry but is not counted here.
+  const pf2e = pack.data?.system === 'pf2e_remaster';
   const encounter = useMemo(() => readEncounterValue(value), [value]);
   const set = (patch: Partial<EncounterValue>) => onChange({ ...encounter, ...patch });
 
+  const offered = useMemo(
+    () => (roster.data?.creatures ?? []).filter((c) => (c.system === 'pf2e') === pf2e),
+    [roster.data, pf2e],
+  );
   const { found, missing } = useMemo(
-    () => resolveCreatures(encounter, roster.data?.creatures ?? []),
-    [encounter, roster.data],
+    () => resolveCreatures(encounter, offered),
+    [encounter, offered],
   );
   const levels = partyLevels(encounter.party);
   const reading = readDifficulty(levels, found, encounter.target);
+  const pf2eTarget: Pf2eDifficulty = encounter.pf2eTarget ?? 'moderate';
+  const pf2eReading = pf2eReadDifficulty(
+    levels,
+    found.map((c) => ({ level: c.level ?? 0, count: c.count })),
+    pf2eTarget,
+  );
+  const partyLevel = pf2ePartyLevel(levels);
   const locked = disabled || !isGm;
 
   const [pickId, setPickId] = useState('');
@@ -76,9 +96,10 @@ export function EncounterField({
   const [running, setRunning] = useState(false);
 
   if (!isGm) return null;
-  if (roster.isPending) return <Spinner />;
+  if (roster.isPending || pack.isPending) return <Spinner />;
 
-  const creatures = roster.data?.creatures ?? [];
+  const creatures = offered;
+  const otherSystem = (roster.data?.creatures.length ?? 0) - offered.length;
   const characters = (roster.data?.characters ?? []).filter(
     (c) => c.level !== null && !encounter.party.some((member) => member.entityId === c.id),
   );
@@ -226,7 +247,9 @@ export function EncounterField({
         {found.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {creatures.length === 0
-              ? 'No creatures with a stat block yet. Add some from the Creature list (it can add monsters from the SRD).'
+              ? pf2e
+                ? 'No creatures with a Pathfinder 2e stat block yet. Add a Creature entry and give it a stat block.'
+                : 'No creatures with a stat block yet. Add some from the Creature list (it can add monsters from the SRD).'
               : 'Pick the creatures that are in this fight.'}
           </p>
         ) : (
@@ -236,7 +259,15 @@ export function EncounterField({
                 <span className="min-w-28 flex-1">
                   {creature.name}{' '}
                   <span className="text-xs text-muted-foreground">
-                    CR {creature.cr}, {creature.xp.toLocaleString()} XP each
+                    {pf2e
+                      ? `Level ${creature.level ?? 0}, ${
+                          partyLevel === null
+                            ? 'add the party to see its XP'
+                            : pf2eCreatureXp(creature.level ?? 0, partyLevel) === null
+                              ? 'too far from the party level to count'
+                              : `${pf2eCreatureXp(creature.level ?? 0, partyLevel)} XP each`
+                        }`
+                      : `CR ${creature.cr}, ${creature.xp.toLocaleString()} XP each`}
                   </span>
                 </span>
                 <Input
@@ -251,7 +282,12 @@ export function EncounterField({
                   }}
                 />
                 <span className="w-24 text-right text-xs tabular-nums text-muted-foreground">
-                  {(creature.xp * creature.count).toLocaleString()} XP
+                  {pf2e
+                    ? partyLevel !== null &&
+                      pf2eCreatureXp(creature.level ?? 0, partyLevel) !== null
+                      ? `${(pf2eCreatureXp(creature.level ?? 0, partyLevel) ?? 0) * creature.count} XP`
+                      : 'not counted'
+                    : `${(creature.xp * creature.count).toLocaleString()} XP`}
                 </span>
                 {locked ? null : (
                   <Button
@@ -270,7 +306,8 @@ export function EncounterField({
         {missing > 0 ? (
           <p className="text-xs text-amber-700 dark:text-amber-300">
             {missing} {missing === 1 ? 'creature' : 'creatures'} in this plan no longer{' '}
-            {missing === 1 ? 'exists' : 'exist'} or {missing === 1 ? 'has' : 'have'} no stat block.{' '}
+            {missing === 1 ? 'exists' : 'exist'} or {missing === 1 ? 'has' : 'have'} no stat block
+            for this game system.{' '}
             {locked ? null : (
               <button
                 type="button"
@@ -288,6 +325,12 @@ export function EncounterField({
             )}
           </p>
         ) : null}
+        {otherSystem > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {otherSystem} {otherSystem === 1 ? 'creature has' : 'creatures have'} a stat block for
+            the other game system and {otherSystem === 1 ? 'is' : 'are'} not offered here.
+          </p>
+        ) : null}
         {locked || unusedCreatures.length === 0 ? null : (
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect
@@ -299,7 +342,7 @@ export function EncounterField({
               <option value="">Add a creature…</option>
               {unusedCreatures.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} (CR {c.cr})
+                  {c.name} ({pf2e ? `level ${c.level ?? 0}` : `CR ${c.cr}`})
                 </option>
               ))}
             </NativeSelect>
@@ -318,63 +361,72 @@ export function EncounterField({
         )}
       </section>
 
-      <section className="space-y-2" aria-label="Difficulty">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-medium">Difficulty</h3>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            Aim for
-            <NativeSelect
-              aria-label="Target difficulty"
-              className="h-8 w-auto"
-              disabled={locked}
-              value={encounter.target}
-              onChange={(event) => set({ target: event.target.value as EncounterDifficulty })}
-            >
-              {ENCOUNTER_DIFFICULTIES.map((d) => (
-                <option key={d} value={d}>
-                  {ENCOUNTER_DIFFICULTY_LABELS[d]}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
-        </div>
-        <table className="w-full max-w-md text-sm">
-          <thead>
-            <tr className="text-left text-xs text-muted-foreground">
-              <th className="font-normal">Budget</th>
-              <th className="text-right font-normal">XP</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ENCOUNTER_DIFFICULTIES.map((d) => (
-              <tr key={d} className={cn(d === encounter.target && 'font-medium')}>
-                <td>
-                  {ENCOUNTER_DIFFICULTY_LABELS[d]}
-                  {d === encounter.target ? ' (target)' : ''}
-                </td>
-                <td className="text-right tabular-nums">{reading.budget[d].toLocaleString()}</td>
+      {pf2e ? (
+        <Pf2eDifficultySection
+          reading={pf2eReading}
+          target={pf2eTarget}
+          locked={locked}
+          onTarget={(pf2eTarget) => set({ pf2eTarget })}
+        />
+      ) : (
+        <section className="space-y-2" aria-label="Difficulty">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-medium">Difficulty</h3>
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              Aim for
+              <NativeSelect
+                aria-label="Target difficulty"
+                className="h-8 w-auto"
+                disabled={locked}
+                value={encounter.target}
+                onChange={(event) => set({ target: event.target.value as EncounterDifficulty })}
+              >
+                {ENCOUNTER_DIFFICULTIES.map((d) => (
+                  <option key={d} value={d}>
+                    {ENCOUNTER_DIFFICULTY_LABELS[d]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
+          </div>
+          <table className="w-full max-w-md text-sm">
+            <thead>
+              <tr className="text-left text-xs text-muted-foreground">
+                <th className="font-normal">Budget</th>
+                <th className="text-right font-normal">XP</th>
               </tr>
-            ))}
-            <tr className="border-t">
-              <td>This encounter</td>
-              <td className="text-right tabular-nums">{reading.total.toLocaleString()}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p className="text-sm" aria-live="polite">
-          <strong>{BAND_LABELS[reading.band]}</strong>
-          {levels.length === 0 ? ' Add the party to see the budget.' : ''}
-          {levels.length > 0 && reading.total > 0
-            ? reading.remaining >= 0
-              ? ` ${reading.remaining.toLocaleString()} XP left before the ${ENCOUNTER_DIFFICULTY_LABELS[encounter.target].toLowerCase()} budget.`
-              : ` ${Math.abs(reading.remaining).toLocaleString()} XP over the ${ENCOUNTER_DIFFICULTY_LABELS[encounter.target].toLowerCase()} budget.`
-            : ''}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          XP budget per character from the 2024 rules (SRD 5.2.1, “Building Combat Encounters”). The
-          budget is what you may spend: a total at or under Low is a Low fight.
-        </p>
-      </section>
+            </thead>
+            <tbody>
+              {ENCOUNTER_DIFFICULTIES.map((d) => (
+                <tr key={d} className={cn(d === encounter.target && 'font-medium')}>
+                  <td>
+                    {ENCOUNTER_DIFFICULTY_LABELS[d]}
+                    {d === encounter.target ? ' (target)' : ''}
+                  </td>
+                  <td className="text-right tabular-nums">{reading.budget[d].toLocaleString()}</td>
+                </tr>
+              ))}
+              <tr className="border-t">
+                <td>This encounter</td>
+                <td className="text-right tabular-nums">{reading.total.toLocaleString()}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="text-sm" aria-live="polite">
+            <strong>{BAND_LABELS[reading.band]}</strong>
+            {levels.length === 0 ? ' Add the party to see the budget.' : ''}
+            {levels.length > 0 && reading.total > 0
+              ? reading.remaining >= 0
+                ? ` ${reading.remaining.toLocaleString()} XP left before the ${ENCOUNTER_DIFFICULTY_LABELS[encounter.target].toLowerCase()} budget.`
+                : ` ${Math.abs(reading.remaining).toLocaleString()} XP over the ${ENCOUNTER_DIFFICULTY_LABELS[encounter.target].toLowerCase()} budget.`
+              : ''}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            XP budget per character from the 2024 rules (SRD 5.2.1, “Building Combat Encounters”).
+            The budget is what you may spend: a total at or under Low is a Low fight.
+          </p>
+        </section>
+      )}
 
       {entityId ? (
         <section className="space-y-2" aria-label="Run">
@@ -391,6 +443,7 @@ export function EncounterField({
                 count: c.count,
               }))}
               party={encounter.party}
+              pf2e={pf2e}
               onClose={() => setRunning(false)}
             />
           ) : (
@@ -414,6 +467,7 @@ function RunView({
   entityName,
   runnable,
   party,
+  pf2e,
   onClose,
 }: {
   worldId: string;
@@ -421,6 +475,7 @@ function RunView({
   entityName: string;
   runnable: Parameters<typeof buildCombatants>[0];
   party: Parameters<typeof buildCombatants>[1];
+  pf2e: boolean;
   onClose: () => void;
 }) {
   const key = runStorageKey(worldId, entityId);
@@ -517,12 +572,14 @@ function RunView({
       {state ? (
         <InitiativeWidget
           widget={{ id: 'run', title: '', type: 'initiative', ...state }}
+          system={pf2e ? 'pf2e' : undefined}
           onChange={(patch) => setState({ ...state, ...patch })}
         />
       ) : (
         <p className="text-sm text-muted-foreground">
-          Rolls a d20 plus the initiative bonus for each creature, at its average hit points. Type
-          each player's initiative in once they roll, then press Sort and restart.
+          Rolls a d20 plus the initiative bonus for each creature (Perception, in Pathfinder 2e), at
+          its average hit points. Type each player's initiative in once they roll, then press Sort
+          and restart.
         </p>
       )}
       <p className="text-xs text-muted-foreground">
