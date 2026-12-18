@@ -30,7 +30,7 @@ import {
 import { cn } from '@/lib/utils';
 
 /** A whole-number box that lets you clear it and type again; it reports only numbers it can read. */
-function IntBox({
+export function IntBox({
   value,
   onChange,
   label,
@@ -72,7 +72,7 @@ function IntBox({
   );
 }
 
-function TextRow({
+export function TextRow({
   label,
   value,
   onChange,

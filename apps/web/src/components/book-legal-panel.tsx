@@ -2,11 +2,13 @@ import { Plus, Trash2 } from 'lucide-react';
 import {
   CC_LICENCE_LINKS,
   legalNotices,
+  licencesWithPacks,
   MAX_BOOK_WORKS,
   NON_SRD_WARNING,
   type BookCcWork,
   type BookLicences,
   type BookOrcWork,
+  type GameSystem,
 } from '@atlas/shared';
 import { Button } from '@/components/ui/button';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
@@ -56,14 +58,18 @@ export function BookLegalPanel({
   value,
   onChange,
   srdLocked = false,
+  system = 'none',
 }: {
   value: BookLicences;
   onChange: (next: BookLicences) => void;
   /** The world has SRD monsters added, so the SRD 5.2 notice is always printed. */
   srdLocked?: boolean;
+  /** The world's game system: Pathfinder 2e always carries the ORC Notice and its credit. */
+  system?: GameSystem;
 }) {
   const set = (patch: Partial<BookLicences>) => onChange({ ...value, ...patch });
-  const notices = legalNotices(srdLocked ? { ...value, srd52: true } : value);
+  const orcLocked = system === 'pf2e_remaster';
+  const notices = legalNotices(licencesWithPacks(value, { usesSrd: srdLocked, system }));
 
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5">
@@ -90,9 +96,15 @@ export function BookLegalPanel({
           Material from the <strong>D&amp;D System Reference Document 5.1</strong>, under Creative
           Commons Attribution 4.0
         </Check>
-        <Check id="lic-orc" checked={value.orc} onChange={(orc) => set({ orc })}>
+        <Check
+          id="lic-orc"
+          checked={value.orc || orcLocked}
+          disabled={orcLocked}
+          onChange={(orc) => set({ orc })}
+        >
           Material under the <strong>ORC License</strong> (such as Pathfinder 2e or Starfinder
           rules)
+          {orcLocked ? ' (always on: this world uses the Pathfinder 2e game system)' : ''}
         </Check>
       </div>
 
@@ -100,7 +112,7 @@ export function BookLegalPanel({
         {NON_SRD_WARNING}
       </p>
 
-      {value.orc ? (
+      {value.orc || orcLocked ? (
         <div className="space-y-2 rounded-lg border border-dashed p-3">
           <h3 className="text-sm font-medium">Works used under the ORC License</h3>
           <p className="text-xs text-muted-foreground">

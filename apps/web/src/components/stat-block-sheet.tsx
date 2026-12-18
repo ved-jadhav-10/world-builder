@@ -19,20 +19,23 @@ import {
 import { useStatBlockRoller } from '@/lib/use-stat-block-roller';
 import { cn } from '@/lib/utils';
 
-type Roller = ReturnType<typeof useStatBlockRoller>;
+export type Roller = ReturnType<typeof useStatBlockRoller>;
 
-function RollButton({
+export function RollButton({
   roller,
   expression,
   label,
   children,
   className,
+  check,
 }: {
   roller: Roller;
   expression: string;
   label: string;
   children: React.ReactNode;
   className?: string;
+  /** A Pathfinder 2e d20 check: the toast names a natural 20 or 1 and the degree against the DC. */
+  check?: { dc: number | null };
 }) {
   if (!roller.enabled) return <span className={className}>{children}</span>;
   return (
@@ -40,7 +43,7 @@ function RollButton({
       type="button"
       title={`Roll ${expression}`}
       aria-label={`Roll ${label}: ${expression}`}
-      onClick={() => roller.roll(expression, label)}
+      onClick={() => roller.roll(expression, label, check ? { check: true, dc: check.dc } : {})}
       className={cn(
         'rounded border border-primary/30 bg-primary/5 px-1 font-medium text-primary hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary',
         roller.big && 'inline-flex min-h-14 min-w-14 items-center justify-center px-2 text-base',
@@ -53,7 +56,15 @@ function RollButton({
 }
 
 /** The words of a feature, with attack bonuses and damage dice you can click to roll. */
-function RollText({ text, roller, feature }: { text: string; roller: Roller; feature: string }) {
+export function RollText({
+  text,
+  roller,
+  feature,
+}: {
+  text: string;
+  roller: Roller;
+  feature: string;
+}) {
   return (
     <>
       {rollSegments(text).map((segment, index) => {
@@ -85,7 +96,7 @@ function RollText({ text, roller, feature }: { text: string; roller: Roller; fea
   );
 }
 
-function Line({ label, children }: { label: string; children: React.ReactNode }) {
+export function Line({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <p>
       <strong className="text-primary">{label}</strong> {children}

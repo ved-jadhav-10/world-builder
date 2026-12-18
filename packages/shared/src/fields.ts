@@ -3,7 +3,7 @@ import type { Audience } from './audience';
 import { encounterSchema, readEncounter } from './encounter';
 import { isRevealedByDay } from './reveal-day';
 import { idSchema } from './schemas/common';
-import { readStatBlock, statBlockSchema, statBlockSummary } from './stat-block';
+import { anyStatBlockSchema, anyStatBlockSummary, readAnyStatBlock } from './stat-block-any';
 import type { FieldDefinition } from './schemas/entity-type';
 
 /** How many colours a palette holds. */
@@ -124,7 +124,7 @@ function valueSchemaFor(field: FieldDefinition): z.ZodType {
     case 'links':
       return z.array(labelledLinkSchema).max(40);
     case 'statBlock':
-      return statBlockSchema;
+      return anyStatBlockSchema;
     case 'encounter':
       return encounterSchema;
   }
@@ -139,8 +139,8 @@ export function describeFieldValue(value: unknown): string {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'object' && !Array.isArray(value)) {
     // A stat block or an encounter: one line, so it fits a list or a search result.
-    const block = readStatBlock(value);
-    if (block) return statBlockSummary(block);
+    const block = readAnyStatBlock(value);
+    if (block) return anyStatBlockSummary(block);
     const encounter = readEncounter(value);
     if (encounter) {
       const creatures = encounter.creatures.reduce((sum, item) => sum + item.count, 0);

@@ -5,11 +5,11 @@ import {
   describeFieldValue,
   formatDate,
   legalNotices,
-  readStatBlock,
+  licencesWithPacks,
+  anyStatBlockParts,
+  readAnyStatBlock,
   richTextToBlocks,
   safeName,
-  statBlockFeatureSections,
-  statBlockSections,
   toWinAnsi,
   type BookSettings,
   type ManuscriptBlock,
@@ -21,7 +21,7 @@ import { badRequest } from '../../errors';
 import sharp from '../../lib/sharp';
 import { fullPath } from '../gallery/files';
 import { collect, fontFor } from './pdf';
-import { worldUsesSrd } from '../system-pack/service';
+import { worldLicenceFacts } from '../system-pack/service';
 import { exportWorld } from './service';
 
 /*
@@ -438,10 +438,12 @@ export async function buildBookPdf(
   worldId: string,
   requested: BookSettings,
 ): Promise<{ filename: string; data: Buffer; skipped: number; entries: number }> {
-  // A world with creatures from the SRD always carries the SRD 5.2.1 attribution on the Legal page.
-  const settings: BookSettings = (await worldUsesSrd(db, worldId))
-    ? { ...requested, licences: { ...requested.licences, srd52: true } }
-    : requested;
+  // A world with creatures from the SRD always carries the SRD 5.2.1 attribution on the Legal page,
+  // and a Pathfinder 2e world the ORC Notice and its attribution.
+  const settings: BookSettings = {
+    ...requested,
+    licences: licencesWithPacks(requested.licences, await worldLicenceFacts(db, worldId)),
+  };
   const data = await exportWorld(db, worldId, settings.audience);
   const byId = new Map(data.entities.map((entry) => [entry.id, entry]));
   const chosen = [...new Set(settings.entryIds)].flatMap((id) => {
@@ -615,14 +617,15 @@ export async function buildBookPdf(
         for (const field of type.fieldSchema) {
           if (field.type === 'statBlock') {
             // A stat block is printed in full, in boxes of its own after the details.
-            const block = readStatBlock(entry.fields[field.key]);
+            const block = readAnyStatBlock(entry.fields[field.key]);
             if (block) {
+              const parts = anyStatBlockParts(block);
               statBlockBoxes.push(
                 detailsDraw(
-                  statBlockSections(block).map((row) => ({ label: row.label, value: row.text })),
+                  parts.sections.map((row) => ({ label: row.label, value: row.text })),
                   look,
                 ),
-                ...statBlockFeatureSections(block).map((section) =>
+                ...parts.features.map((section) =>
                   detailsDraw([{ label: section.label, value: section.text }], look),
                 ),
               );

@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { blankStatBlock, readEncounter } from '@atlas/shared';
 import {
+  blankPf2eStatBlock,
+  blankStatBlock,
+  pf2eStatBlockSchema,
+  readEncounter,
+} from '@atlas/shared';
+import {
+  changeAt,
   changeFeature,
+  emptyPf2eAbility,
+  emptyPf2eSpellcasting,
+  emptyPf2eStrike,
+  parseTraits,
   cycleSkill,
   emptyFeature,
   mergeCombatants,
@@ -74,6 +84,8 @@ describe('encounter helpers', () => {
       {
         id: id1,
         name: 'Goblin',
+        system: 'dnd5e' as const,
+        level: null,
         cr: '1/4',
         xp: 50,
         ac: 15,
@@ -143,5 +155,36 @@ describe('a saved run', () => {
     const tight = mergeCombatants(existing, state.combatants, 2);
     expect(tight.state.combatants).toHaveLength(2);
     expect(tight.dropped).toBe(1);
+  });
+});
+
+describe('Pathfinder 2e stat block editing', () => {
+  it('reads traits from a comma-separated box', () => {
+    expect(parseTraits('Humanoid, Goblin')).toEqual(['Humanoid', 'Goblin']);
+    expect(parseTraits(' Humanoid ,, goblin, Goblin, ')).toEqual(['Humanoid', 'goblin']);
+    expect(parseTraits('')).toEqual([]);
+    expect(parseTraits(Array.from({ length: 30 }, (_, n) => `t${n}`).join(','))).toHaveLength(20);
+  });
+
+  it('changes and removes list entries, and ignores a bad index', () => {
+    expect(changeAt(['a', 'b', 'c'], 1, 'x')).toEqual(['a', 'x', 'c']);
+    expect(changeAt(['a', 'b', 'c'], 0, null)).toEqual(['b', 'c']);
+    expect(changeAt(['a'], 5, 'x')).toEqual(['a']);
+    expect(changeAt(['a'], -1, null)).toEqual(['a']);
+  });
+
+  it('starts from blocks the schema accepts once they are named', () => {
+    expect(pf2eStatBlockSchema.safeParse(blankPf2eStatBlock()).success).toBe(true);
+    const block = {
+      ...blankPf2eStatBlock(),
+      strikes: [{ ...emptyPf2eStrike(), name: 'Fist' }],
+      abilities: [{ ...emptyPf2eAbility(), name: 'Slow' }],
+      spellcasting: [{ ...emptyPf2eSpellcasting(), name: 'Innate' }],
+    };
+    expect(pf2eStatBlockSchema.safeParse(block).success).toBe(true);
+    // A new, unnamed entry is flagged until it is named.
+    expect(pf2eStatBlockSchema.safeParse({ ...block, strikes: [emptyPf2eStrike()] }).success).toBe(
+      false,
+    );
   });
 });

@@ -1,7 +1,14 @@
 import { Swords } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { GAME_SYSTEMS, GAME_SYSTEM_LABELS, hasRole, type GameSystem } from '@atlas/shared';
+import {
+  GAME_SYSTEMS,
+  GAME_SYSTEM_LABELS,
+  PF2E_COMPATIBILITY_NOTE,
+  hasRole,
+  pf2ePackNotice,
+  type GameSystem,
+} from '@atlas/shared';
 import { errorMessage } from '@/api/client';
 import { useSetSystemPack, useSystemPack } from '@/api/system-pack-queries';
 import { SrdDialog } from '@/components/srd-dialog';
@@ -83,9 +90,11 @@ export function SystemPackCard() {
                 Switching on adds a <strong>Stat block</strong> field to Creature and an{' '}
                 <strong>Encounter</strong> entry type with a budget and run view (both made if they
                 are missing). Stat blocks and encounters are for the GM only; reveal a stat block on
-                its field if you want players to see it. Nothing is lost if you switch it off: the
-                tools are only hidden.
+                its field if you want players to see it. Nothing is lost if you switch it off or
+                change to the other system: the tools are only hidden, and every stat block you made
+                is kept (each one remembers which game it is for).
               </p>
+              {chosen === 'pf2e_remaster' ? <Pf2eNotice /> : null}
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -105,7 +114,7 @@ export function SystemPackCard() {
             </p>
           )}
 
-          {state.system !== 'none' ? (
+          {state.system === 'dnd5e_2024' ? (
             <div className="space-y-2 border-t pt-4">
               <h3 className="text-sm font-medium">SRD monsters</h3>
               <p className="text-sm text-muted-foreground">
@@ -120,5 +129,28 @@ export function SystemPackCard() {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * What the Pathfinder 2e pack is, and the ORC notice and credit it puts on a book's Legal page.
+ * The pack has numbers and shapes only: no creatures, no rules text, no art.
+ */
+function Pf2eNotice() {
+  const notice = pf2ePackNotice();
+  return (
+    <div className="space-y-2 rounded-lg border border-dashed p-3">
+      <p>
+        This pack has the stat block shape, the multiple attack penalty, degrees of success and the
+        encounter budget tables only. It has no creatures, no rules text and no art: you type
+        everything in. {PF2E_COMPATIBILITY_NOTE}
+      </p>
+      <h3 className="text-sm font-medium">{notice.heading}</h3>
+      <p className="whitespace-pre-line text-xs text-muted-foreground">{notice.text}</p>
+      <p className="text-xs text-muted-foreground">
+        A book made from this world carries this notice on its Legal page, ticked and locked. It has
+        not been reviewed by a lawyer.
+      </p>
+    </div>
   );
 }
