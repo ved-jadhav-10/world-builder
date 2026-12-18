@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookMarked, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import {
@@ -23,6 +23,8 @@ import {
 } from '@/api/queries';
 import { useSystemPack } from '@/api/system-pack-queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { FromLibraryDialog } from '@/components/from-library-dialog';
+import { SaveToLibraryDialog } from '@/components/save-to-library-dialog';
 import { DateField } from '@/components/date-field';
 import { EntityIcon } from '@/components/entity-icon';
 import { ENTITY_ICONS } from '@/lib/entity-icons';
@@ -424,6 +426,18 @@ function TypeEditor({
           Cancel
         </Button>
         {type ? (
+          <SaveToLibraryDialog
+            kind="type"
+            sourceId={type.id}
+            defaultName={type.name}
+            trigger={
+              <Button variant="outline">
+                <BookMarked /> Save to library
+              </Button>
+            }
+          />
+        ) : null}
+        {type ? (
           <ConfirmDialog
             title={`Delete the ${type.name} type?`}
             description="Only possible when no entries (including ones in Trash) use it."
@@ -525,7 +539,7 @@ function RelationshipTypesSection() {
 }
 
 export function TypesSettingsPage() {
-  const { types } = useWorld();
+  const { types, canEdit } = useWorld();
   const [selectedId, setSelectedId] = useState<string | 'new' | null>(null);
   const selected =
     selectedId && selectedId !== 'new' ? types.find((t) => t.id === selectedId) : undefined;
@@ -566,6 +580,16 @@ export function TypesSettingsPage() {
           >
             <Plus /> New type
           </Button>
+          {canEdit ? (
+            <FromLibraryDialog
+              kinds={['type']}
+              trigger={
+                <Button variant="outline" size="sm" className="w-full">
+                  <BookMarked /> From your library
+                </Button>
+              }
+            />
+          ) : null}
         </div>
         <div>
           {selectedId === 'new' || selected ? (

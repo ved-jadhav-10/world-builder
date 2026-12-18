@@ -174,6 +174,8 @@ export const router = createBrowserRouter([
               },
             ],
           },
+          // The content library lives outside every world (M111).
+          { path: '/library', lazy: () => import('@/routes/library-page') },
         ],
       },
       { path: '*', element: <NotFoundScreen /> },

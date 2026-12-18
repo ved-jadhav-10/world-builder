@@ -6,6 +6,7 @@ import { env } from './env';
 import { passwordResetEmail, verificationEmail } from './lib/email-templates';
 import { sendMailSoon } from './lib/mailer';
 import { noteWorldsToRemove, removeNotedWorldFiles } from './modules/account/service';
+import { passLibrariesOn } from './modules/library/service';
 
 /** Set by the auth route to Fastify's view of the client address; see plugins/auth-routes.ts. */
 export const CLIENT_IP_HEADER = 'x-atlas-client-ip';
@@ -41,7 +42,11 @@ export const auth = betterAuth({
   user: {
     deleteUser: {
       enabled: true,
-      beforeDelete: async (user) => noteWorldsToRemove(user.id),
+      beforeDelete: async (user) => {
+        // Shared libraries it owns go to the member who has been in longest (modules/library).
+        await passLibrariesOn(db, user.id);
+        await noteWorldsToRemove(user.id);
+      },
       afterDelete: async (user) => removeNotedWorldFiles(user.id),
     },
   },

@@ -35,6 +35,7 @@ import {
   type FieldDefinition,
   type GmWidget,
   type LabelledLink,
+  type LibrarySnapshot,
   type MapPoint,
   type MapScale,
   type Relief,
@@ -1547,5 +1548,100 @@ export const sessionReminderOptins = pgTable(
   (t) => [
     primaryKey({ columns: [t.worldId, t.userId] }),
     index('session_optins_user_idx').on(t.userId),
+  ],
+);
+
+/**
+ * A person's content library (M111): reusable things kept once and copied into any world they
+ * edit. Every user has one personal library, made on first use; shared libraries have members.
+ * The owner is the user in `ownerId`; everyone else is in content_library_members. Deleting the
+ * owner's account deletes the library (see modules/library/service.ts for the hand-over first).
+ */
+export const contentLibraries = pgTable(
+  'content_libraries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    kind: text('kind').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('content_libraries_owner_idx').on(t.ownerId),
+    // One personal library per person.
+    uniqueIndex('content_libraries_personal_uq')
+      .on(t.ownerId)
+      .where(sql`${t.kind} = 'personal'`),
+    check('content_libraries_kind_chk', sql`${t.kind} IN ('personal', 'shared')`),
+  ],
+);
+
+/** A person in a shared library besides its owner: an editor adds and removes, a viewer only copies. */
+export const contentLibraryMembers = pgTable(
+  'content_library_members',
+  {
+    libraryId: uuid('library_id')
+      .notNull()
+      .references(() => contentLibraries.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.libraryId, t.userId] }),
+    index('content_library_members_user_idx').on(t.userId),
+    check('content_library_members_role_chk', sql`${t.role} IN ('editor', 'viewer')`),
+  ],
+);
+
+/**
+ * One thing in a library: a frozen copy (the snapshot) of an entry, table, entry type or template,
+ * taken through the audience of whoever saved it. It points at nothing in any world: the source
+ * world is kept as an id and a name for the page only, with no foreign key, so deleting a world
+ * never touches what was saved from it.
+ */
+export const contentLibraryItems = pgTable(
+  'content_library_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    libraryId: uuid('library_id')
+      .notNull()
+      .references(() => contentLibraries.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    name: text('name').notNull(),
+    note: text('note').notNull().default(''),
+    snapshot: jsonb('snapshot').$type<LibrarySnapshot>().notNull(),
+    /** What the snapshot takes up written out, for the size caps. */
+    bytes: integer('bytes').notNull(),
+    /** A line about what is in it, worked out when it was saved. */
+    detail: text('detail').notNull().default(''),
+    typeName: text('type_name'),
+    gameSystem: text('game_system'),
+    /** Something was left out of the snapshot because of who saved it. */
+    leftOut: boolean('left_out').notNull().default(false),
+    /**
+     * The snapshot holds the GM's secrets (saved by a GM into a library only co-GMs of that world
+     * are in). Only those who are owner or co-GM of the source world, and whoever saved it, are
+     * shown the item; to anyone else it does not exist.
+     */
+    gmContent: boolean('gm_content').notNull().default(false),
+    sourceWorldId: uuid('source_world_id'),
+    sourceWorldName: text('source_world_name'),
+    addedBy: text('added_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('content_library_items_library_idx').on(t.libraryId, t.kind),
+    index('content_library_items_name_idx').on(t.libraryId, sql`lower(${t.name})`),
+    check(
+      'content_library_items_kind_chk',
+      sql`${t.kind} IN ('entry', 'table', 'type', 'template')`,
+    ),
   ],
 );

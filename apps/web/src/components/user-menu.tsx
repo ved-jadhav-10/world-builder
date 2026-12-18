@@ -1,5 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronsUpDown, LogOut, Monitor, Moon, Sun, UserRound } from 'lucide-react';
+import {
+  BookMarked,
+  Check,
+  ChevronsUpDown,
+  LogOut,
+  Monitor,
+  Moon,
+  Sun,
+  UserRound,
+} from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import {
   DropdownMenu,
@@ -75,6 +84,11 @@ export function UserMenu() {
         <DropdownMenuItem asChild>
           <Link to="/account">
             <UserRound /> Your account
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/library">
+            <BookMarked /> Your library
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

@@ -49,4 +49,8 @@ export const limits = {
   boardThread: limit(12, '10 minutes'),
   /** A calendar app asking for a private feed; counted by address, since it has no session. */
   scheduleFeed: limit(120, '10 minutes'),
+  /** Saving into a library, copying out of one, renaming or removing an item (M111). */
+  libraryWrite: limit(120, '10 minutes'),
+  /** Making a library and changing who is in one. */
+  libraryMembers: limit(40, '10 minutes'),
 };

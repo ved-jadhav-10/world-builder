@@ -120,3 +120,5 @@ export * from './schemas/party-board';
 export * from './party-board';
 export * from './schemas/schedule';
 export * from './schedule';
+export * from './schemas/library';
+export * from './library';

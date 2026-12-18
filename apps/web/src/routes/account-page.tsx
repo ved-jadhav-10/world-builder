@@ -3,6 +3,7 @@ import { ChevronLeft } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
+import { useLibraryDeletionPreview } from '@/api/library-queries';
 import { useAccountDeletionPreview } from '@/api/member-queries';
 import { Brand } from '@/components/brand';
 import { Button } from '@/components/ui/button';
@@ -228,6 +229,7 @@ function DeleteAccountDialog({
 
 function DangerSection() {
   const { data: preview } = useAccountDeletionPreview();
+  const { data: libraries } = useLibraryDeletionPreview();
   return (
     <section className="space-y-3">
       <h2 className="font-serif text-lg font-semibold">Delete account</h2>
@@ -237,6 +239,15 @@ function DangerSection() {
           pictures and manuscript. People you invited lose access to those worlds. A world with
           another owner stays, and that owner takes it over. Worlds you only joined are left as they
           are.
+        </p>
+        <p className="text-muted-foreground">
+          Your personal library goes with your account.
+          {libraries?.handedOver.length
+            ? ` A shared library you own goes to the person who has been in it longest: ${libraries.handedOver.map((h) => `${h.name} to ${h.to}`).join(', ')}.`
+            : ''}
+          {libraries?.deleted.length
+            ? ` Shared libraries nobody else is in are deleted: ${libraries.deleted.join(', ')}.`
+            : ''}
         </p>
         <p className="text-muted-foreground">
           Download a copy first: open a world, go to World settings and choose an export.

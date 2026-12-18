@@ -113,7 +113,17 @@ const NEVER_COPIED = [
   'session_poll_answers',
   'session_reminder_optins',
 ];
-const ACCOUNT_TABLES = ['user', 'session', 'account', 'verification', 'session_calendar_feeds'];
+const ACCOUNT_TABLES = [
+  'user',
+  'session',
+  'account',
+  'verification',
+  'session_calendar_feeds',
+  // The content library belongs to people, not worlds; its items are snapshots.
+  'content_libraries',
+  'content_library_members',
+  'content_library_items',
+];
 
 /** How a table that has no world column of its own reaches its world, through its parent. */
 const BELONGS: Record<string, string> = {

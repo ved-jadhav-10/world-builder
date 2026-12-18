@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { BookMarked, Plus } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { CREATURE_TYPE_KEY, VISIBILITIES, type EntitySort, type Visibility } from '@atlas/shared';
@@ -10,6 +10,7 @@ import { EntityRow } from '@/components/entity-row';
 import { NextSessionCard } from '@/components/schedule-parts';
 import { SavedFiltersBar } from '@/components/saved-filters-bar';
 import { SrdDialog } from '@/components/srd-dialog';
+import { FromLibraryDialog } from '@/components/from-library-dialog';
 import { NewEntityDialog } from '@/components/new-entity-dialog';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/inputs';
@@ -44,13 +45,23 @@ export function CodexHome() {
           ) : null}
         </div>
         {canEdit ? (
-          <NewEntityDialog
-            trigger={
-              <Button>
-                <Plus /> New entry
-              </Button>
-            }
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <FromLibraryDialog
+              kinds={['entry', 'template']}
+              trigger={
+                <Button variant="outline">
+                  <BookMarked /> From your library
+                </Button>
+              }
+            />
+            <NewEntityDialog
+              trigger={
+                <Button>
+                  <Plus /> New entry
+                </Button>
+              }
+            />
+          </div>
         ) : null}
       </div>
 
@@ -168,6 +179,14 @@ export function EntityListPage() {
             {offerSrd ? (
               <SrdDialog trigger={<Button variant="outline">Add monsters from the SRD</Button>} />
             ) : null}
+            <FromLibraryDialog
+              kinds={['entry', 'template']}
+              trigger={
+                <Button variant="outline">
+                  <BookMarked /> From your library
+                </Button>
+              }
+            />
             <NewEntityDialog
               typeId={type.id}
               trigger={
