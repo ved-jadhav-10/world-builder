@@ -106,6 +106,7 @@ const NEVER_COPIED = [
   'wiki_visitors',
   'wiki_follows',
   'wiki_updates',
+  'wiki_page_passwords',
 ];
 const ACCOUNT_TABLES = ['user', 'session', 'account', 'verification'];
 

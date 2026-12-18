@@ -76,6 +76,11 @@ export const worlds = pgTable('worlds', {
   wikiShowChapterTitles: boolean('wiki_show_chapter_titles').notNull().default(false),
   /** On the public discover page (modules/wiki/discover): opt-in, open wikis without a password only. */
   wikiListed: boolean('wiki_listed').notNull().default(false),
+  /**
+   * Search engines may index the wiki (modules/wiki/seo): pages are sent with their content, and a
+   * sitemap lists them. Opt-in, and open wikis without a password only, like the discover page.
+   */
+  wikiSearchEngines: boolean('wiki_search_engines').notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
   deletedAt: deletedAt(),
@@ -1351,4 +1356,26 @@ export const wikiUpdates = pgTable(
     primaryKey({ columns: [t.worldId, t.entityId] }),
     index('wiki_updates_world_idx').on(t.worldId, t.createdAt),
   ],
+);
+
+/**
+ * A password on one page of the public wiki, for beta readers. One row for each locked entry; a
+ * scrypt hash, like the wiki's own password. It lives in its own table so it can never travel with
+ * an entry row (exports, copies, search). Readers who give it keep a pass for that page, signed
+ * with this hash, so changing or removing the password ends every pass.
+ */
+export const wikiPagePasswords = pgTable(
+  'wiki_page_passwords',
+  {
+    entityId: uuid('entity_id')
+      .primaryKey()
+      .references(() => entities.id, { onDelete: 'cascade' }),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    passwordHash: text('password_hash').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('wiki_page_passwords_world_idx').on(t.worldId)],
 );

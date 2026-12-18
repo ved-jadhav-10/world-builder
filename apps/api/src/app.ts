@@ -19,6 +19,7 @@ import { eventRoutes } from './modules/events/routes';
 import { handoutRoutes } from './modules/handouts/routes';
 import { wikiRoutes, wikiSettingsRoutes } from './modules/wiki/routes';
 import { wikiPublishingRoutes } from './modules/wiki/publishing-routes';
+import { wikiSeoRoutes } from './modules/wiki/seo-routes';
 import { webhookRoutes } from './modules/webhooks/routes';
 import { variableRoutes } from './modules/variables/routes';
 import { systemPackRoutes } from './modules/system-pack/routes';
@@ -174,6 +175,8 @@ export async function buildApp(
       root: webDist,
       wildcard: false,
       maxAge: '1h',
+      // robots.txt is answered by wikiSeoRoutes, which adds the sitemap address to it.
+      globIgnore: ['robots.txt'],
       // The service worker and the page that names the built files must be asked for every time,
       // or a new version of the app would not be noticed for an hour.
       setHeaders: (reply, path) => {
@@ -203,6 +206,8 @@ export async function buildApp(
   await app.register(wikiPublishingRoutes, { prefix: '/api' });
   await app.register(worldCollectionRoutes, { prefix: '/api/worlds' });
   await app.register(worldScopedRoutes, { prefix: '/api/worlds/:worldId' });
+  // Wiki pages with their content in, for search engines, and the sitemaps (needs WEB_DIST for the pages).
+  await app.register(wikiSeoRoutes, { webDist });
 
   return app;
 }

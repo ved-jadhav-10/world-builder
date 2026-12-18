@@ -165,6 +165,34 @@ export function WikiSettingsCard() {
                 </span>
               </label>
 
+              <label className="flex items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-primary"
+                  checked={data.searchEngines}
+                  disabled={update.isPending || data.hasPassword}
+                  onChange={(event) =>
+                    change(
+                      { searchEngines: event.target.checked },
+                      event.target.checked
+                        ? 'Search engines may find the wiki'
+                        : 'Search engines asked to stay away',
+                    )
+                  }
+                />
+                <span>
+                  <span className="font-medium">Let search engines find this wiki</span>
+                  <span className="block text-muted-foreground">
+                    Its pages carry their text for Google and the like, and a sitemap lists them.
+                    They show what a reader who has read nothing yet sees: no entry that waits for a
+                    chapter, no secret or spoiler block, and only the name of a page with its own
+                    password. Off by default, and not possible with a password. AI crawlers are
+                    still asked to stay out. Pages already indexed can take a while to disappear
+                    after you turn this off.
+                  </span>
+                </span>
+              </label>
+
               <form
                 className="space-y-1.5"
                 onSubmit={async (event) => {

@@ -22,6 +22,7 @@ import {
   useWikiMaps,
   useWikiTimeline,
   prefetchWikiMap,
+  useWikiPageUnlock,
   useWikiUnlock,
   wikiImageUrl,
   WikiLockedError,
@@ -336,6 +337,12 @@ export function WikiHomePage() {
                         className="group block py-3 hover:text-primary"
                       >
                         <span className="font-serif text-xl">{entry.name}</span>
+                        {entry.locked ? (
+                          <Lock
+                            className="ml-2 inline size-3.5 text-muted-foreground"
+                            aria-label="Needs a password"
+                          />
+                        ) : null}
                         {entry.aliases.length ? (
                           <span className="ml-2 text-sm text-muted-foreground">
                             {entry.aliases.join(' · ')}
@@ -361,6 +368,64 @@ export function WikiHomePage() {
         </>
       )}
     </div>
+  );
+}
+
+/** A page with its own password the reader has not given: its name and type, and a way to enter it. */
+function LockedEntry({
+  slug,
+  entryId,
+  name,
+  typeName,
+  typeIcon,
+  typeColor,
+  back,
+}: {
+  slug: string;
+  entryId: string;
+  name: string;
+  typeName: string;
+  typeIcon: string;
+  typeColor: string;
+  back: React.ReactNode;
+}) {
+  const unlock = useWikiPageUnlock(slug, entryId);
+  const [error, setError] = useState('');
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    try {
+      await unlock.mutateAsync(String(new FormData(event.currentTarget).get('password')));
+    } catch (problem) {
+      setError(errorMessage(problem));
+    }
+  }
+  return (
+    <article>
+      {back}
+      <header className="mt-6">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <EntityIcon icon={typeIcon} color={typeColor} /> {typeName}
+        </p>
+        <h1 className="mt-1 font-serif text-5xl font-medium leading-none">{name}</h1>
+      </header>
+      <div className="mt-8 max-w-sm">
+        <Lock className="size-6 text-muted-foreground" />
+        <p className="mt-3 text-muted-foreground">
+          This page is for invited readers. Enter the password you were given to read it.
+        </p>
+        <form onSubmit={onSubmit} className="mt-4 space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="wiki-page-password">Password</Label>
+            <Input id="wiki-page-password" name="password" type="password" required />
+          </div>
+          {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
+          <Button type="submit" disabled={unlock.isPending}>
+            Open this page
+          </Button>
+        </form>
+      </div>
+    </article>
   );
 }
 
@@ -390,6 +455,26 @@ export function WikiEntryPage() {
   }
   if (!entry.data) return <PageSpinner />;
   const data = entry.data;
+  if (data.locked) {
+    return (
+      <LockedEntry
+        slug={slug}
+        entryId={entryId}
+        name={data.name}
+        typeName={data.type.name}
+        typeIcon={data.type.icon}
+        typeColor={data.type.color}
+        back={
+          <Link
+            to={href()}
+            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="size-4" /> All entries
+          </Link>
+        }
+      />
+    );
+  }
   const portrait = data.images.find((image) => image.isPortrait) ?? data.images[0];
   const others = data.images.filter((image) => image !== portrait);
 
