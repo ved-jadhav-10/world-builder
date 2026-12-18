@@ -1271,6 +1271,18 @@ Batch 11 (M99 to M102) was tried in real Chrome. What turned up, and what change
 - **Live and copies:** live hints refresh polls and cards (open polls go to GMs and players, confirmed sessions to everyone). A world copy brings no polls, answers or times. Migration 0050 adds the five scheduling tables.
 - **Limits:** proposed times cannot be edited after creation (only the name and note); a failed reminder email is not retried, and it has no one-click unsubscribe, only the checkbox on the Sessions page.
 
+## Milestone 108 (Fixes from the batch 12 browser checks): done
+
+- **Old board versions can be restored:** the preview stops at the History panel's edge on wider screens, so Restore and Back are always reachable. On a phone the panel hides while an old version is shown, and "Back to versions" returns to the list. The preview draws arrows again.
+- **View as player shows no dead buttons:** Reply, Resolve, Edit and Delete are hidden on board comment threads when the viewer cannot post. Threads pinned to something players cannot see carry a "GM only" tag for the GM.
+- **A restore in one tab reaches the others:** an open editor asks for the board's version when the GM-only restore hint arrives. With nothing unsaved it reloads the board with a short note. With unsaved changes it shows "Changed elsewhere" with Reload and stops saving over the restore. The board header row wraps on phones.
+- **Scheduling:** long poll labels, notes and answers wrap on a phone instead of widening the page. A cancelled session's calendar file is still given, marked cancelled with a higher sequence number, so a calendar that imported it can be updated. A poll that was never confirmed is still a 404. The reminder checkbox flips at once and goes back if the save is refused.
+- **Wiki tab titles match the server's:** every wiki page sets its own title in the server's "Name | World" form, so the title no longer changes when the app takes over.
+- **No blank flash on wiki pages:** the server's page stays on screen while the app builds the page beside it, hidden. The server page is swapped out when the first page has its content, or after 5 seconds at most (`lib/wiki-handoff.ts`). Other pages mount as before.
+- **Wiki pictures for search engines:** robots.txt lets ordinary crawlers fetch only the public wiki picture files (the pages' og:image), and still blocks the rest of `/api/` and `/w/`. AI crawlers stay fully disallowed.
+- **Small wiki fixes:** the home description counts entries ("with 12 entries") instead of listing type names. Locked pages say "This page needs a password." Password managers are told not to save the wiki and page password fields. Change and Remove sit together on phones.
+- **Limits:** no migration. The hand-off keeps the server page for at most 5 seconds if a page's data never settles.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.
