@@ -210,24 +210,33 @@ export function WikiSettingsCard() {
                     id="wiki-password"
                     type="text"
                     autoComplete="off"
-                    className="max-w-xs"
+                    data-lpignore="true"
+                    data-1p-ignore
+                    className="w-full sm:max-w-xs"
                     value={password}
                     maxLength={200}
                     onChange={(event) => setPassword(event.target.value)}
                     placeholder={data.hasPassword ? 'A new password' : 'For beta readers'}
                   />
-                  <Button type="submit" variant="outline" disabled={!password || update.isPending}>
-                    {data.hasPassword ? 'Change' : 'Set password'}
-                  </Button>
-                  {data.hasPassword ? (
+                  <div className="flex gap-2">
                     <Button
-                      variant="ghost"
-                      disabled={update.isPending}
-                      onClick={() => change({ password: '' }, 'Password removed')}
+                      type="submit"
+                      variant="outline"
+                      disabled={!password || update.isPending}
                     >
-                      Remove
+                      {data.hasPassword ? 'Change' : 'Set password'}
                     </Button>
-                  ) : null}
+                    {data.hasPassword ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={update.isPending}
+                        onClick={() => change({ password: '' }, 'Password removed')}
+                      >
+                        Remove
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   Changing or removing it signs out everyone who used the old one.

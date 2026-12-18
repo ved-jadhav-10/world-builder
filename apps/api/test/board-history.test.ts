@@ -11,6 +11,7 @@ import {
 } from '@atlas/shared';
 import { buildApp } from '../src/app';
 import { db } from '../src/db/client';
+import { subscribeWorld, type WorldEvent } from '../src/lib/world-events';
 import { boards, revisions } from '../src/db/schema';
 import { apiClient, joinWorld, signUpWithWorld, type TestApp } from './helpers';
 
@@ -250,6 +251,28 @@ describe('version history of boards', () => {
     const final = await history(board.id);
     expect(final.filter((v) => v.kind === 'restore')).toHaveLength(1);
     expect(final[0]!.kind).toBe('auto');
+  });
+
+  it('announces a restore to the GM side only, and the board then reads at the new version', async () => {
+    const { make, save, history, api, w, world } = await setup();
+    let board = await make();
+    board = await save(board, { items: [note('a', 'one')], links: [] });
+    const first = (await history(board.id)).at(-1);
+    const heard: WorldEvent[] = [];
+    const stop = subscribeWorld(world.id, (event) => heard.push(event));
+    try {
+      const res = await api.post(`${w}/boards/${board.id}/revisions/${first!.id}/restore`);
+      expect(res.statusCode, res.body).toBe(200);
+    } finally {
+      stop();
+    }
+    // One hint, kept from players and readers (the open editors ask for the board again).
+    const hints = heard.filter((event) => event.type === 'canvas');
+    expect(hints).toHaveLength(1);
+    expect(hints[0]).toMatchObject({ gmOnly: true, scope: 'gm' });
+    // What an editor reads when the hint arrives: a version past the one it holds.
+    const now = (await api.get(`${w}/boards/${board.id}`)).json<Board>();
+    expect(now.version).toBeGreaterThan(board.version);
   });
 
   it('restoring with nothing changed since adds only the restore itself', async () => {

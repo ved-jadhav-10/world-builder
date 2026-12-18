@@ -130,7 +130,9 @@ function homePage(home: WikiHome): SeoPage {
       return `<section><h2>${esc(type.name)}</h2><ul>${items}</ul></section>`;
     })
     .join('');
-  const kinds = home.types.map((type) => `${type.count} ${type.name.toLowerCase()}`).join(', ');
+  // Type names are singular words, so the description counts entries rather than each type.
+  const total = home.entries.length;
+  const kinds = total > 0 ? `${total} ${total === 1 ? 'entry' : 'entries'}` : '';
   return {
     title: `${name}: a reader's wiki`,
     description: blurb(
@@ -152,7 +154,7 @@ function entryPage(slug: string, worldName: string, entry: WikiEntry): SeoPage {
       title,
       description: blurb(`${entry.type.name} in ${worldName}. This page needs a password.`),
       path,
-      body: `<main><article>${head}<p>This page is locked. Its readers have been given a password.</p></article></main>`,
+      body: `<main><article>${head}<p>This page needs a password.</p></article></main>`,
       kind: 'article',
       indexable: false,
     };

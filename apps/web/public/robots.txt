@@ -21,6 +21,10 @@ User-agent: Omgilibot
 User-agent: ImagesiftBot
 Disallow: /
 
+# Ordinary crawlers may fetch the pictures a public wiki page shows (the page's og:image points
+# at one), and nothing else under /api/. The longer rule wins over "Disallow: /api/"; it is listed
+# first for crawlers that read the first match. The AI crawlers above are still kept out of all of it.
 User-agent: *
+Allow: /api/wiki/*/images/*/file$
 Disallow: /api/
 Disallow: /w/

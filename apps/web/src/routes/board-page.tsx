@@ -72,7 +72,7 @@ import {
   type Point,
 } from '@atlas/shared';
 import { ApiError, errorMessage } from '@/api/client';
-import { useRestoreBoardRevision } from '@/api/board-history-queries';
+import { useBoardHeadVersion, useRestoreBoardRevision } from '@/api/board-history-queries';
 import { saveBoard, useBoard, useDeleteBoard, useRefreshBoardList } from '@/api/board-queries';
 import { imageUrl, useImages, useUpdateImage, useUploadImage } from '@/api/gm-queries';
 import '@/components/board/board.css';
@@ -85,6 +85,7 @@ import { BoardCommentsPanel, CommentsToggle } from '@/components/board/comments-
 import { DrawLayer } from '@/components/board/draw-layer';
 import { BoardHistoryPanel } from '@/components/board/history-panel';
 import { BoardVersionPreview } from '@/components/board/version-preview';
+import { boardRemoteChange } from '@/lib/board-remote';
 import { WIDTH_LABELS, strokeColor } from '@/components/board/stroke';
 import { boardNodeTypes } from '@/components/board/node-types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -429,6 +430,32 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
     clearTimeout(state.timer);
     state.timer = setTimeout(() => void flush(), 800);
   }, [json, editable, flush]);
+
+  // A restore (or a save) in another tab bumps the board's version, and a live hint makes this
+  // page ask for it. With nothing unsaved here the board is loaded again; with unsaved changes
+  // the page shows "Changed elsewhere" and stops saving, as it does on a refused save.
+  const head = useBoardHeadVersion(world.id, initial.id, initial.version, editable);
+  useEffect(() => {
+    const state = save.current;
+    const change = boardRemoteChange({
+      serverVersion: head.data,
+      knownVersion: state.version,
+      saving: state.busy,
+      stopped: state.stopped,
+      unsaved: state.latest !== state.saved,
+    });
+    if (change === 'reload') {
+      state.stopped = true;
+      toast.info('This board was changed in another tab. Showing the new version.');
+      onReload();
+    } else if (change === 'conflict') {
+      state.stopped = true;
+      clearTimeout(state.timer);
+      setStatus('conflict');
+    }
+    // Only a new answer from the server matters; the rest is read from the save state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [head.data]);
 
   // Leaving the board: send what is unsaved, and let the list of boards catch up.
   useEffect(() => {
@@ -993,15 +1020,27 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
   }, [editable, uploadPictures, addLink, step, toggleDrawing]);
 
   // ---- Comments and history beside the canvas ----
-  const latest = useRef({ nodes, entries });
+  const latest = useRef({ nodes, entries, images });
   useEffect(() => {
-    latest.current = { nodes, entries };
+    latest.current = { nodes, entries, images };
   });
   const describe = useCallback((itemId: string) => {
-    const node = latest.current.nodes.find((n) => n.id === itemId);
+    const { nodes: all, entries: known, images: pictures } = latest.current;
+    const node = all.find((n) => n.id === itemId);
+    const item = node?.data.item;
+    // Players never get a thread about an item kept from them, or one that is gone, so the GM is
+    // told which threads those are.
+    const kept =
+      !item ||
+      item.gmOnly ||
+      (item.type === 'entry' &&
+        (!known[item.entityId] || !canSee('player', known[item.entityId]!.visibility))) ||
+      (item.type === 'image' &&
+        (!pictures[item.imageId] || !canSee('player', pictures[item.imageId]!.visibility)));
     return {
-      label: itemLabel(node?.data.item, (entityId) => latest.current.entries[entityId]?.name),
+      label: itemLabel(item, (entityId) => known[entityId]?.name),
       present: node !== undefined,
+      gmOnly: kept,
     };
   }, []);
   const openComments = useCallback((itemId: string | null) => {
@@ -1182,7 +1221,7 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
           </div>
         ) : null}
         {editable ? (
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
             <SaveMark status={status} />
             {status === 'conflict' ? (
               <Button size="sm" variant="outline" onClick={onReload}>

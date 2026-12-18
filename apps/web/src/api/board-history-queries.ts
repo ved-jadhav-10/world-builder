@@ -9,6 +9,29 @@ const basePath = (worldId: string, boardId: string) =>
 export const boardHistoryKey = (worldId: string, boardId: string) =>
   ['revisions', worldId, 'board', boardId] as const;
 
+/**
+ * The version number of the board on the server, for an open editor. It starts from the version
+ * the page loaded and is asked for again only when the live "canvas" hint arrives (the hint
+ * invalidates everything under the history key), so another tab's restore is noticed at once.
+ * Only the GM side's editor turns it on, so nobody else makes the extra request.
+ */
+export const useBoardHeadVersion = (
+  worldId: string,
+  boardId: string,
+  loadedVersion: number,
+  enabled: boolean,
+) =>
+  useQuery({
+    queryKey: [...boardHistoryKey(worldId, boardId), 'head'],
+    queryFn: async () => (await api<Board>('GET', `/worlds/${worldId}/boards/${boardId}`)).version,
+    enabled,
+    initialData: loadedVersion,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+
 /** A board's saved versions (GM side only). Read each time the panel opens. */
 export const useBoardRevisions = (worldId: string, boardId: string, enabled: boolean) =>
   useQuery({
