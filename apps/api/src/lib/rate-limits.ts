@@ -53,4 +53,8 @@ export const limits = {
   challengeWrite: limit(120, '10 minutes'),
   /** An administrator's own changes (prompts, challenges, featured worlds). */
   adminWrite: limit(120, '10 minutes'),
+  /** Saving into a library, copying out of one, renaming or removing an item (M111). */
+  libraryWrite: limit(120, '10 minutes'),
+  /** Making a library and changing who is in one. */
+  libraryMembers: limit(40, '10 minutes'),
 };

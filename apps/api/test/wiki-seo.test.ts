@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -356,6 +357,17 @@ describe('wiki pages with their content', () => {
     for (const word of HIDDEN) expect(html, word).not.toContain(word);
   });
 
+  it('describes a home page with no introduction by its entry count, not by type names', async () => {
+    const world = await build();
+    const cleared = await world.gm.api.patch(`${world.gm.w}/wiki-settings`, { intro: '' });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    const res = await get(`/wiki/${world.slug}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const description = metaOf(res.body, 'name', 'description')!;
+    expect(description).toMatch(/, with \d+ entries\.$/);
+    expect(description).not.toMatch(/\d+ (person|location|character|creature)\b/i);
+  });
+
   it('writes an entry page with its summary, article, fields, links and picture', async () => {
     const world = await build();
     const res = await get(`/wiki/${world.slug}/e/${world.duke.id}`);
@@ -431,6 +443,9 @@ describe('wiki pages with their content', () => {
       expect(html, word).not.toContain(word);
     }
     expect(metaOf(html, 'property', 'og:image')).toBeUndefined();
+    // Neutral wording: nothing about who has been given what.
+    expect(rootOf(html)).toContain('This page needs a password.');
+    expect(html).not.toContain('been given');
   });
 
   it('answers for entries a reader at the start cannot see as if they were not there', async () => {
@@ -673,5 +688,90 @@ describe('the sitemaps', () => {
     expect(robots.body).toContain('User-agent: GPTBot');
     expect(robots.body).toContain('User-agent: ClaudeBot');
     expect(robots.body).toContain('Disallow: /api/');
+  });
+});
+
+/*
+ * The robots.txt that ships with the app (the test above serves a small stand-in). The pictures a
+ * public wiki page shows are open to ordinary crawlers, since the page's og:image points at one;
+ * the rest of /api/ is not, and the AI crawlers are kept out of everything.
+ */
+describe('the built robots.txt', () => {
+  type Rule = { allow: boolean; pattern: string };
+  const groups = (text: string) => {
+    const found: { agents: string[]; rules: Rule[] }[] = [];
+    let current: { agents: string[]; rules: Rule[] } | null = null;
+    let lastWasAgent = false;
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.replace(/#.*$/, '').trim();
+      if (!line) continue;
+      const [key, ...rest] = line.split(':');
+      const value = rest.join(':').trim();
+      const name = key!.trim().toLowerCase();
+      if (name === 'user-agent') {
+        if (!current || !lastWasAgent) found.push((current = { agents: [], rules: [] }));
+        current!.agents.push(value);
+        lastWasAgent = true;
+      } else if (name === 'allow' || name === 'disallow') {
+        current?.rules.push({ allow: name === 'allow', pattern: value });
+        lastWasAgent = false;
+      }
+    }
+    return found;
+  };
+  /** RFC 9309: the longest matching pattern wins, and Allow wins a tie. `*` and a final `$`. */
+  const allowed = (rules: Rule[], path: string) => {
+    let best: Rule | null = null;
+    for (const rule of rules) {
+      if (!rule.pattern) continue;
+      const source = rule.pattern
+        .replace(/[.+?^{}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '.*')
+        .replace(/\$$/, '$');
+      if (!new RegExp(`^${source}`).test(path)) continue;
+      if (
+        !best ||
+        rule.pattern.length > best.pattern.length ||
+        (rule.pattern.length === best.pattern.length && rule.allow)
+      ) {
+        best = rule;
+      }
+    }
+    return best ? best.allow : true;
+  };
+
+  const text = readFileSync(new URL('../../web/public/robots.txt', import.meta.url), 'utf8');
+  const all = groups(text);
+  const ordinary = all.find((group) => group.agents.includes('*'))!;
+  const image = '/api/wiki/salt-coast/images/0b8c1f3e-9f1a-4a54-8f6c-2f3f4c5d6e7f/file';
+
+  it('lets ordinary crawlers fetch a public wiki picture, and nothing else in /api/', () => {
+    expect(allowed(ordinary.rules, image)).toBe(true);
+    for (const path of [
+      '/api/wiki/salt-coast',
+      '/api/wiki/salt-coast/entries/abc',
+      '/api/wiki/salt-coast/images/abc/thumbnail',
+      '/api/wiki/salt-coast/images/abc/file/extra',
+      '/api/worlds',
+      '/w/salt-coast',
+    ]) {
+      expect(allowed(ordinary.rules, path), path).toBe(false);
+    }
+    expect(allowed(ordinary.rules, '/wiki/salt-coast')).toBe(true);
+    // Listed before the broader Disallow too, for crawlers that read the first match.
+    const rules = ordinary.rules.map((rule) => `${rule.allow ? 'A' : 'D'}${rule.pattern}`);
+    expect(rules.indexOf('A/api/wiki/*/images/*/file$')).toBeLessThan(rules.indexOf('D/api/'));
+  });
+
+  it('keeps every AI crawler out of everything, pictures included', () => {
+    const ai = all.filter((group) => !group.agents.includes('*'));
+    expect(ai.flatMap((group) => group.agents)).toEqual(
+      expect.arrayContaining(['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot', 'PerplexityBot']),
+    );
+    for (const group of ai) {
+      expect(allowed(group.rules, image), group.agents.join()).toBe(false);
+      expect(allowed(group.rules, '/wiki/salt-coast'), group.agents.join()).toBe(false);
+      expect(group.rules.some((rule) => rule.allow)).toBe(false);
+    }
   });
 });

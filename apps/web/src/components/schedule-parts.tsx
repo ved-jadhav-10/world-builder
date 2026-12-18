@@ -115,7 +115,7 @@ export function NextSessionCard({
               <p className="text-sm font-medium text-muted-foreground">Next session</p>
               <p
                 className={cn(
-                  'font-serif font-semibold leading-snug',
+                  'font-serif font-semibold leading-snug [overflow-wrap:anywhere]',
                   big ? 'text-xl' : 'text-2xl',
                 )}
               >
@@ -431,7 +431,7 @@ function OptionRow({
         </div>
       ) : null}
       {option.answers.length > 0 ? (
-        <ul className="space-y-0.5 text-sm">
+        <ul className="space-y-0.5 text-sm [overflow-wrap:anywhere]">
           {option.answers.map((answer) => (
             <li key={answer.userId}>
               <span className={cn('font-medium', ANSWER_TEXT[answer.answer])}>
@@ -517,9 +517,9 @@ function PollCard({ poll }: { poll: SessionPoll }) {
       : null;
 
   return (
-    <li className="space-y-3 rounded-xl border bg-card p-4">
+    <li className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="min-w-0 flex-1 font-serif text-lg font-semibold leading-snug">
+        <h3 className="min-w-0 flex-1 font-serif text-lg font-semibold leading-snug [overflow-wrap:anywhere]">
           {poll.label}
         </h3>
         <Badge
@@ -528,7 +528,7 @@ function PollCard({ poll }: { poll: SessionPoll }) {
           {STATUS_TEXT[poll.status]}
         </Badge>
       </div>
-      {poll.note ? <p className="text-sm">{poll.note}</p> : null}
+      {poll.note ? <p className="text-sm [overflow-wrap:anywhere]">{poll.note}</p> : null}
       {poll.entityId && canManage ? (
         <p className="text-xs text-muted-foreground">
           <Link to={`${base}/e/${poll.entityId}`} className="underline">
@@ -626,7 +626,7 @@ function CalendarCard() {
           type="checkbox"
           className="mt-0.5 size-5 accent-primary"
           checked={data?.me.emailReminder ?? false}
-          disabled={previewing || !data || reminder.isPending}
+          disabled={previewing || !data}
           onChange={(e) =>
             reminder.mutate(
               { email: e.target.checked, timeZone: zoneName() },
@@ -756,7 +756,7 @@ export function SchedulePanel() {
       ) : others.length > 0 ? (
         <ul className="space-y-1 text-sm">
           {others.map((session) => (
-            <li key={session.id}>
+            <li key={session.id} className="[overflow-wrap:anywhere]">
               {session.label}: {formatWhen(session.startsAt)}
             </li>
           ))}

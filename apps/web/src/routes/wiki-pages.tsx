@@ -44,6 +44,7 @@ import { findSpot, isPlainClick, spotVisible } from '@/lib/map-transition';
 import { chosenSpotOf } from '@/lib/map-transition-store';
 import { useOpenFromSpot } from '@/lib/use-open-from-spot';
 import { hasRichText } from '@/lib/rich-text';
+import { wikiPageReady } from '@/lib/wiki-handoff';
 
 /*
  * The reader wiki: the public, read-only companion to a world. The one control that matters is
@@ -60,6 +61,21 @@ interface WikiContext {
 }
 
 const useWiki = () => useOutletContext<WikiContext>();
+
+/**
+ * What every wiki page tells the browser once it has its content: the tab title, in the same
+ * words the server puts in the page it sends first (modules/wiki/seo.ts), so the title does not
+ * change when the app takes over; and that the server's page can now be swapped for this one (see
+ * lib/wiki-handoff.ts). `title` is null while the page is still loading.
+ */
+function useWikiPage(title: string | null, ready = title !== null) {
+  useEffect(() => {
+    if (title) document.title = title;
+  }, [title]);
+  useEffect(() => {
+    if (ready) wikiPageReady();
+  }, [ready]);
+}
 
 /**
  * The reader's chapter. A chapter in the address wins (a link someone sent), then the place saved
@@ -137,7 +153,16 @@ function PasswordGate({ slug, worldName }: { slug: string; worldName: string }) 
         <form onSubmit={onSubmit} className="mt-6 space-y-3">
           <div className="space-y-1.5">
             <Label htmlFor="wiki-password">Password</Label>
-            <Input id="wiki-password" name="password" type="password" required autoFocus />
+            <Input
+              id="wiki-password"
+              name="password"
+              type="password"
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore
+              required
+              autoFocus
+            />
           </div>
           {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
           <Button type="submit" disabled={unlock.isPending}>
@@ -169,12 +194,15 @@ export function WikiLayout() {
     else if (part === 'connections') reportWikiView(slug, { kind: 'graph' });
   }, [shown, slug, pathname]);
 
-  useEffect(() => {
-    if (home.data) document.title = `${home.data.world.name}: a reader's wiki`;
-    return () => {
+  // Each page sets its own title; leaving the wiki puts the app's back.
+  useEffect(
+    () => () => {
       document.title = 'Atlas & Ink';
-    };
-  }, [home.data]);
+    },
+    [],
+  );
+  // A wiki that cannot be shown (a password, or not found) is the page: nothing else is coming.
+  useWikiPage(null, home.isError);
 
   if (home.error instanceof WikiLockedError) {
     return <PasswordGate slug={slug} worldName={home.error.worldName} />;
@@ -260,6 +288,7 @@ export function WikiLayout() {
 
 export function WikiHomePage() {
   const { home, href, progress } = useWiki();
+  useWikiPage(`${home.world.name}: a reader's wiki`);
   const [filter, setFilter] = useState('');
   const wanted = filter.trim().toLowerCase();
   const entries = wanted
@@ -417,7 +446,15 @@ function LockedEntry({
         <form onSubmit={onSubmit} className="mt-4 space-y-3">
           <div className="space-y-1.5">
             <Label htmlFor="wiki-page-password">Password</Label>
-            <Input id="wiki-page-password" name="password" type="password" required />
+            <Input
+              id="wiki-page-password"
+              name="password"
+              type="password"
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore
+              required
+            />
           </div>
           {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
           <Button type="submit" disabled={unlock.isPending}>
@@ -433,6 +470,7 @@ export function WikiEntryPage() {
   const { entryId = '' } = useParams();
   const { slug, href, progress, home } = useWiki();
   const entry = useWikiEntry(slug, entryId, progress);
+  useWikiPage(entry.data ? `${entry.data.name} | ${home.world.name}` : null, !entry.isPending);
   const chapter = home.chapters.find((c) => c.id === progress);
 
   if (entry.isError) {
@@ -591,6 +629,7 @@ export function WikiEntryPage() {
 export function WikiTimelinePage() {
   const { slug, href, progress, home } = useWiki();
   const timeline = useWikiTimeline(slug, progress);
+  useWikiPage(`The timeline | ${home.world.name}`, !timeline.isPending);
   const chapter = home.chapters.find((c) => c.id === progress);
 
   const back = (
@@ -687,8 +726,9 @@ function useAsOf() {
 }
 
 export function WikiConnectionsPage() {
-  const { slug, href, progress } = useWiki();
+  const { slug, href, progress, home } = useWiki();
   const graph = useWikiGraph(slug, progress);
+  useWikiPage(`The connections | ${home.world.name}`, !graph.isPending);
   const navigate = useNavigate();
   const asOf = useAsOf();
 
@@ -746,8 +786,9 @@ export function WikiConnectionsPage() {
 }
 
 export function WikiMapsPage() {
-  const { slug, href, progress } = useWiki();
+  const { slug, href, progress, home } = useWiki();
   const maps = useWikiMaps(slug, progress);
+  useWikiPage(`The maps | ${home.world.name}`, !maps.isPending);
   const asOf = useAsOf();
 
   const back = (
@@ -812,8 +853,9 @@ export function WikiMapsPage() {
 
 export function WikiMapPage() {
   const { mapId = '' } = useParams();
-  const { slug, href, progress } = useWiki();
+  const { slug, href, progress, home } = useWiki();
   const view = useWikiMap(slug, mapId, progress);
+  useWikiPage(view.data ? `${view.data.map.name} | ${home.world.name}` : null, !view.isPending);
   const navigate = useNavigate();
   const asOf = useAsOf();
   // A choice belongs to one map at one chapter: moving to another leaves nothing selected.
@@ -834,10 +876,6 @@ export function WikiMapPage() {
       ),
     [data?.layers, overrides],
   );
-
-  useEffect(() => {
-    if (data) document.title = `${data.map.name}: ${data.world.name}`;
-  }, [data]);
 
   // Opening a map from its spot zooms toward the spot first; see MapTransitionStage. Readers get
   // only what the server sent, so under fog only a pin (sent only when revealed) is zoomed toward.

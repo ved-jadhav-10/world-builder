@@ -73,10 +73,33 @@ export const useAnswerPoll = (worldId: string) =>
     api('PUT', `${path(worldId)}/polls/${id}/answers`, input),
   );
 
-export const useSetReminder = (worldId: string) =>
-  useScheduleMutation(worldId, (input: ScheduleReminderInput) =>
-    api('PUT', `${path(worldId)}/reminder`, input),
-  );
+/**
+ * Turns the reminder email on or off. The checkbox flips at once, from the cached overview, and
+ * goes back if the save is refused (the settled refetch then shows what the server holds).
+ */
+export function useSetReminder(worldId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ScheduleReminderInput) => api('PUT', `${path(worldId)}/reminder`, input),
+    onMutate: async (input) => {
+      await qc.cancelQueries({ queryKey: scheduleKey(worldId) });
+      const before = qc.getQueryData<ScheduleOverview>(scheduleKey(worldId));
+      if (before) {
+        qc.setQueryData<ScheduleOverview>(scheduleKey(worldId), {
+          ...before,
+          me: { ...before.me, emailReminder: input.email },
+        });
+      }
+      return { before };
+    },
+    onError: (_error, _input, context) => {
+      if (context?.before) qc.setQueryData(scheduleKey(worldId), context.before);
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: scheduleKey(worldId) });
+    },
+  });
+}
 
 /** Where a confirmed session's calendar file is downloaded from. */
 export const icsHref = (worldId: string, pollId: string) =>

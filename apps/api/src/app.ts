@@ -58,6 +58,7 @@ import { tableRoutes } from './modules/tables/routes';
 import { tagRoutes } from './modules/tags/routes';
 import { timelineRoutes } from './modules/timeline/routes';
 import { worldCollectionRoutes, worldItemRoutes } from './modules/worlds/routes';
+import { libraryRoutes, worldLibraryRoutes } from './modules/library/routes';
 import {
   createChangeNotes,
   runWithChangeNotes,
@@ -147,6 +148,7 @@ const worldScopedRoutes: FastifyPluginAsyncZod = async (app) => {
   await app.register(systemPackRoutes);
   await app.register(partyBoardRoutes);
   await app.register(scheduleRoutes);
+  await app.register(worldLibraryRoutes);
 };
 
 export async function buildApp(
@@ -213,6 +215,7 @@ export async function buildApp(
   await app.register(wikiPublishingRoutes, { prefix: '/api' });
   await app.register(scheduleFeedManageRoutes, { prefix: '/api/schedule' });
   await app.register(scheduleFeedRoutes, { prefix: '/api/schedule-feed' });
+  await app.register(libraryRoutes, { prefix: '/api/library' });
   await app.register(worldCollectionRoutes, { prefix: '/api/worlds' });
   await app.register(worldScopedRoutes, { prefix: '/api/worlds/:worldId' });
   // Wiki pages with their content in, for search engines, and the sitemaps (needs WEB_DIST for the pages).

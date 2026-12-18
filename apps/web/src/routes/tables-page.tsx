@@ -1,4 +1,4 @@
-import { Dices, FileUp, Plus, Sparkles, Table2, Trash2 } from 'lucide-react';
+import { BookMarked, Dices, FileUp, Plus, Sparkles, Table2, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
@@ -25,6 +25,8 @@ import {
   useUpdateTable,
 } from '@/api/table-queries';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { FromLibraryDialog } from '@/components/from-library-dialog';
+import { SaveToLibraryDialog } from '@/components/save-to-library-dialog';
 import { useAskingRoll } from '@/components/use-asking-roll';
 import { RollPanel, RollResult } from '@/components/roll-panel';
 import { Button } from '@/components/ui/button';
@@ -454,6 +456,21 @@ function TableView({ table }: { table: RollTable }) {
         )}
       </header>
 
+      {!previewing ? (
+        <div>
+          <SaveToLibraryDialog
+            kind="table"
+            sourceId={table.id}
+            defaultName={table.name}
+            trigger={
+              <Button variant="outline" size="sm" className="max-sm:h-12">
+                <BookMarked /> Save to library
+              </Button>
+            }
+          />
+        </div>
+      ) : null}
+
       {asking.dialog}
       {roller ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
@@ -696,6 +713,14 @@ export function TablesPage() {
             <div className="flex flex-wrap gap-2">
               <NewTableDialog onCreated={(t) => navigate(`${base}/tables/${t.id}`)} />
               <ExamplesDialog onAdded={(t) => navigate(`${base}/tables/${t.id}`)} />
+              <FromLibraryDialog
+                kinds={['table']}
+                trigger={
+                  <Button variant="outline" size="sm">
+                    <BookMarked /> From your library
+                  </Button>
+                }
+              />
             </div>
           ) : null}
           {tables?.length ? (

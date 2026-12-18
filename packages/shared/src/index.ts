@@ -122,3 +122,5 @@ export * from './schemas/schedule';
 export * from './schedule';
 export * from './prompts';
 export * from './schemas/challenges';
+export * from './schemas/library';
+export * from './library';

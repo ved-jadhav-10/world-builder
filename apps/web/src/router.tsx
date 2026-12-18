@@ -174,6 +174,8 @@ export const router = createBrowserRouter([
               },
             ],
           },
+          // The content library lives outside every world (M111).
+          { path: '/library', lazy: () => import('@/routes/library-page') },
         ],
       },
       // Writing prompts and challenges: readable by anyone, answering needs an account (M110).

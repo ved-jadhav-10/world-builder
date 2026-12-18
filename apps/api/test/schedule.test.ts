@@ -526,8 +526,25 @@ describe('scheduling: calendar files', () => {
     expect((await stranger.api.get(`${url}/polls/${id}/ics`)).statusCode).toBe(404);
     const anon = await app.inject({ method: 'GET', url: `/api${url}/polls/${id}/ics` });
     expect(anon.statusCode).toBe(401);
-    // Cancelled: no file.
+    // Cancelled: the same file, marked cancelled with a higher sequence, as the feed has it, so a
+    // calendar that imported it can be updated.
     await gm.api.post(`${url}/polls/${id}/cancel`);
+    for (const api of [gm.api, player.api, reader.api]) {
+      const res = await api.get(`${url}/polls/${id}/ics`);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.body).toContain('STATUS:CANCELLED');
+      expect(res.body).toContain('SEQUENCE:2');
+      expect(res.body).toContain(`UID:${id}@atlas-ink\r\n`);
+      expect(res.body).not.toContain(SECRET_NOTE);
+    }
+    expect((await stranger.api.get(`${url}/polls/${id}/ics`)).statusCode).toBe(404);
+  });
+
+  it('keeps a 404 for a poll that was cancelled before it was ever confirmed', async () => {
+    const { gm, player, url, propose } = await setup();
+    const { id } = await propose({ label: 'Never happened' });
+    await gm.api.post(`${url}/polls/${id}/cancel`);
+    expect((await gm.api.get(`${url}/polls/${id}/ics`)).statusCode).toBe(404);
     expect((await player.api.get(`${url}/polls/${id}/ics`)).statusCode).toBe(404);
   });
 });

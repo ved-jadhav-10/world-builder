@@ -149,7 +149,7 @@ function AnchorQuote({ threadId, anchor }: { threadId: string; anchor: CommentAn
   );
 }
 
-function CommentView({ comment }: { comment: Comment }) {
+function CommentView({ comment, readOnly = false }: { comment: Comment; readOnly?: boolean }) {
   const { world } = useWorld();
   const { data: session } = useSession();
   const update = useUpdateComment(world.id);
@@ -158,7 +158,7 @@ function CommentView({ comment }: { comment: Comment }) {
   const focused = useContext(FocusContext) === comment.id;
   const ref = useRef<HTMLDivElement>(null);
   const mine = comment.author?.id === session?.user.id;
-  const canRemove = mine || hasRole(world.role, 'editor');
+  const canRemove = !readOnly && (mine || hasRole(world.role, 'editor'));
 
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: 'center' });
@@ -196,7 +196,7 @@ function CommentView({ comment }: { comment: Comment }) {
         <span>{timeAgo(comment.createdAt)}</span>
         {comment.editedAt ? <span>(edited)</span> : null}
         <span className="ml-auto flex items-center">
-          {mine ? (
+          {mine && !readOnly ? (
             <Button size="icon-sm" variant="ghost" onClick={() => setEditing(true)}>
               <Pencil />
               <span className="sr-only">Edit comment</span>
@@ -228,9 +228,12 @@ function CommentView({ comment }: { comment: Comment }) {
 export function ThreadView({
   thread,
   subject,
+  readOnly = false,
 }: {
   thread: CommentThread;
   subject: CommentSubject;
+  /** Reading only (a "view as" preview): no Reply, Resolve, Edit or Delete. */
+  readOnly?: boolean;
 }) {
   const { world } = useWorld();
   const { data: session } = useSession();
@@ -239,7 +242,8 @@ export function ThreadView({
   const [replying, setReplying] = useState(false);
   const { comment, replies } = thread;
   const resolved = comment.resolvedAt !== null;
-  const canResolve = comment.author?.id === session?.user.id || hasRole(world.role, 'editor');
+  const canResolve =
+    !readOnly && (comment.author?.id === session?.user.id || hasRole(world.role, 'editor'));
 
   return (
     <li
@@ -247,12 +251,12 @@ export function ThreadView({
       aria-label={`Thread by ${comment.author?.name ?? 'someone'}`}
     >
       {comment.anchor ? <AnchorQuote threadId={comment.id} anchor={comment.anchor} /> : null}
-      <CommentView comment={comment} />
+      <CommentView comment={comment} readOnly={readOnly} />
       {replies.length > 0 ? (
         <ul className="space-y-3 border-l-2 pl-3">
           {replies.map((reply) => (
             <li key={reply.id}>
-              <CommentView comment={reply} />
+              <CommentView comment={reply} readOnly={readOnly} />
             </li>
           ))}
         </ul>
@@ -276,15 +280,15 @@ export function ThreadView({
         />
       ) : (
         <div className="flex items-center gap-1">
-          {!resolved ? (
+          {!resolved && !readOnly ? (
             <Button size="sm" variant="ghost" onClick={() => setReplying(true)}>
               <CornerDownRight /> Reply
             </Button>
-          ) : (
+          ) : resolved ? (
             <span className="px-2 text-xs text-muted-foreground">
               Resolved {timeAgo(comment.resolvedAt!)}
             </span>
-          )}
+          ) : null}
           {canResolve ? (
             <Button
               size="sm"

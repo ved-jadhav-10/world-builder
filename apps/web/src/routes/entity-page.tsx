@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import {
   ArrowRightLeft,
   BookCopy,
+  BookMarked,
   ExternalLink,
   History,
   Save,
@@ -50,6 +51,7 @@ import { RevealDayField, RevealDayMark } from '@/components/reveal-day';
 import { useSystemPack } from '@/api/system-pack-queries';
 import { FieldRenderer } from '@/components/field-renderer';
 import { SaveTemplateDialog } from '@/components/save-template-dialog';
+import { SaveToLibraryDialog } from '@/components/save-to-library-dialog';
 import { InheritedTraits } from '@/components/inherited-traits';
 import { RelationshipsPanel } from '@/components/relationships-panel';
 import { RichTextEditor } from '@/components/rich-text-editor';
@@ -387,7 +389,7 @@ function EntityEditor({
   asOf: AsOf | null;
   onAsOfChange: (value: AsOf | null) => void;
 }) {
-  const { world, typeById, base, canEdit, audience } = useWorld();
+  const { world, typeById, base, canEdit, audience, previewing } = useWorld();
   const canComment = useCanComment();
   const type = typeById.get(entity.typeId) ?? FALLBACK_TYPE;
   const updateEntity = useUpdateEntity(world.id, entity.id);
@@ -635,6 +637,21 @@ function EntityEditor({
                 className="inline-flex items-center gap-1 hover:text-foreground"
               >
                 <BookCopy className="size-3.5" /> Save as template
+              </button>
+            }
+          />
+        ) : null}
+        {!previewing ? (
+          <SaveToLibraryDialog
+            kind="entry"
+            sourceId={entity.id}
+            defaultName={entity.name}
+            trigger={
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 hover:text-foreground"
+              >
+                <BookMarked className="size-3.5" /> Save to library
               </button>
             }
           />

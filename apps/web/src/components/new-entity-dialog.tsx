@@ -1,10 +1,11 @@
-import { Trash2 } from 'lucide-react';
+import { BookMarked, Trash2 } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { errorMessage } from '@/api/client';
 import { useCreateEntity } from '@/api/queries';
 import { useDeleteTemplate, useTemplates } from '@/api/template-queries';
+import { SaveToLibraryDialog } from '@/components/save-to-library-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { Input, Label, NativeSelect } from '@/components/ui/inputs';
@@ -118,6 +119,21 @@ export function NewEntityDialog({ trigger, typeId }: { trigger: ReactNode; typeI
                     </option>
                   ))}
                 </NativeSelect>
+                {template ? (
+                  <SaveToLibraryDialog
+                    kind="template"
+                    sourceId={template.id}
+                    defaultName={template.name}
+                    trigger={
+                      <Button type="button" variant="ghost" size="icon">
+                        <BookMarked />
+                        <span className="sr-only">
+                          Save template {template.name} to your library
+                        </span>
+                      </Button>
+                    }
+                  />
+                ) : null}
                 {template ? (
                   <Button
                     type="button"

@@ -314,6 +314,12 @@ function FollowingLink() {
         {count > 0 ? <Badge>{count} new</Badge> : null}
       </Link>
       <Link
+        to="/library"
+        className="font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+      >
+        Your library
+      </Link>
+      <Link
         to="/discover"
         className="font-medium underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
       >

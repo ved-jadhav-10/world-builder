@@ -38,7 +38,9 @@ export function WikiPagePassword({ worldId, entityId }: { worldId: string; entit
           id="wiki-page-password"
           type="text"
           autoComplete="off"
-          className="max-w-56"
+          data-lpignore="true"
+          data-1p-ignore
+          className="w-full sm:max-w-56"
           value={password}
           maxLength={200}
           onChange={(event) => setPassword(event.target.value)}
@@ -51,24 +53,26 @@ export function WikiPagePassword({ worldId, entityId }: { worldId: string; entit
           }}
           placeholder={has ? 'A new password' : 'For beta readers'}
         />
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!password || set.isPending}
-          onClick={() => save(password, 'Page password set')}
-        >
-          {has ? 'Change' : 'Set'}
-        </Button>
-        {has ? (
+        <div className="flex gap-2">
           <Button
             type="button"
-            variant="ghost"
-            disabled={set.isPending}
-            onClick={() => save('', 'Page password removed')}
+            variant="outline"
+            disabled={!password || set.isPending}
+            onClick={() => save(password, 'Page password set')}
           >
-            Remove
+            {has ? 'Change' : 'Set'}
           </Button>
-        ) : null}
+          {has ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={set.isPending}
+              onClick={() => save('', 'Page password removed')}
+            >
+              Remove
+            </Button>
+          ) : null}
+        </div>
       </div>
       <p className="text-xs text-muted-foreground">
         Wiki readers must enter it to read this page. Its name and type still show in lists, links,

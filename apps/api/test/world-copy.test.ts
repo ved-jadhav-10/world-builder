@@ -126,6 +126,10 @@ const ACCOUNT_TABLES = [
   'writing_prompts',
   'challenges',
   'challenge_prompts',
+  // The content library belongs to people, not worlds; its items are snapshots.
+  'content_libraries',
+  'content_library_members',
+  'content_library_items',
 ];
 
 /** How a table that has no world column of its own reaches its world, through its parent. */
