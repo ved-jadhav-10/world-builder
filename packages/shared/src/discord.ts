@@ -89,6 +89,8 @@ export const DISCORD_LIMITS = {
 
 export interface DiscordEmbed {
   title?: string;
+  /** Makes the title a link. Only an address the app built itself goes here. */
+  url?: string;
   description?: string;
   footer?: { text: string };
   fields?: { name: string; value: string; inline?: boolean }[];
@@ -147,6 +149,7 @@ export function finishDiscordMessage(message: {
       }));
     const out: DiscordEmbed = {
       ...(embed.title ? { title: truncateText(oneLine(embed.title), DISCORD_LIMITS.title) } : {}),
+      ...(embed.url ? { url: embed.url } : {}),
       ...(embed.description
         ? { description: truncateText(embed.description, DISCORD_LIMITS.description) }
         : {}),
@@ -277,6 +280,59 @@ export function entryMessage(input: {
         description,
         fields,
         footer: { text: `${input.typeName} · ${input.worldName}` },
+      },
+    ],
+  });
+}
+
+// ---- The party board ---------------------------------------------------------------------------
+
+/** Keeps what a player typed from turning into Discord formatting, links or quotes. */
+export function escapeDiscordText(text: string): string {
+  return text.replace(/[\\*_~`|>[\]()#-]/g, (ch) => `\\${ch}`);
+}
+
+/** The most of a post that is quoted in Discord. */
+export const BOARD_DISCORD_EXCERPT = 400;
+
+/**
+ * A new thread or a new reply on the party board, for a thread everyone can read. The caller has
+ * already made `excerpt` plain words as the player audience reads them (entry links named only if a
+ * player can open that entry, otherwise "an entry"); this only trims it, makes it safe to show and
+ * puts the thread's title, who wrote it and a link around it. A GMs-only thread is never given to
+ * this, and nothing here takes a flag that could be set wrongly: the caller must not ask.
+ */
+export function boardPostMessage(input: {
+  worldName: string;
+  threadTitle: string;
+  /** True for the first post of a new thread. */
+  isNewThread: boolean;
+  /** The member's own name. */
+  authorName: string | null;
+  /** The entry the post is written as, only if players can see that entry. */
+  characterName: string | null;
+  excerpt: string;
+  /** Where the post is in the app. */
+  url: string;
+}): DiscordMessage {
+  const author = oneLine(input.authorName ?? '') || 'Someone';
+  const who = input.characterName
+    ? `${escapeDiscordText(oneLine(input.characterName))} (played by ${escapeDiscordText(author)})`
+    : escapeDiscordText(author);
+  const excerpt = truncateText(oneLine(input.excerpt), BOARD_DISCORD_EXCERPT);
+  return finishDiscordMessage({
+    embeds: [
+      {
+        title: input.threadTitle,
+        url: input.url,
+        description: [
+          `**${who}** ${input.isNewThread ? 'started this thread' : 'replied'}`,
+          excerpt ? escapeDiscordText(excerpt) : '',
+          `[Open it in Atlas & Ink](${input.url})`,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        footer: { text: `Party board · ${input.worldName}` },
       },
     ],
   });

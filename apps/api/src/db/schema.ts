@@ -1038,9 +1038,14 @@ export const boardThreads = pgTable(
     /** When the newest post was written; threads are listed by it. */
     lastPostAt: timestamp('last_post_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: deletedAt(),
+    /** The title as words to search by (M105). Whether anyone may search it is the query's call. */
+    searchVector: tsvector('search_vector').generatedAlwaysAs(
+      sql`to_tsvector('simple'::regconfig, title)`,
+    ),
   },
   (t) => [
     index('board_threads_world_idx').on(t.worldId, t.lastPostAt),
+    index('board_threads_search_idx').using('gin', t.searchVector),
     check(
       'board_threads_category_chk',
       sql`${t.category} IN (${sql.join(
@@ -1070,8 +1075,46 @@ export const boardPosts = pgTable(
     editedAt: timestamp('edited_at', { withTimezone: true }),
     createdAt: createdAt(),
     deletedAt: deletedAt(),
+    /**
+     * The words of the body to search by (M105). An entry link holds only an id, so it adds
+     * nothing, and a mention counts as the person's name. Whether anyone may search it (the
+     * thread's audience, a removed post) is the query's call, never this column's.
+     */
+    searchVector: tsvector('search_vector').generatedAlwaysAs(
+      sql`to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(body, '\\[\\[entry:[0-9A-Fa-f-]{36}\\]\\]', ' ', 'g'), '@\\[([^]]*)\\]\\(user:[^)]*\\)', '@\\1', 'g'))`,
+    ),
   },
-  (t) => [index('board_posts_thread_idx').on(t.threadId, t.createdAt)],
+  (t) => [
+    index('board_posts_thread_idx').on(t.threadId, t.createdAt),
+    index('board_posts_search_idx').using('gin', t.searchVector),
+  ],
+);
+
+/**
+ * Who follows or has muted a thread, when that differs from the default (M105). By default a
+ * thread's starter and everyone who has posted in it follow it. A 'follow' row adds someone else,
+ * and a 'mute' row takes a default follower out. No row means the default.
+ */
+export const boardFollows = pgTable(
+  'board_follows',
+  {
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => boardThreads.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    mode: text('mode').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.threadId, t.userId] }),
+    index('board_follows_user_idx').on(t.worldId, t.userId),
+    check('board_follows_mode_chk', sql`${t.mode} IN ('follow', 'mute')`),
+  ],
 );
 
 /** When a member last opened a thread; posts after it, by others, are their unread. */

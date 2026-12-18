@@ -4,6 +4,7 @@ import {
   boardEntryToken,
   boardPlainText,
   displayToBoardBody,
+  boardSnippet,
   HIDDEN_ENTRY_TEXT,
   normalizeBoardBody,
   splitBoardBody,
@@ -106,5 +107,28 @@ describe('typed text and back', () => {
   it('turns a picked name with brackets into a safe label', () => {
     const shown = tokensToBoardDisplay(boardEntryToken(E1), { [E1]: 'A [odd] name' });
     expect(shown.text).toBe('[[A odd name]]');
+  });
+});
+
+describe('boardSnippet', () => {
+  it('returns short text whole', () => {
+    expect(boardSnippet('  A short  line ', ['line'])).toBe('A short line');
+  });
+
+  it('centres a long text on the first match and marks what was left out', () => {
+    const text = `${'alpha '.repeat(40)}the wyvern nests here ${'omega '.repeat(40)}`;
+    const snippet = boardSnippet(text, ['wyvern'], 100);
+    expect(snippet).toContain('wyvern');
+    expect(snippet.startsWith('…')).toBe(true);
+    expect(snippet.endsWith('…')).toBe(true);
+    expect(snippet.length).toBeLessThanOrEqual(104);
+  });
+
+  it('matches the start of a word, and starts at the top when nothing matches', () => {
+    const text = `Opening words. ${'filler '.repeat(60)}A lighthouse stands.`;
+    expect(boardSnippet(text, ['lighth'], 80)).toContain('lighthouse');
+    const none = boardSnippet(text, ['dragon'], 80);
+    expect(none.startsWith('Opening words.')).toBe(true);
+    expect(none.endsWith('…')).toBe(true);
   });
 });

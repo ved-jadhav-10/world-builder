@@ -11,6 +11,7 @@ import type {
   BoardPost,
   BoardPostCreateInput,
   BoardPostUpdateInput,
+  BoardSearchResult,
   BoardThreadCreateInput,
   BoardThreadDetail,
   BoardThreadPage,
@@ -54,6 +55,18 @@ export const useBoardUnread = (worldId: string, enabled: boolean) => {
     enabled,
     refetchInterval: interval,
     refetchOnWindowFocus: 'always',
+  });
+};
+
+/** Words typed in the board's search box, among what this person may read. Waits for two letters. */
+export const useBoardSearch = (worldId: string, text: string) => {
+  const q = text.trim();
+  return useQuery({
+    queryKey: [...boardKey(worldId), 'search', q],
+    queryFn: () =>
+      api<BoardSearchResult[]>('GET', `${path(worldId)}/search?q=${encodeURIComponent(q)}`),
+    enabled: q.length >= 2,
+    staleTime: 15_000,
   });
 };
 
@@ -151,5 +164,17 @@ export function useMarkThreadRead(worldId: string) {
       void qc.invalidateQueries({ queryKey: [...boardKey(worldId), 'threads'] });
       void qc.invalidateQueries({ queryKey: [...boardKey(worldId), 'unread'] });
     },
+  });
+}
+
+/** Follow a thread (hear about replies) or mute it. */
+export function useSetFollowing(worldId: string, threadId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (following: boolean) =>
+      api<{ following: boolean }>('PUT', `${path(worldId)}/threads/${threadId}/follow`, {
+        following,
+      }),
+    onSuccess: () => refresh(qc, worldId),
   });
 }

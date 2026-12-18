@@ -202,3 +202,29 @@ export function displayToBoardBody(
 ): string {
   return displayToTokens(displayToBoardEntryTokens(text, entries), people);
 }
+
+/**
+ * A few words of `text` around the first place one of `terms` (lower-case words; a match may be
+ * the start of a word, as in the search) appears, cut at word edges and marked with … where text
+ * was left out. With no match the text starts the snippet.
+ */
+export function boardSnippet(text: string, terms: readonly string[], max = 140): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  const lower = flat.toLowerCase();
+  const at = terms.reduce((best, term) => {
+    const found = term ? lower.indexOf(term) : -1;
+    return found >= 0 && (best < 0 || found < best) ? found : best;
+  }, -1);
+  let start = at <= 0 ? 0 : Math.max(0, at - Math.floor(max / 3));
+  if (start > 0) {
+    const space = flat.indexOf(' ', start);
+    if (space >= 0 && space < at) start = space + 1;
+  }
+  let end = Math.min(flat.length, start + max);
+  if (end < flat.length) {
+    const space = flat.lastIndexOf(' ', end);
+    if (space > start + max / 2) end = space;
+  }
+  return `${start > 0 ? '…' : ''}${flat.slice(start, end).trim()}${end < flat.length ? '…' : ''}`;
+}

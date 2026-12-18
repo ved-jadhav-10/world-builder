@@ -332,10 +332,17 @@
       "breakpoints": true
     },
     {
-      "idx": 49,
+      "idx": 47,
       "version": "7",
-      "when": 1797534635631,
-      "tag": "0049_board_history",
+      "when": 1797534635630,
+      "tag": "0047_board_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797565963095,
+      "tag": "0048_board_history",
       "breakpoints": true
     }
   ]

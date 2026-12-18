@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  boardPostMessage,
   DISCORD_LIMITS,
+  escapeDiscordText,
   discordPostUrl,
   entryMessage,
   handoutMessage,
@@ -199,7 +201,7 @@ describe('messages', () => {
 describe('webhook schemas', () => {
   it('defaults to every event and enabled, and drops duplicate events', () => {
     const made = webhookCreateSchema.parse({ label: 'Table', url: good });
-    expect(made.events).toEqual(['handout_shown', 'roll_shared', 'entry_posted']);
+    expect(made.events).toEqual(['handout_shown', 'roll_shared', 'entry_posted', 'board_posted']);
     expect(made.enabled).toBe(true);
     const some = webhookCreateSchema.parse({
       label: 'Table',
@@ -207,5 +209,52 @@ describe('webhook schemas', () => {
       events: ['roll_shared', 'roll_shared'],
     });
     expect(some.events).toEqual(['roll_shared']);
+  });
+});
+
+describe('boardPostMessage', () => {
+  const input = {
+    worldName: 'Aerth',
+    threadTitle: 'Saturday at the inn',
+    isNewThread: true,
+    authorName: 'Pippa',
+    characterName: null,
+    excerpt: 'Who can come?',
+    url: 'https://atlas.test/w/aerth/board/t1?post=p1',
+  };
+
+  it('names the thread, the writer, an excerpt and the link, and pings nobody', () => {
+    const message = boardPostMessage(input);
+    const embed = message.embeds![0]!;
+    expect(message.allowed_mentions).toEqual({ parse: [] });
+    expect(embed.title).toBe('Saturday at the inn');
+    expect(embed.url).toBe(input.url);
+    expect(embed.description).toContain('**Pippa** started this thread');
+    expect(embed.description).toContain('Who can come?');
+    expect(embed.description).toContain(`](${input.url})`);
+    expect(embed.footer!.text).toBe('Party board · Aerth');
+    expect(boardPostMessage({ ...input, isNewThread: false }).embeds![0]!.description).toContain(
+      '**Pippa** replied',
+    );
+  });
+
+  it('shows an in-character name with the real writer, and trims long text', () => {
+    const embed = boardPostMessage({
+      ...input,
+      characterName: 'Sir Aldric',
+      excerpt: 'word '.repeat(300),
+    }).embeds![0]!;
+    expect(embed.description).toContain('**Sir Aldric (played by Pippa)**');
+    expect(embed.description!.length).toBeLessThan(700);
+    expect(embed.description).toContain('…');
+  });
+
+  it('turns typed formatting and links into plain characters', () => {
+    expect(escapeDiscordText('a *b* [c](d) `e` > f')).toBe(
+      'a \\*b\\* \\[c\\]\\(d\\) \\`e\\` \\> f',
+    );
+    const embed = boardPostMessage({ ...input, excerpt: '[free nitro](http://evil.example)' })
+      .embeds![0]!;
+    expect(embed.description).not.toContain('[free nitro](http://evil.example)');
   });
 });

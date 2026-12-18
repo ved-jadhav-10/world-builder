@@ -1,9 +1,128 @@
 {
-  "id": "45937bb0-41dc-46a1-bd3e-96a9ce3a1cb9",
-  "prevId": "864f1a55-8653-4ae3-ac97-15b6568a9f78",
+  "id": "503a3372-d576-4618-a14f-1e55da69133b",
+  "prevId": "b5eb125f-5f8c-4d55-bcd0-dc78e1adaa60",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.board_follows": {
+      "name": "board_follows",
+      "schema": "",
+      "columns": {
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "world_id": {
+          "name": "world_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "board_follows_user_idx": {
+          "name": "board_follows_user_idx",
+          "columns": [
+            {
+              "expression": "world_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "board_follows_thread_id_board_threads_id_fk": {
+          "name": "board_follows_thread_id_board_threads_id_fk",
+          "tableFrom": "board_follows",
+          "tableTo": "board_threads",
+          "columnsFrom": [
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "board_follows_user_id_user_id_fk": {
+          "name": "board_follows_user_id_user_id_fk",
+          "tableFrom": "board_follows",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "board_follows_world_id_worlds_id_fk": {
+          "name": "board_follows_world_id_worlds_id_fk",
+          "tableFrom": "board_follows",
+          "tableTo": "worlds",
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "board_follows_thread_id_user_id_pk": {
+          "name": "board_follows_thread_id_user_id_pk",
+          "columns": [
+            "thread_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "board_follows_mode_chk": {
+          "name": "board_follows_mode_chk",
+          "value": "\"board_follows\".\"mode\" IN ('follow', 'mute')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.board_posts": {
       "name": "board_posts",
       "schema": "",
@@ -63,6 +182,16 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "search_vector": {
+          "name": "search_vector",
+          "type": "tsvector",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(body, '\\[\\[entry:[0-9A-Fa-f-]{36}\\]\\]', ' ', 'g'), '@\\[([^]]*)\\]\\(user:[^)]*\\)', '@\\1', 'g'))",
+            "type": "stored"
+          }
         }
       },
       "indexes": {
@@ -85,6 +214,21 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
+          "with": {}
+        },
+        "board_posts_search_idx": {
+          "name": "board_posts_search_idx",
+          "columns": [
+            {
+              "expression": "search_vector",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
           "with": {}
         }
       },
@@ -339,6 +483,16 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "search_vector": {
+          "name": "search_vector",
+          "type": "tsvector",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "to_tsvector('simple'::regconfig, title)",
+            "type": "stored"
+          }
         }
       },
       "indexes": {
@@ -361,6 +515,21 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
+          "with": {}
+        },
+        "board_threads_search_idx": {
+          "name": "board_threads_search_idx",
+          "columns": [
+            {
+              "expression": "search_vector",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
           "with": {}
         }
       },
