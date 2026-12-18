@@ -358,13 +358,6 @@
       "when": 1797566463716,
       "tag": "0050_session_scheduling",
       "breakpoints": true
-    },
-    {
-      "idx": 51,
-      "version": "7",
-      "when": 1797587845306,
-      "tag": "0052_challenges",
-      "breakpoints": true
     }
   ]
 }
