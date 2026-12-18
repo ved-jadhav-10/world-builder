@@ -71,7 +71,8 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **Entry-aware generators** on the rollable tables: rows pick entries by type, tag and field, ask questions and reuse the answers, make culture-based names trained on a table or on your entries, ready-made encounter, tavern and NPC tables, and Save as entry (M86). Players roll shared tables themselves (and roll from stat blocks they can see), and the GM can try a row without logging it (M99).
 - [x] **Initiative and HP tracker** with conditions (M39), and a **loot and treasure tracker** and a **party XP and downtime tracker**, all GM-screen widgets (M46). Session scheduling came in M104: time polls with yes, maybe or no answers, a Next session card, calendar files and a private feed, Discord posts and a 24-hour reminder.
 - [x] **System packs** (optional, never in the core): an encounter builder, a custom stat-block builder, system-styled sheets, an opt-in SRD 5.2 compendium with automatic attribution (M89).
-- [ ] **System packs, still open:** ORC for Pathfinder, Daggerheart only after legal review [v2].
+- [x] **Pathfinder 2e system pack** (ORC): stat blocks, rolls with the multiple attack penalty, the encounter builder and the ORC notice, tools only (M109). The licence wording still needs legal review.
+- [ ] **System packs, still open:** Daggerheart, only after legal review [v2].
 - [x] **Homebrew publisher** (Markdown to rulebook-style pages and PDF) with a **licence attribution helper**, and **world variables** (flags such as `war_started = true` for conditional text) [v2]. Done in M85; entry pictures and connections are not in the book yet, and the CC wording is not yet checked.
 
 ## E. Players, readers and membership
@@ -81,7 +82,7 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **Comments for the `commenter` role:** commenters can be invited and comment on what readers can see (M23).
 - [x] **Player journals:** players keep private notes on any entry they can see, and the GM reads everyone's (M44). A party board with threads, GMs-only threads, mentions and posting in character came in M101. Search over posts, reply notices with follow and mute, and Discord posts for threads came in M105.
 - [x] **Mobile companion** for character sheets and handouts (M97).
-- [ ] **Shared content library** across a party [v3].
+- [x] **Shared content library** across a party: personal and shared libraries of frozen snapshots (entries, tables, types, templates), saved through the saver's audience (M111). Update from source and pictures are not done.
 
 ## F. Sharing and publishing
 
@@ -91,7 +92,8 @@ Tags in brackets are the research's phase for the item (MVP, v1, v2, v3); "defer
 - [x] **Progression-driven spoiler-safe wiki:** readers say which chapter they have reached and see every entry, name and link as it stood then (M49). A signed-in reader's place is remembered on their account (M79).
 - [x] **Export only what players can see:** the JSON and Markdown exports take an audience (players, readers or the public) and hold only what that audience can see (M43). The story-bible PDF follows the same choice, and the manuscript exports can leave out secret blocks for beta readers (M58).
 - [x] **Publishing:** per-world reader counts, followers with notices and an email summary, a discover page (M96).
-- [ ] **Later publishing:** white-label, featured worlds, challenges and prompts [v2]; custom domains, supporter tiers, a reading storefront [v3].
+- [x] **Featured worlds, writing prompts and challenges** on the discover page, with a site administrator set by `ADMIN_EMAILS` (M110).
+- [ ] **Later publishing:** white-label [v2]; custom domains, supporter tiers, a reading storefront [v3].
 
 ## G. Collaboration and platform
 

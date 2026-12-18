@@ -1283,6 +1283,93 @@ Batch 11 (M99 to M102) was tried in real Chrome. What turned up, and what change
 - **Small wiki fixes:** the home description counts entries ("with 12 entries") instead of listing type names. Locked pages say "This page needs a password." Password managers are told not to save the wiki and page password fields. Change and Remove sit together on phones.
 - **Limits:** no migration. The hand-off keeps the server page for at most 5 seconds if a page's data never settles.
 
+## Milestone 109 (Pathfinder 2e system pack): done
+
+- **A third game system:** World settings › Game system now offers "Pathfinder 2e (remaster, ORC)". It works like the D&D pack. Switching on adds a Stat block field to Creature (and Character, if ticked) and the Encounter type, and never overwrites anything. Switching off or changing system only hides tools, and every stat block is kept. No migration. The SRD monsters are offered only while D&D is on.
+- **Stat blocks know their game:** same field type. A value marked `system: 'pf2e'` is a Pathfinder block, and any other value is D&D, read exactly as before (checked against all 43 SRD monsters). Everything that does not care which game goes through `stat-block-any.ts`. Each game has its own strict schema, form editor and sheet.
+- **The Pathfinder block:**
+  - Level, rarity, size and traits; Perception, senses, languages, skills, the six ability modifiers and items.
+  - AC, Fortitude, Reflex and Will, HP, hardness, immunities, weaknesses, resistances and speed.
+  - Strikes with traits and typed damage, and abilities and actions with their cost (one, two or three actions, reaction, free) drawn as symbols with words.
+  - Spellcasting as text with DC and attack, and a source line.
+  - Every number is typed by the GM.
+- **Rolls:**
+  - For the GM, and for players on blocks they can see (M99), strikes roll as the first, second or third attack: 0, −5, −10, or −4 and −8 when agile. The roll log names the penalty.
+  - Damage rolls, with a critical roll that doubles the dice.
+  - Perception (also initiative), saves, skills, modifiers and spell attacks roll d20 plus the modifier.
+  - A DC typed on the sheet makes the result name the degree of success, and a natural 20 or 1 moves it a step.
+- **Encounter builder:**
+  - Budgets for four characters: Trivial 40, Low 60, Moderate 80, Severe 120, Extreme 160, adjusted by 10, 20, 20, 30 or 40 per character more or fewer.
+  - A creature is worth 10 to 160 XP by its level against the party's (4 below to 4 above); outside that it is left out with a warning.
+  - The run view rolls initiative from Perception and has Pathfinder conditions with values.
+- **Licence:** numbers and shapes only, with no creatures, rules text, art or logo. A Pathfinder world always carries the ORC Notice and an attribution to Paizo's ORC-licensed rules on a book's Legal page. The pack card shows them with a plain "not published, endorsed or approved by Paizo Inc." line. **The wording needs the owner's legal review.**
+- **Travels like D&D blocks:**
+  - GM-only by default, tested for every audience path: players, readers, commenters, previews, strangers, the wiki, search, every export and the player book.
+  - Readable text in Markdown and the book PDF, and structured values in JSON and the game-dev export, whose schema covers both games.
+  - Foundry gets them as text on the entry's Details page, since there is no pf2e actor mapping.
+  - The companion uses 56px roll buttons.
+  - The content library (M111) keeps the block's game.
+- **Limits:** no Foundry pf2e actors, compendium, hazards or other budget adjustments. The GM screen's own initiative widget still offers the D&D conditions. Stat blocks are not searchable. Daggerheart is not done.
+
+## Milestone 110 (Prompts, challenges and featured worlds): done
+
+- **A site administrator from the environment:** `ADMIN_EMAILS` is a comma-separated list, read at start. An address counts only once its account has confirmed it, a check skipped in development but never in production. `GET /api/account/me` says `isAdmin`. Every `/api/admin/*` route answers 404 to everyone else and refuses a "view as" preview. There is no admin page; the buttons appear on /discover, /prompts and /challenges. It is documented in the env examples and DEPLOY.md.
+- **Featured worlds:** an administrator can feature a world that is already on discover, with a short note, and take it off. /discover shows a Featured row first, built on every request by the same checks as the list. A world that closes its wiki, gets a password, is unlisted, emptied or deleted drops out with nothing shown, and comes back if it qualifies again. The owner sees "Featured on discover" in the Reader wiki settings.
+- **Writing prompts:**
+  - 70 original built-in prompts in 7 topics, in `packages/shared/src/prompts.ts`.
+  - The prompt of the day is chosen by the UTC date from the built-ins only, so it is the same for everyone. It shows on the worlds page and on discover.
+  - The Prompts page filters by topic and shuffles.
+  - "Answer in a world" starts a private entry with "Written for the prompt: …" in its summary.
+  - Administrators add and remove their own prompts.
+- **Challenges:**
+  - An administrator sets a title, description, first and last day (UTC) and up to 20 prompts.
+  - Anyone signed in can join with a world they own or co-GM, once per challenge, while it runs. They link one entry per prompt and can change it until the end. Leaving is allowed at any time.
+  - Prompts are fixed once someone has joined.
+  - Discover lists running challenges, and the worlds page shows the person's own with progress and days left.
+- **What the public challenge page may name:**
+  - An answer is named only if a signed-out wiki reader at the start could open it right now. The wiki is open with no password; the entry is live, public, and not held by a chapter, a date or a page password.
+  - This is the wiki's own `fillShelf`.
+  - Only the name, type and a wiki link are shown, never text. Everything else is "N private answers".
+  - Participants are listed by world name only, with a shown answer. A participant always sees their own answers, with a "not shown to others" note.
+- **Clean-up:** deleting a world removes its challenge places and its featured pick. World copy copies neither. Migration 0052 adds six tables.
+- **Limits:**
+  - No notice when a challenge is about to end; the worlds page shows the days left.
+  - No finished mark on discover cards.
+  - A challenge page reads each participating world's wiki on every request, with no cache, on purpose.
+  - White-label wikis are still open.
+
+## Milestone 111 (Content library): done
+
+- **Personal and shared libraries:**
+  - Everyone gets "My library" on first use, and can make up to 20 shared libraries of up to 50 members.
+  - Members are picked from people who share a world with the owner, as Editor (add and remove) or Viewer (copy only).
+  - The owner renames, removes members and deletes; a member can leave.
+  - There are no public libraries.
+- **Frozen snapshots:**
+  - An item is a copy of an entry, a rollable table, an entry type or an entry template. It can be renamed, given a note and deleted.
+  - Links to entries become plain names, and chained tables are kept by name.
+  - Pictures are not kept, and the item says so.
+- **Saving follows the saver's audience:**
+  - Players and readers save only what they can see: `visibleTo`, field access, and the body for their audience with today's date.
+  - A GM keeps everything in their own library. In a shared library a GM gets the player-safe copy (no secret blocks, GM-only fields or GM-only stat blocks), unless every member is an owner or co-GM of the source world; the screen says what was left out.
+  - A full GM item is also hidden from members who later join and are not GMs of that world.
+  - Previews cannot save.
+- **Copy into a world:**
+  - Owners and co-GMs only, from the Library page or "From your library" on the entries list, new entry, tables page and types settings.
+  - A missing type can be brought along or swapped for an existing one, with values matched by key.
+  - A stat block keeps its game (D&D or Pathfinder), with a note when the world has no pack on.
+  - Copies get new ids, start GM-only, and send an activity line and live hints.
+- **Limits and cost:**
+  - Caps: 2,000 items and 64 MB per library, 256 KB per item, 120 writes and 40 member changes per 10 minutes.
+  - One row per library, member and item, with no world column, so the scale world is unaffected.
+  - Migration 0051 adds three tables.
+- **Account deletion:**
+  - A shared library you own passes to its longest-standing member (editors first), or is deleted if it has no one else.
+  - Your personal library goes with you, and items you added elsewhere stay.
+  - The account page says this first.
+  - Deleting a world leaves items alone.
+- **Not done:** "Update from source", pictures in items, handing a library over by hand. None of the new screens has been tried in a browser yet.
+
 ## Roadmap: what's left
 
 The to-do list is in [checklist.md](checklist.md): every feature not built yet, grouped by area (A to H, plus the validation work in I) and tagged with the research's phase (MVP, v1, v2, v3). This section keeps the decisions that go with it.
