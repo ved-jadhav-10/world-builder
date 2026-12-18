@@ -21,10 +21,16 @@ import { useWorld } from '@/lib/world-context';
 function sentence(item: NotificationItem): string {
   const who = item.actor?.name ?? 'Someone';
   if (item.subject.kind === 'board') {
-    return `${who} mentioned you in ${item.subject.title} on the party board`;
+    return item.kind === 'mention'
+      ? `${who} mentioned you in ${item.subject.title} on the party board`
+      : `${who} replied in ${item.subject.title} on the party board`;
   }
   const where =
-    item.subject.kind === 'scene' ? `the scene ${item.subject.title}` : item.subject.title;
+    item.subject.kind === 'scene'
+      ? `the scene ${item.subject.title}`
+      : item.subject.kind === 'canvas'
+        ? `the board ${item.subject.title}`
+        : item.subject.title;
   return item.kind === 'mention'
     ? `${who} mentioned you on ${where}`
     : `${who} replied in a thread you are in on ${where}`;
@@ -36,7 +42,9 @@ function linkFor(base: string, item: NotificationItem): string {
   const path =
     item.subject.kind === 'entity'
       ? `${base}/e/${item.subject.id}`
-      : `${base}/manuscript/s/${item.subject.id}`;
+      : item.subject.kind === 'canvas'
+        ? `${base}/boards/${item.subject.id}`
+        : `${base}/manuscript/s/${item.subject.id}`;
   return `${path}?comment=${item.commentId}`;
 }
 

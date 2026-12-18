@@ -78,6 +78,16 @@ export const boardThreadListQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+/** Follow or mute one thread. Following is the default for the people who started or posted in it. */
+export const boardFollowSchema = z.object({ following: z.boolean() });
+export type BoardFollowInput = z.input<typeof boardFollowSchema>;
+
+export const MAX_BOARD_SEARCH_LENGTH = 100;
+export const boardSearchQuerySchema = z.object({
+  q: z.string().trim().min(1).max(MAX_BOARD_SEARCH_LENGTH),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
 export const boardThreadParamsSchema = z.object({ worldId: idSchema, id: idSchema });
 export const boardPostParamsSchema = z.object({ worldId: idSchema, id: idSchema });
 
@@ -102,6 +112,8 @@ export interface BoardThreadSummary {
   postCount: number;
   /** Posts by other people since this person last opened the thread. */
   unread: number;
+  /** Whether this person is told when someone replies (see `boardFollows` in the schema). */
+  following: boolean;
 }
 
 export interface BoardThreadPage {
@@ -135,6 +147,25 @@ export interface BoardThreadDetail {
   posts: BoardPost[];
   /** The entries the posts link to that this reader can open, by id. */
   entries: Record<string, BoardEntryLink>;
+}
+
+/**
+ * One hit of a search over the board: a thread whose title matches (no `postId`), or a post
+ * whose words match. It holds only what this reader may see.
+ */
+export interface BoardSearchResult {
+  threadId: string;
+  threadTitle: string;
+  category: BoardCategory;
+  gmOnly: boolean;
+  /** The post that matched; null when the thread's title did. */
+  postId: string | null;
+  /** A few plain words around the match, entry links named only if this reader can open them. */
+  snippet: string;
+  author: BoardPerson | null;
+  /** The entry the post was written as, only if this reader can see that entry. */
+  asCharacter: { id: string; name: string; typeId: string } | null;
+  createdAt: string;
 }
 
 export interface BoardUnread {

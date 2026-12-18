@@ -1,9 +1,128 @@
 {
-  "id": "49058472-0e62-47fd-b025-75ac512ab282",
-  "prevId": "864f1a55-8653-4ae3-ac97-15b6568a9f78",
+  "id": "503a3372-d576-4618-a14f-1e55da69133b",
+  "prevId": "b5eb125f-5f8c-4d55-bcd0-dc78e1adaa60",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.board_follows": {
+      "name": "board_follows",
+      "schema": "",
+      "columns": {
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "world_id": {
+          "name": "world_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "board_follows_user_idx": {
+          "name": "board_follows_user_idx",
+          "columns": [
+            {
+              "expression": "world_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "board_follows_thread_id_board_threads_id_fk": {
+          "name": "board_follows_thread_id_board_threads_id_fk",
+          "tableFrom": "board_follows",
+          "tableTo": "board_threads",
+          "columnsFrom": [
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "board_follows_user_id_user_id_fk": {
+          "name": "board_follows_user_id_user_id_fk",
+          "tableFrom": "board_follows",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "board_follows_world_id_worlds_id_fk": {
+          "name": "board_follows_world_id_worlds_id_fk",
+          "tableFrom": "board_follows",
+          "tableTo": "worlds",
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "board_follows_thread_id_user_id_pk": {
+          "name": "board_follows_thread_id_user_id_pk",
+          "columns": [
+            "thread_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "board_follows_mode_chk": {
+          "name": "board_follows_mode_chk",
+          "value": "\"board_follows\".\"mode\" IN ('follow', 'mute')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.board_posts": {
       "name": "board_posts",
       "schema": "",
@@ -63,6 +182,16 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "search_vector": {
+          "name": "search_vector",
+          "type": "tsvector",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "to_tsvector('simple'::regconfig, regexp_replace(regexp_replace(body, '\\[\\[entry:[0-9A-Fa-f-]{36}\\]\\]', ' ', 'g'), '@\\[([^]]*)\\]\\(user:[^)]*\\)', '@\\1', 'g'))",
+            "type": "stored"
+          }
         }
       },
       "indexes": {
@@ -85,6 +214,21 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
+          "with": {}
+        },
+        "board_posts_search_idx": {
+          "name": "board_posts_search_idx",
+          "columns": [
+            {
+              "expression": "search_vector",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
           "with": {}
         }
       },
@@ -339,6 +483,16 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "search_vector": {
+          "name": "search_vector",
+          "type": "tsvector",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "to_tsvector('simple'::regconfig, title)",
+            "type": "stored"
+          }
         }
       },
       "indexes": {
@@ -361,6 +515,21 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
+          "with": {}
+        },
+        "board_threads_search_idx": {
+          "name": "board_threads_search_idx",
+          "columns": [
+            {
+              "expression": "search_vector",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
           "with": {}
         }
       },
@@ -640,6 +809,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "board_id": {
+          "name": "board_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "item_id": {
+          "name": "item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "parent_id": {
           "name": "parent_id",
           "type": "uuid",
@@ -711,6 +892,27 @@
           "columns": [
             {
               "expression": "node_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "comments_board_idx": {
+          "name": "comments_board_idx",
+          "columns": [
+            {
+              "expression": "board_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -810,6 +1012,19 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "comments_board_id_boards_id_fk": {
+          "name": "comments_board_id_boards_id_fk",
+          "tableFrom": "comments",
+          "tableTo": "boards",
+          "columnsFrom": [
+            "board_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
         "comments_parent_id_comments_id_fk": {
           "name": "comments_parent_id_comments_id_fk",
           "tableFrom": "comments",
@@ -843,7 +1058,11 @@
       "checkConstraints": {
         "comments_one_subject_chk": {
           "name": "comments_one_subject_chk",
-          "value": "num_nonnulls(\"comments\".\"entity_id\", \"comments\".\"node_id\") = 1"
+          "value": "num_nonnulls(\"comments\".\"entity_id\", \"comments\".\"node_id\", \"comments\".\"board_id\") = 1"
+        },
+        "comments_item_chk": {
+          "name": "comments_item_chk",
+          "value": "\"comments\".\"item_id\" IS NULL OR \"comments\".\"board_id\" IS NOT NULL"
         }
       },
       "isRLSEnabled": false
@@ -4563,6 +4782,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "board_id": {
+          "name": "board_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kind": {
           "name": "kind",
           "type": "revision_kind",
@@ -4660,6 +4885,27 @@
           "method": "btree",
           "with": {}
         },
+        "revisions_board_idx": {
+          "name": "revisions_board_idx",
+          "columns": [
+            {
+              "expression": "board_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "revisions_world_idx": {
           "name": "revisions_world_idx",
           "columns": [
@@ -4722,6 +4968,19 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "revisions_board_id_boards_id_fk": {
+          "name": "revisions_board_id_boards_id_fk",
+          "tableFrom": "revisions",
+          "tableTo": "boards",
+          "columnsFrom": [
+            "board_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
         "revisions_created_by_user_id_fk": {
           "name": "revisions_created_by_user_id_fk",
           "tableFrom": "revisions",
@@ -4742,7 +5001,7 @@
       "checkConstraints": {
         "revisions_one_subject_chk": {
           "name": "revisions_one_subject_chk",
-          "value": "num_nonnulls(\"revisions\".\"entity_id\", \"revisions\".\"node_id\") = 1"
+          "value": "num_nonnulls(\"revisions\".\"entity_id\", \"revisions\".\"node_id\", \"revisions\".\"board_id\") = 1"
         }
       },
       "isRLSEnabled": false
@@ -5662,94 +5921,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.wiki_page_passwords": {
-      "name": "wiki_page_passwords",
-      "schema": "",
-      "columns": {
-        "entity_id": {
-          "name": "entity_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "world_id": {
-          "name": "world_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "password_hash": {
-          "name": "password_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "wiki_page_passwords_world_idx": {
-          "name": "wiki_page_passwords_world_idx",
-          "columns": [
-            {
-              "expression": "world_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "wiki_page_passwords_entity_id_entities_id_fk": {
-          "name": "wiki_page_passwords_entity_id_entities_id_fk",
-          "tableFrom": "wiki_page_passwords",
-          "tableTo": "entities",
-          "columnsFrom": [
-            "entity_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "wiki_page_passwords_world_id_worlds_id_fk": {
-          "name": "wiki_page_passwords_world_id_worlds_id_fk",
-          "tableFrom": "wiki_page_passwords",
-          "tableTo": "worlds",
-          "columnsFrom": [
-            "world_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.wiki_updates": {
       "name": "wiki_updates",
       "schema": "",
@@ -6634,13 +6805,6 @@
         },
         "wiki_listed": {
           "name": "wiki_listed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "wiki_search_engines": {
-          "name": "wiki_search_engines",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

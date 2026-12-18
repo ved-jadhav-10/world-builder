@@ -25,6 +25,17 @@ export const commentCreateSchema = z.object({
 });
 export type CommentCreateInput = z.input<typeof commentCreateSchema>;
 
+/**
+ * A comment on a board. `itemId` pins a new thread to one card or item on the board; a reply
+ * takes the pin of the thread it answers.
+ */
+export const boardCommentCreateSchema = z.object({
+  body: bodySchema,
+  itemId: z.string().min(1).max(40).nullable().default(null),
+  parentId: idSchema.nullable().default(null),
+});
+export type BoardCommentCreateInput = z.input<typeof boardCommentCreateSchema>;
+
 export const commentUpdateSchema = z
   .object({
     body: bodySchema.optional(),

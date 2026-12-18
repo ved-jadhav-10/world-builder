@@ -1,6 +1,7 @@
 import type { ContinuityFinding } from './continuity';
 import type { LabelledLink } from './fields';
 import type { BoardDoc, BoardKind } from './schemas/boards';
+import type { Board } from './boards';
 import type { GmWidget } from './schemas/gm-screen';
 import type { DiceResult } from './dice';
 import type { TableRollResult } from './tables';
@@ -731,6 +732,16 @@ export interface RevisionDetail<Content> extends RevisionSummary {
   content: Content;
 }
 
+/** What a board's version keeps: the arrangement. Its name and whether it is shared are not versioned. */
+export interface BoardRevisionContent {
+  doc: BoardDoc;
+}
+
+/** A board's version laid out like the board, for a read-only look at the canvas as it was (GM side only). */
+export interface BoardRevisionDetail extends RevisionSummary {
+  board: Board;
+}
+
 /**
  * A version set against what is there now, for picking parts to bring back. `base` identifies the
  * current text it was made against and goes back with the pick.
@@ -922,6 +933,10 @@ export interface Comment {
   /** Exactly one of these is set. */
   entityId: string | null;
   nodeId: string | null;
+  /** A board (M106). */
+  boardId: string | null;
+  /** On a board: the card or item the thread is pinned to; null for the board as a whole. */
+  itemId: string | null;
   /** Null once that person has left. */
   author: { id: string; name: string } | null;
   body: string;
@@ -942,7 +957,12 @@ export interface CommentThread {
 export interface InboxThread {
   comment: Comment;
   replyCount: number;
-  subject: { kind: 'entity' | 'scene'; id: string; title: string; typeId: string | null };
+  subject: {
+    kind: 'entity' | 'scene' | 'board';
+    id: string;
+    title: string;
+    typeId: string | null;
+  };
 }
 
 /** The result of checking a stretch of the manuscript for word habits. */

@@ -32,6 +32,7 @@ import { EntityIcon } from '@/components/entity-icon';
 import { RichTextView } from '@/components/rich-text-view';
 import { mediaEmbedFor } from '@/lib/media-embed';
 import { cn } from '@/lib/utils';
+import { PinMarker } from './comment-pins';
 import { useBoardContext, type BoardNode } from './context';
 import { WIDTH_LABELS, strokeColor } from './stroke';
 
@@ -108,7 +109,7 @@ function Shell({
   tools?: ReactNode;
   children: ReactNode;
 }) {
-  const { editable, shared, update, remove, duplicate } = useBoardContext();
+  const { editable, shared, update, remove, duplicate, commenting } = useBoardContext();
   const kept = item.gmOnly || hiddenFromPlayers;
   return (
     <>
@@ -141,8 +142,16 @@ function Shell({
           </NodeToolbar>
         </>
       ) : null}
-      <div className={cn('board-item relative size-full', className)}>
+      <div className={cn('board-item group/item relative size-full', className)}>
         {children}
+        {commenting ? (
+          <PinMarker
+            itemId={id}
+            store={commenting.store}
+            canPost={commenting.canPost}
+            onOpen={commenting.open}
+          />
+        ) : null}
         {editable && kept && (shared || item.gmOnly) ? (
           <span
             className="absolute -right-2 -top-2 z-10 inline-flex size-5 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-sm"

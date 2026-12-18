@@ -32,11 +32,13 @@ import {
 } from '@atlas/shared';
 import { user } from '../../db/auth-schema';
 import type { DbOrTx } from '../../db/client';
-import { comments, entities, manuscriptNodes } from '../../db/schema';
+import { boards, comments, entities, manuscriptNodes } from '../../db/schema';
 import { badRequest, conflict, forbidden, notFound } from '../../errors';
-import { noteTeamChange } from '../../lib/activity-scope';
+import { noteTeamChange, noteVisibleChange } from '../../lib/activity-scope';
+import { publishWorldEvent } from '../../lib/world-events';
 import { visibleTo } from '../../lib/visibility';
 import { getToday } from '../calendar/service';
+import { getRow as getBoardRow, visibleItemIds } from '../boards/service';
 import { loadVariableValues } from '../variables/service';
 import {
   announceNotifications,
@@ -45,7 +47,16 @@ import {
   notifyNewMentions,
 } from '../notifications/service';
 
-export type Subject = { kind: 'entity' | 'scene'; id: string };
+/** What a comment is about. On a board, `itemId` is the card or item the thread is pinned to. */
+export type Subject = { kind: 'entity' | 'scene' | 'board'; id: string; itemId?: string | null };
+
+/** What a new comment holds: the shared fields of an entry's and a board's. */
+export interface CommentInput {
+  body: string;
+  parentId: string | null;
+  anchor?: z.output<typeof commentCreateSchema>['anchor'];
+  itemId?: string | null;
+}
 
 /** Who is acting, for the rules about editing and removing other people's comments. */
 export interface Actor {
@@ -65,6 +76,8 @@ function toComment({ comment, authorName }: Row): Comment {
     parentId: comment.parentId,
     entityId: comment.entityId,
     nodeId: comment.nodeId,
+    boardId: comment.boardId,
+    itemId: comment.itemId,
     author: comment.authorId ? { id: comment.authorId, name: authorName ?? 'Someone' } : null,
     body: comment.body,
     anchor: comment.anchor ?? null,
@@ -83,8 +96,50 @@ const selectComments = (db: DbOrTx) =>
 const subjectWhere = (worldId: string, subject: Subject): SQL =>
   and(
     eq(comments.worldId, worldId),
-    subject.kind === 'entity' ? eq(comments.entityId, subject.id) : eq(comments.nodeId, subject.id),
+    subject.kind === 'entity'
+      ? eq(comments.entityId, subject.id)
+      : subject.kind === 'board'
+        ? eq(comments.boardId, subject.id)
+        : eq(comments.nodeId, subject.id),
   )!;
+
+/** The subject a stored comment belongs to. */
+const subjectOf = (comment: typeof comments.$inferSelect): Subject =>
+  comment.entityId
+    ? { kind: 'entity', id: comment.entityId }
+    : comment.boardId
+      ? { kind: 'board', id: comment.boardId, itemId: comment.itemId }
+      : { kind: 'scene', id: comment.nodeId! };
+
+/**
+ * Comments on entries and scenes are for the owner, co-GMs and commenters. Boards are different:
+ * whoever can see a board (the GM side, and players on a shared one) can talk about it. Everyone
+ * else gets a plain refusal, as before.
+ */
+function assertMayComment(actor: Actor, subject: Subject) {
+  if (subject.kind !== 'board' && !hasRole(actor.role, 'commenter')) throw forbidden();
+}
+
+/**
+ * Tells the open pages of the people who can see this board comment that comments changed. A
+ * comment on a board players cannot see, or on an item kept from them, goes to the GM side alone;
+ * the hint carries nothing else.
+ */
+async function announceBoardComments(db: DbOrTx, worldId: string, subject: Subject) {
+  if (subject.kind !== 'board') return;
+  publishWorldEvent(worldId, 'canvas', { scope: await boardScope(db, worldId, subject) });
+}
+
+/** `player` (the GMs and players) when players can see what the comment is about, otherwise `gm`. */
+async function boardScope(db: DbOrTx, worldId: string, subject: Subject): Promise<'player' | 'gm'> {
+  const [board] = await db
+    .select({ worldId: boards.worldId, doc: boards.doc, shared: boards.shared })
+    .from(boards)
+    .where(and(eq(boards.id, subject.id), eq(boards.worldId, worldId)));
+  if (!board?.shared) return 'gm';
+  if (!subject.itemId) return 'player';
+  return (await visibleItemIds(db, board, 'player')).has(subject.itemId) ? 'player' : 'gm';
+}
 
 /**
  * The thing being discussed must exist and be something this person may see: an entry that is
@@ -95,6 +150,16 @@ const subjectWhere = (worldId: string, subject: Subject): SQL =>
  * every change to a comment goes through here: the team is told only if readers could see it too.
  */
 async function assertSubject(db: DbOrTx, worldId: string, subject: Subject, audience: Audience) {
+  if (subject.kind === 'board') {
+    // A board the person cannot see is a 404 (a player's boards are the shared ones; readers have
+    // none), and so is a pinned item they are not given: its comments are not theirs to read.
+    const board = await getBoardRow(db, worldId, subject.id, audience);
+    if (subject.itemId && !(await visibleItemIds(db, board, audience)).has(subject.itemId)) {
+      throw notFound('Item');
+    }
+    noteVisibleChange((await boardScope(db, worldId, subject)) === 'player' ? 'player' : 'gm');
+    return;
+  }
   if (subject.kind === 'entity') {
     const [found] = await db
       .select({ id: entities.id, visibility: entities.visibility })
@@ -169,6 +234,23 @@ async function withAnchorsFor(db: DbOrTx, list: Comment[], audience: Audience): 
   });
 }
 
+/**
+ * On a board, the threads pinned to an item this audience is not given are left out: the GM side
+ * reads all of them, a player only the ones about the board as a whole and about items they see.
+ */
+async function onlyVisibleItems(
+  db: DbOrTx,
+  worldId: string,
+  subject: Subject,
+  list: Comment[],
+  audience: Audience,
+): Promise<Comment[]> {
+  if (subject.kind !== 'board' || audience === 'gm' || !list.some((c) => c.itemId)) return list;
+  const board = await getBoardRow(db, worldId, subject.id, audience);
+  const seen = await visibleItemIds(db, board, audience);
+  return list.filter((c) => !c.itemId || seen.has(c.itemId));
+}
+
 export async function listComments(
   db: DbOrTx,
   worldId: string,
@@ -179,7 +261,8 @@ export async function listComments(
   const rows = await selectComments(db)
     .where(subjectWhere(worldId, subject))
     .orderBy(asc(comments.createdAt), asc(comments.id));
-  return withAnchorsFor(db, rows.map(toComment), audience);
+  const list = await onlyVisibleItems(db, worldId, subject, rows.map(toComment), audience);
+  return withAnchorsFor(db, list, audience);
 }
 
 /** The people who can be mentioned on this entry or scene: a name and an id each, never an email. */
@@ -201,19 +284,35 @@ export async function createComment(
   worldId: string,
   subject: Subject,
   actor: Actor,
-  input: z.output<typeof commentCreateSchema>,
+  input: CommentInput,
 ): Promise<Comment> {
-  await assertSubject(db, worldId, subject, actor.audience);
+  assertMayComment(actor, subject);
+  // A board is checked once its pin is known, so only the most specific audience is noted.
+  if (subject.kind !== 'board') await assertSubject(db, worldId, subject, actor.audience);
   if (input.anchor && input.parentId) {
     throw badRequest('Only the start of a thread can point at a passage');
   }
+  if (input.anchor && subject.kind === 'board') {
+    throw badRequest('A board comment cannot point at a passage');
+  }
+  let itemId: string | null = null;
   if (input.parentId) {
     const [parent] = await db
-      .select({ id: comments.id, parentId: comments.parentId })
+      .select({ id: comments.id, parentId: comments.parentId, itemId: comments.itemId })
       .from(comments)
       .where(and(eq(comments.id, input.parentId), subjectWhere(worldId, subject)));
     if (!parent) throw notFound('Comment');
     if (parent.parentId !== null) throw badRequest('Reply to the start of the thread');
+    // A reply stays with its thread's pin, whatever the request says.
+    itemId = parent.itemId;
+  } else if (subject.kind === 'board') {
+    itemId = input.itemId ?? null;
+  }
+  if (subject.kind === 'board') {
+    subject = { ...subject, itemId };
+    // The board, and the pinned item, must be ones this person is given (a reply to a thread
+    // they cannot see is a 404).
+    await assertSubject(db, worldId, subject, actor.audience);
   }
   const [{ total } = { total: 0 }] = await db
     .select({ total: count() })
@@ -232,10 +331,12 @@ export async function createComment(
       worldId,
       entityId: subject.kind === 'entity' ? subject.id : null,
       nodeId: subject.kind === 'scene' ? subject.id : null,
+      boardId: subject.kind === 'board' ? subject.id : null,
+      itemId: subject.kind === 'board' ? itemId : null,
       parentId: input.parentId,
       authorId: actor.userId,
       body,
-      anchor: input.anchor,
+      anchor: input.anchor ?? null,
     })
     .returning({ id: comments.id });
   const told = await notifyForComment(db, {
@@ -247,6 +348,7 @@ export async function createComment(
     parentId: input.parentId,
   });
   announceNotifications(worldId, told);
+  await announceBoardComments(db, worldId, subject);
   const [created] = await withAnchorsFor(
     db,
     [await getComment(db, worldId, row!.id)],
@@ -270,12 +372,9 @@ async function getComment(db: DbOrTx, worldId: string, id: string): Promise<Comm
 /** Loads a comment and checks the person can still see what it is about. */
 async function getVisibleRow(db: DbOrTx, worldId: string, id: string, audience: Audience) {
   const row = await getRow(db, worldId, id);
-  const { entityId, nodeId } = row.comment;
-  const subject: Subject = entityId
-    ? { kind: 'entity', id: entityId }
-    : { kind: 'scene', id: nodeId! };
+  const subject = subjectOf(row.comment);
   await assertSubject(db, worldId, subject, audience);
-  return row;
+  return { ...row, subject };
 }
 
 export async function updateComment(
@@ -285,7 +384,8 @@ export async function updateComment(
   actor: Actor,
   input: z.output<typeof commentUpdateSchema>,
 ): Promise<Comment> {
-  const { comment } = await getVisibleRow(db, worldId, id, actor.audience);
+  const { comment, subject } = await getVisibleRow(db, worldId, id, actor.audience);
+  assertMayComment(actor, subject);
   const isAuthor = comment.authorId === actor.userId;
   const set: Partial<typeof comments.$inferInsert> = {};
   let eligible = new Map<string, string>();
@@ -293,9 +393,6 @@ export async function updateComment(
   if (input.body !== undefined) {
     // Nobody rewrites what someone else said, not even the owner; they can remove it instead.
     if (!isAuthor) throw forbidden('You can only edit your own comments');
-    const subject: Subject = comment.entityId
-      ? { kind: 'entity', id: comment.entityId }
-      : { kind: 'scene', id: comment.nodeId! };
     eligible = await eligibleMembers(db, worldId, subject);
     const cleaned = normalizeCommentMentions(input.body, eligible).body;
     if (cleaned !== comment.body) {
@@ -330,6 +427,7 @@ export async function updateComment(
     });
     announceNotifications(worldId, told);
   }
+  await announceBoardComments(db, worldId, subject);
   const [updated] = await withAnchorsFor(db, [await getComment(db, worldId, id)], actor.audience);
   return updated!;
 }
@@ -341,11 +439,13 @@ export async function deleteComment(
   id: string,
   actor: Actor,
 ): Promise<void> {
-  const { comment } = await getVisibleRow(db, worldId, id, actor.audience);
+  const { comment, subject } = await getVisibleRow(db, worldId, id, actor.audience);
+  assertMayComment(actor, subject);
   if (comment.authorId !== actor.userId && !hasRole(actor.role, 'editor')) {
     throw forbidden('You can only remove your own comments');
   }
   await db.delete(comments).where(and(eq(comments.id, id), eq(comments.worldId, worldId)));
+  await announceBoardComments(db, worldId, subject);
 }
 
 /**
@@ -369,7 +469,11 @@ export async function listInbox(
   // threads. A trashed entry has no row from the join; only a GM sees scene threads.
   const seen =
     audience === 'gm'
-      ? or(isNotNull(entities.id), and(isNull(comments.entityId), isNotNull(manuscriptNodes.id)))
+      ? or(
+          isNotNull(entities.id),
+          and(isNull(comments.entityId), isNotNull(manuscriptNodes.id)),
+          isNotNull(boards.id),
+        )
       : and(
           isNotNull(comments.entityId),
           isNotNull(entities.id),
@@ -382,11 +486,13 @@ export async function listInbox(
       entityName: entities.name,
       entityType: entities.typeId,
       sceneTitle: manuscriptNodes.title,
+      boardName: boards.name,
     })
     .from(comments)
     .leftJoin(user, eq(user.id, comments.authorId))
     .leftJoin(entities, and(eq(entities.id, comments.entityId), isNull(entities.deletedAt)))
     .leftJoin(manuscriptNodes, eq(manuscriptNodes.id, comments.nodeId))
+    .leftJoin(boards, eq(boards.id, comments.boardId))
     .where(and(eq(comments.worldId, worldId), isNull(comments.parentId), statusWhere, seen))
     .orderBy(desc(comments.createdAt), desc(comments.id))
     .limit(page.limit)
@@ -416,7 +522,14 @@ export async function listInbox(
           title: row.entityName!,
           typeId: row.entityType,
         }
-      : { kind: 'scene' as const, id: row.comment.nodeId!, title: row.sceneTitle!, typeId: null },
+      : row.comment.boardId
+        ? { kind: 'board' as const, id: row.comment.boardId, title: row.boardName!, typeId: null }
+        : {
+            kind: 'scene' as const,
+            id: row.comment.nodeId!,
+            title: row.sceneTitle!,
+            typeId: null,
+          },
   }));
 }
 

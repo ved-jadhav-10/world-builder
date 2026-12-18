@@ -4,6 +4,8 @@ import {
   boardEntryIds,
   boardMentionedIds,
   boardPlainText,
+  boardSnippet,
+  HIDDEN_ENTRY_TEXT,
   hasRole,
   MAX_POSTS_PER_THREAD,
   normalizeBoardBody,
@@ -12,6 +14,7 @@ import {
   type BoardEntryLink,
   type BoardPerson,
   type BoardPost,
+  type BoardSearchResult,
   type BoardThreadDetail,
   type BoardThreadExport,
   type BoardThreadPage,
@@ -19,6 +22,7 @@ import {
   type BoardUnread,
   type boardPostCreateSchema,
   type boardPostUpdateSchema,
+  type boardSearchQuerySchema,
   type boardThreadCreateSchema,
   type boardThreadUpdateSchema,
   type Role,
@@ -26,6 +30,7 @@ import {
 import { user } from '../../db/auth-schema';
 import type { DbOrTx } from '../../db/client';
 import {
+  boardFollows,
   boardPosts,
   boardReads,
   boardThreads,
@@ -37,6 +42,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../errors';
 import { noteVisibleChange } from '../../lib/activity-scope';
 import { visibleTo } from '../../lib/visibility';
 import { publishWorldEvent } from '../../lib/world-events';
+import { toPrefixQuery } from '../search/service';
 
 /*
  * The party board (M101). Everyone in a world may read it, and everyone but readers may write:
@@ -60,7 +66,7 @@ export interface Actor {
 const isGm = (actor: Actor) => hasRole(actor.role, 'editor') && actor.audience === 'gm';
 
 /** What an audience may read. The public has no part in the board. */
-function threadWhere(worldId: string, audience: Audience): SQL {
+export function threadWhere(worldId: string, audience: Audience): SQL {
   return and(
     eq(boardThreads.worldId, worldId),
     isNull(boardThreads.deletedAt),
@@ -112,7 +118,7 @@ export async function boardPeople(
 }
 
 /** Of these entry ids, the ones that are live and visible to the audience, with their names. */
-async function visibleEntries(
+export async function visibleEntries(
   db: DbOrTx,
   worldId: string,
   audience: Audience,
@@ -178,11 +184,19 @@ const unreadFor = (userId: string, since: Date) =>
 const postCountOf = sql<number>`(select count(*)::int from ${boardPosts}
     where ${boardPosts.threadId} = ${boardThreads.id} and ${boardPosts.deletedAt} is null)`;
 
+/** Does this person follow the thread: what they chose, or else whether they started it or posted in it. */
+const followingFor = (userId: string) =>
+  sql<boolean>`case ${boardFollows.mode} when 'follow' then true when 'mute' then false
+    else (${boardThreads.authorId} = ${userId} or exists (select 1 from ${boardPosts}
+      where ${boardPosts.threadId} = ${boardThreads.id} and ${boardPosts.authorId} = ${userId}
+        and ${boardPosts.deletedAt} is null)) end`;
+
 function summarize(
   row: ThreadRow,
   authorName: string | null,
   postCount: number,
   unread: number,
+  following: boolean,
 ): BoardThreadSummary {
   return {
     id: row.id,
@@ -196,6 +210,7 @@ function summarize(
     lastPostAt: row.lastPostAt.toISOString(),
     postCount,
     unread,
+    following,
   };
 }
 
@@ -206,12 +221,17 @@ const selectSummaries = (db: DbOrTx, userId: string, since: Date) =>
       authorName: user.name,
       postCount: postCountOf,
       unread: unreadFor(userId, since),
+      following: followingFor(userId),
     })
     .from(boardThreads)
     .leftJoin(user, eq(user.id, boardThreads.authorId))
     .leftJoin(
       boardReads,
       and(eq(boardReads.threadId, boardThreads.id), eq(boardReads.userId, userId)),
+    )
+    .leftJoin(
+      boardFollows,
+      and(eq(boardFollows.threadId, boardThreads.id), eq(boardFollows.userId, userId)),
     );
 
 export async function listThreads(
@@ -234,7 +254,7 @@ export async function listThreads(
   return {
     items: rows
       .slice(0, query.limit)
-      .map((r) => summarize(r.thread, r.authorName, r.postCount, r.unread)),
+      .map((r) => summarize(r.thread, r.authorName, r.postCount, r.unread, r.following)),
     more: rows.length > query.limit,
   };
 }
@@ -318,7 +338,13 @@ export async function getThread(
   );
   const { posts, entries } = await postsOf(db, worldId, row.id, actor.audience);
   return {
-    thread: summarize(summary!.thread, summary!.authorName, summary!.postCount, summary!.unread),
+    thread: summarize(
+      summary!.thread,
+      summary!.authorName,
+      summary!.postCount,
+      summary!.unread,
+      summary!.following,
+    ),
     posts,
     entries,
   };
@@ -393,8 +419,70 @@ async function notifyMentions(
         actorId,
       })),
     )
-    .onConflictDoNothing();
+    // Someone already told of this post as a follower is moved up to a mention, unread again.
+    .onConflictDoUpdate({
+      target: [notifications.userId, notifications.boardPostId],
+      set: { kind: 'mention', readAt: null, actorId, createdAt: sql`now()` },
+      setWhere: sql`${notifications.kind} <> 'mention'`,
+    });
   // A hint, for these people only, to ask for their notifications again.
+  publishWorldEvent(worldId, 'notifications', { userIds: who });
+}
+
+/**
+ * Who follows a thread and may hear about a reply: its starter, everyone who has posted in it and
+ * anyone who chose to follow it, less anyone who muted it. Only current members count, and only
+ * those who can read the thread (a GMs-only thread is for the owner and co-GMs). `except` are
+ * people who are told another way, or not at all (the writer, those mentioned).
+ */
+export async function threadFollowers(
+  db: DbOrTx,
+  worldId: string,
+  thread: Pick<ThreadRow, 'id' | 'authorId' | 'gmOnly'>,
+  except: ReadonlySet<string>,
+): Promise<string[]> {
+  const writers = await db
+    .selectDistinct({ id: boardPosts.authorId })
+    .from(boardPosts)
+    .where(and(eq(boardPosts.threadId, thread.id), isNull(boardPosts.deletedAt)));
+  const chosen = await db
+    .select({ id: boardFollows.userId, mode: boardFollows.mode })
+    .from(boardFollows)
+    .where(eq(boardFollows.threadId, thread.id));
+  const muted = new Set(chosen.filter((c) => c.mode === 'mute').map((c) => c.id));
+  const wanted = new Set<string>();
+  for (const id of [thread.authorId, ...writers.map((w) => w.id)]) if (id) wanted.add(id);
+  for (const c of chosen) if (c.mode === 'follow') wanted.add(c.id);
+  const candidates = [...wanted].filter((id) => !muted.has(id) && !except.has(id));
+  if (candidates.length === 0) return [];
+  const members = await db
+    .select({ id: worldMembers.userId })
+    .from(worldMembers)
+    .where(
+      and(
+        eq(worldMembers.worldId, worldId),
+        inArray(worldMembers.userId, candidates),
+        thread.gmOnly ? inArray(worldMembers.role, ['owner', 'editor']) : undefined,
+      ),
+    );
+  return members.map((m) => m.id);
+}
+
+/** Tells the people following a thread that someone replied (not the writer, not those mentioned). */
+async function notifyFollowers(
+  db: DbOrTx,
+  worldId: string,
+  thread: ThreadRow,
+  postId: string,
+  actorId: string,
+  mentioned: readonly string[],
+) {
+  const who = await threadFollowers(db, worldId, thread, new Set([actorId, ...mentioned]));
+  if (who.length === 0) return;
+  await db
+    .insert(notifications)
+    .values(who.map((userId) => ({ worldId, userId, kind: 'reply', boardPostId: postId, actorId })))
+    .onConflictDoNothing();
   publishWorldEvent(worldId, 'notifications', { userIds: who });
 }
 
@@ -556,6 +644,7 @@ export async function createPost(
     return inserted!;
   });
   await notifyMentions(db, worldId, row.id, actor.userId, cleaned.mentioned);
+  await notifyFollowers(db, worldId, thread, row.id, actor.userId, cleaned.mentioned);
   announce(worldId, thread.gmOnly);
   const { posts } = await postsOf(db, worldId, thread.id, actor.audience);
   return posts.find((p) => p.id === row.id)!;
@@ -632,6 +721,23 @@ export async function deletePost(
 
 // ---- Notifications -------------------------------------------------------------------
 
+/**
+ * A post as one line of plain words for this audience: mentions as `@Name`, and a link to an
+ * entry by its name only if that audience can open the entry, otherwise `hidden`.
+ */
+export async function plainBodyFor(
+  db: DbOrTx,
+  worldId: string,
+  body: string,
+  audience: Audience,
+  hidden: string = HIDDEN_ENTRY_TEXT,
+): Promise<string> {
+  const seen = await visibleEntries(db, worldId, audience, boardEntryIds(body));
+  return boardPlainText(body, (id) => seen.get(id)?.name ?? hidden)
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** The first words of a post, for a notification: mentions as `@Name`, links by the reader's view. */
 export async function excerptFor(
   db: DbOrTx,
@@ -639,11 +745,136 @@ export async function excerptFor(
   body: string,
   audience: Audience,
 ): Promise<string> {
-  const seen = await visibleEntries(db, worldId, audience, boardEntryIds(body));
-  const text = boardPlainText(body, (id) => seen.get(id)?.name ?? null)
-    .replace(/\s+/g, ' ')
-    .trim();
+  const text = await plainBodyFor(db, worldId, body, audience);
   return text.length > 140 ? `${text.slice(0, 139)}…` : text;
+}
+
+// ---- Following ------------------------------------------------------------------------------
+
+/**
+ * Follow or mute one thread for this person. Whoever started a thread or posted in it follows it
+ * unless they mute it; anyone else follows only if they choose to. Only what differs from that
+ * default is stored.
+ */
+export async function setFollowing(
+  db: DbOrTx,
+  worldId: string,
+  threadId: string,
+  actor: Actor,
+  following: boolean,
+): Promise<{ following: boolean }> {
+  const row = await loadThread(db, worldId, threadId, actor.audience);
+  const [posted] = await db
+    .select({ id: boardPosts.id })
+    .from(boardPosts)
+    .where(
+      and(
+        eq(boardPosts.threadId, row.id),
+        eq(boardPosts.authorId, actor.userId),
+        isNull(boardPosts.deletedAt),
+      ),
+    )
+    .limit(1);
+  const byDefault = row.authorId === actor.userId || Boolean(posted);
+  if (following === byDefault) {
+    await db
+      .delete(boardFollows)
+      .where(and(eq(boardFollows.threadId, row.id), eq(boardFollows.userId, actor.userId)));
+  } else {
+    const mode = following ? 'follow' : 'mute';
+    await db
+      .insert(boardFollows)
+      .values({ threadId: row.id, userId: actor.userId, worldId, mode })
+      .onConflictDoUpdate({
+        target: [boardFollows.threadId, boardFollows.userId],
+        set: { mode },
+      });
+  }
+  return { following };
+}
+
+// ---- Search ---------------------------------------------------------------------------------
+
+/**
+ * Finds threads by their title and posts by their words, among what this audience may read: the
+ * same `threadWhere` as every other read, so a GMs-only thread is found by the GMs alone, a
+ * preview searches as the audience it shows, and a removed post is never found. Entry links hold
+ * only an id, so no hidden entry's name is in what is searched or shown.
+ */
+export async function searchBoard(
+  db: DbOrTx,
+  worldId: string,
+  actor: Actor,
+  query: z.output<typeof boardSearchQuerySchema>,
+): Promise<BoardSearchResult[]> {
+  const prefix = toPrefixQuery(query.q);
+  if (!prefix) return [];
+  const tsquery = sql`to_tsquery('simple', ${prefix})`;
+  const where = threadWhere(worldId, actor.audience);
+
+  const titles = await db
+    .select({ thread: boardThreads, authorName: user.name })
+    .from(boardThreads)
+    .leftJoin(user, eq(user.id, boardThreads.authorId))
+    .where(and(where, sql`${boardThreads.searchVector} @@ ${tsquery}`))
+    .orderBy(
+      desc(sql`ts_rank(${boardThreads.searchVector}, ${tsquery})`),
+      desc(boardThreads.lastPostAt),
+    )
+    .limit(query.limit);
+  const hits = await db
+    .select({ post: boardPosts, thread: boardThreads, authorName: user.name })
+    .from(boardPosts)
+    .innerJoin(boardThreads, eq(boardThreads.id, boardPosts.threadId))
+    .leftJoin(user, eq(user.id, boardPosts.authorId))
+    .where(
+      and(
+        where,
+        eq(boardPosts.worldId, worldId),
+        isNull(boardPosts.deletedAt),
+        sql`${boardPosts.searchVector} @@ ${tsquery}`,
+      ),
+    )
+    .orderBy(desc(sql`ts_rank(${boardPosts.searchVector}, ${tsquery})`), desc(boardPosts.createdAt))
+    .limit(query.limit);
+
+  const wanted = new Set<string>();
+  for (const { post } of hits) {
+    for (const id of boardEntryIds(post.body)) wanted.add(id);
+    if (post.asCharacterId) wanted.add(post.asCharacterId);
+  }
+  const seen = await visibleEntries(db, worldId, actor.audience, [...wanted]);
+  const terms = query.q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+  const fromTitles = titles.map(({ thread, authorName }): BoardSearchResult => ({
+    threadId: thread.id,
+    threadTitle: thread.title,
+    category: thread.category as BoardCategory,
+    gmOnly: thread.gmOnly,
+    postId: null,
+    snippet: '',
+    author: thread.authorId ? { id: thread.authorId, name: authorName ?? 'Someone' } : null,
+    asCharacter: null,
+    createdAt: thread.createdAt.toISOString(),
+  }));
+  const fromPosts = hits.map(({ post, thread, authorName }): BoardSearchResult => {
+    const character = post.asCharacterId ? seen.get(post.asCharacterId) : undefined;
+    const plain = boardPlainText(post.body, (id) => seen.get(id)?.name ?? null)
+      .replace(/\s+/g, ' ')
+      .trim();
+    return {
+      threadId: thread.id,
+      threadTitle: thread.title,
+      category: thread.category as BoardCategory,
+      gmOnly: thread.gmOnly,
+      postId: post.id,
+      snippet: boardSnippet(plain, terms),
+      author: post.authorId ? { id: post.authorId, name: authorName ?? 'Someone' } : null,
+      asCharacter: character ? { id: post.asCharacterId!, ...character } : null,
+      createdAt: post.createdAt.toISOString(),
+    };
+  });
+  return [...fromTitles, ...fromPosts].slice(0, query.limit);
 }
 
 // ---- Export -----------------------------------------------------------------------------

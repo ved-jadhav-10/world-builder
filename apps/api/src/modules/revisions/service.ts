@@ -4,10 +4,15 @@ import { ZodError, type z } from 'zod';
 import {
   countWords,
   MAX_AUTO_REVISIONS,
+  MAX_BOARD_AUTO_REVISIONS,
+  MAX_BOARD_NAMED_REVISIONS,
+  MAX_BOARD_RESTORE_COPIES,
   MAX_NAMED_REVISIONS,
   MAX_RESTORE_COPIES,
   REVISION_WINDOW_MINUTES,
   richTextBlocks,
+  type BoardDoc,
+  type BoardRevisionContent,
   type Entity,
   type entityUpdateSchema,
   type ChapterRevisionContent,
@@ -19,15 +24,18 @@ import {
   type SceneRevisionContent,
 } from '@atlas/shared';
 import type { DbOrTx } from '../../db/client';
-import { entities, manuscriptNodes, revisions } from '../../db/schema';
+import { boards, entities, manuscriptNodes, revisions } from '../../db/schema';
 import { user } from '../../db/auth-schema';
 import { badRequest, notFound } from '../../errors';
 import { getEntityRow, updateEntity } from '../entities/service';
 import { saveSceneBody, updateNode } from '../manuscript/service';
 
-/** What has a history: an entry, a scene of the manuscript, or a chapter's title and synopsis. */
+/**
+ * What has a history: an entry, a scene of the manuscript, a chapter's title and synopsis, or a
+ * board's arrangement.
+ */
 export interface Subject {
-  kind: 'entity' | 'scene' | 'chapter';
+  kind: 'entity' | 'scene' | 'chapter' | 'board';
   id: string;
 }
 
@@ -42,14 +50,44 @@ export const subjectWhere = (worldId: string, subject: Subject): SQL | undefined
     eq(revisions.worldId, worldId),
     subject.kind === 'entity'
       ? eq(revisions.entityId, subject.id)
-      : eq(revisions.nodeId, subject.id),
+      : subject.kind === 'board'
+        ? eq(revisions.boardId, subject.id)
+        : eq(revisions.nodeId, subject.id),
   );
+
+/** How many versions of each kind a subject keeps. A board's are big, so it keeps fewer. */
+const caps = (subject: Subject) =>
+  subject.kind === 'board'
+    ? {
+        auto: MAX_BOARD_AUTO_REVISIONS,
+        named: MAX_BOARD_NAMED_REVISIONS,
+        restore: MAX_BOARD_RESTORE_COPIES,
+      }
+    : { auto: MAX_AUTO_REVISIONS, named: MAX_NAMED_REVISIONS, restore: MAX_RESTORE_COPIES };
+
+/** What a board's version holds, and what the list shows of it: the name, and how many items. */
+export function boardSnapshot(row: { name: string; doc: BoardDoc }): Snapshot {
+  const content: BoardRevisionContent = { doc: row.doc };
+  return {
+    content: content as unknown as Record<string, unknown>,
+    title: row.name,
+    words: row.doc.items.length,
+  };
+}
 
 export const hashOf = (content: unknown) =>
   createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 32);
 
 /** The history belongs to a live thing; a missing entry or scene is a 404. */
 export async function snapshot(db: DbOrTx, worldId: string, subject: Subject): Promise<Snapshot> {
+  if (subject.kind === 'board') {
+    const [row] = await db
+      .select({ name: boards.name, doc: boards.doc })
+      .from(boards)
+      .where(and(eq(boards.id, subject.id), eq(boards.worldId, worldId)));
+    if (!row) throw notFound('Board');
+    return boardSnapshot(row);
+  }
   if (subject.kind === 'entity') {
     const [row] = await db
       .select()
@@ -124,7 +162,8 @@ export async function insertRevision(
   await db.insert(revisions).values({
     worldId,
     entityId: subject.kind === 'entity' ? subject.id : null,
-    nodeId: subject.kind === 'entity' ? null : subject.id,
+    nodeId: subject.kind === 'entity' || subject.kind === 'board' ? null : subject.id,
+    boardId: subject.kind === 'board' ? subject.id : null,
     kind,
     label,
     content: snap.content,
@@ -165,7 +204,13 @@ export async function prune(
  * Call before the first edit of something. If it has no history yet, what it says now is kept
  * as the earliest version, so the very first edit can be undone too.
  */
-export async function beforeEdit(db: DbOrTx, worldId: string, subject: Subject): Promise<void> {
+export async function beforeEdit(
+  db: DbOrTx,
+  worldId: string,
+  subject: Subject,
+  /** What it says now, when the caller already holds it (a board is large to read twice). */
+  current?: Snapshot,
+): Promise<void> {
   if (await latestRevision(db, worldId, subject)) return;
   await insertRevision(
     db,
@@ -173,7 +218,7 @@ export async function beforeEdit(db: DbOrTx, worldId: string, subject: Subject):
     subject,
     'auto',
     '',
-    await snapshot(db, worldId, subject),
+    current ?? (await snapshot(db, worldId, subject)),
     null,
   );
 }
@@ -187,8 +232,10 @@ export async function afterEdit(
   worldId: string,
   subject: Subject,
   userId: string,
+  /** What it says now, when the caller already holds it. */
+  current?: Snapshot,
 ): Promise<void> {
-  const snap = await snapshot(db, worldId, subject);
+  const snap = current ?? (await snapshot(db, worldId, subject));
   const hash = hashOf(snap.content);
   const latest = await latestRevision(db, worldId, subject);
   if (latest?.contentHash === hash) return;
@@ -200,7 +247,7 @@ export async function afterEdit(
     return;
   }
   await insertRevision(db, worldId, subject, 'auto', '', snap, userId);
-  await prune(db, worldId, subject, 'auto', MAX_AUTO_REVISIONS);
+  await prune(db, worldId, subject, 'auto', caps(subject).auto);
 }
 
 // ---- Reading ---------------------------------------------------------------
@@ -287,8 +334,9 @@ export async function createNamedRevision(
     .select({ count: sql<number>`count(*)::int` })
     .from(revisions)
     .where(and(subjectWhere(worldId, subject), eq(revisions.kind, 'manual')));
-  if ((counted?.count ?? 0) >= MAX_NAMED_REVISIONS) {
-    throw badRequest(`You can keep up to ${MAX_NAMED_REVISIONS} named versions. Delete one first.`);
+  const maxNamed = caps(subject).named;
+  if ((counted?.count ?? 0) >= maxNamed) {
+    throw badRequest(`You can keep up to ${maxNamed} named versions. Delete one first.`);
   }
   await insertRevision(db, worldId, subject, 'manual', label, snap, userId);
   const [row] = await db
@@ -345,7 +393,7 @@ export async function keepRestored(
     await snapshot(db, worldId, subject),
     userId,
   );
-  await prune(db, worldId, subject, 'restore', MAX_RESTORE_COPIES);
+  await prune(db, worldId, subject, 'restore', caps(subject).restore);
 }
 
 /**

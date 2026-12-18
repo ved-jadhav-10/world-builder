@@ -59,7 +59,10 @@ function BoardTab() {
   return thread ? (
     <ThreadView threadId={thread} backHref={home} big />
   ) : (
-    <BoardListView hrefFor={(id) => `${home}&thread=${id}`} big />
+    <BoardListView
+      hrefFor={(id, post) => `${home}&thread=${id}${post ? `&post=${post}` : ''}`}
+      big
+    />
   );
 }
 

@@ -3,7 +3,6 @@ import {
   BackgroundVariant,
   ConnectionMode,
   Controls,
-  MarkerType,
   MiniMap,
   Panel,
   ReactFlow,
@@ -21,6 +20,7 @@ import {
   Check,
   CloudOff,
   Frame,
+  History,
   ImagePlus,
   LayoutGrid,
   ListPlus,
@@ -46,7 +46,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
   DRAWING_COLORS,
@@ -68,16 +68,23 @@ import {
   type BoardEntry,
   type BoardImage,
   type BoardItem,
-  type BoardLink,
   type DrawingWidth,
   type Point,
 } from '@atlas/shared';
 import { ApiError, errorMessage } from '@/api/client';
+import { useRestoreBoardRevision } from '@/api/board-history-queries';
 import { saveBoard, useBoard, useDeleteBoard, useRefreshBoardList } from '@/api/board-queries';
 import { imageUrl, useImages, useUpdateImage, useUploadImage } from '@/api/gm-queries';
 import '@/components/board/board.css';
 import { BoardContext, type BoardContextValue, type BoardNode } from '@/components/board/context';
+import { facingSides, toEdge, toNode } from '@/components/board/convert';
+import { useTheme } from '@/components/board/use-theme';
+import { createPinStore } from '@/components/board/comment-pin-store';
+import { CommentPins } from '@/components/board/comment-pins';
+import { BoardCommentsPanel, CommentsToggle } from '@/components/board/comments-panel';
 import { DrawLayer } from '@/components/board/draw-layer';
+import { BoardHistoryPanel } from '@/components/board/history-panel';
+import { BoardVersionPreview } from '@/components/board/version-preview';
 import { WIDTH_LABELS, strokeColor } from '@/components/board/stroke';
 import { boardNodeTypes } from '@/components/board/node-types';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -96,6 +103,7 @@ import {
   readDraggedEntries,
   type DraggedEntry,
 } from '@/lib/board-drop';
+import { itemLabel } from '@/lib/board-item-label';
 import { cn } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
@@ -106,35 +114,6 @@ const newId = () => crypto.randomUUID();
 /** An entry card closed, and the least size it opens to. */
 const ENTRY_CARD = { w: 280, h: 116 };
 const OPEN_CARD = { w: 340, h: 380 };
-
-function toNode(item: BoardItem, selected = false): BoardNode {
-  return {
-    id: item.id,
-    type: item.type,
-    position: { x: item.x, y: item.y },
-    width: item.w,
-    height: item.h,
-    // Frames lie under everything else, so what is inside them can be reached.
-    zIndex: item.type === 'frame' ? -1 : 0,
-    selected,
-    // A stroke is hit only along its line, so the big box around a loop never blocks what is
-    // inside it. (The line itself switches pointer events back on.)
-    ...(item.type === 'drawing' ? { style: { pointerEvents: 'none' as const } } : {}),
-    data: { item },
-  };
-}
-
-function toEdge(link: BoardLink): Edge {
-  return {
-    id: link.id,
-    source: link.from,
-    target: link.to,
-    label: link.label || undefined,
-    markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
-    labelBgPadding: [6, 3],
-    labelBgBorderRadius: 3,
-  };
-}
 
 function toItem(node: BoardNode): BoardItem {
   return {
@@ -163,35 +142,6 @@ function toDoc(nodes: BoardNode[], edges: Edge[]): BoardDoc {
         label: typeof edge.label === 'string' ? edge.label : '',
       })),
   };
-}
-
-/** Which sides of two items an arrow should join: the pair facing each other. */
-function facingSides(a: BoardNode, b: BoardNode): [string, string] {
-  const centre = (node: BoardNode) => ({
-    x: node.position.x + (node.width ?? 0) / 2,
-    y: node.position.y + (node.height ?? 0) / 2,
-  });
-  const from = centre(a);
-  const to = centre(b);
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? ['r', 'l'] : ['l', 'r'];
-  return dy >= 0 ? ['b', 't'] : ['t', 'b'];
-}
-
-/** The theme on <html>, kept current, so the canvas follows a switch of theme. */
-function useTheme(): 'light' | 'dark' {
-  const read = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
-  const [theme, setTheme] = useState<'light' | 'dark'>(read);
-  useEffect(() => {
-    const observer = new MutationObserver(() => setTheme(read()));
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
-    return () => observer.disconnect();
-  }, []);
-  return theme;
 }
 
 const isTyping = (target: EventTarget | null) =>
@@ -367,7 +317,7 @@ function SaveMark({ status }: { status: SaveStatus }) {
 // ---- The editor ----------------------------------------------------------------------------------
 
 function Editor({ initial, onReload }: { initial: Board; onReload: () => void }) {
-  const { world, base, canEdit: editable, typeById } = useWorld();
+  const { world, base, canEdit: editable, previewing, typeById } = useWorld();
   const navigate = useNavigate();
   const flow = useReactFlow<BoardNode, Edge>();
   const theme = useTheme();
@@ -392,6 +342,16 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
   const [connecting, setConnecting] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  // The panel beside the canvas: comments or version history (the entry list is its own).
+  const [side, setSide] = useState<'comments' | 'history' | null>(null);
+  // The item a new comment would be pinned to, the comment to scroll to, and the old version shown.
+  const [pinned, setPinned] = useState<string | null>(null);
+  const [focusComment, setFocusComment] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const restoreVersion = useRestoreBoardRevision(world.id, initial.id);
+  // Where the markers on items read their numbers: outside React state, so a comment arriving
+  // draws one marker, not the board.
+  const [pins] = useState(createPinStore);
   const [pen, setPen] = useState<{ color: string; width: DrawingWidth }>({
     color: DRAWING_INK,
     width: 4,
@@ -509,8 +469,15 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
     return () => clearTimeout(timer);
   }, [json]);
 
+  const viewingRef = useRef(viewing);
+  useEffect(() => {
+    viewingRef.current = viewing;
+  }, [viewing]);
+
   const step = useCallback(
     (by: 1 | -1) => {
+      // Undo is for the board, not for an old version that is being looked at.
+      if (viewingRef.current) return;
       const h = history.current;
       // A change made a moment ago may not be in the stack yet.
       if (!h.applying && save.current.latest !== h.stack[h.index]) {
@@ -1025,6 +992,85 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
     };
   }, [editable, uploadPictures, addLink, step, toggleDrawing]);
 
+  // ---- Comments and history beside the canvas ----
+  const latest = useRef({ nodes, entries });
+  useEffect(() => {
+    latest.current = { nodes, entries };
+  });
+  const describe = useCallback((itemId: string) => {
+    const node = latest.current.nodes.find((n) => n.id === itemId);
+    return {
+      label: itemLabel(node?.data.item, (entityId) => latest.current.entries[entityId]?.name),
+      present: node !== undefined,
+    };
+  }, []);
+  const openComments = useCallback((itemId: string | null) => {
+    setPinned(itemId);
+    setSide('comments');
+    setListOpen(false);
+    setViewing(null);
+  }, []);
+  const showItem = useCallback(
+    (itemId: string) => {
+      void flow.fitView({ nodes: [{ id: itemId }], duration: 300, maxZoom: 1.2, padding: 0.6 });
+      if (editable) {
+        setNodes((all) => all.map((node) => ({ ...node, selected: node.id === itemId })));
+      }
+    },
+    [flow, editable, setNodes],
+  );
+  // From a notification or the comment inbox: open the comments on that thread, then drop the
+  // marker from the address.
+  const [params, setParams] = useSearchParams();
+  const linked = params.get('comment');
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  if (linked && linked !== openedFor) {
+    setOpenedFor(linked);
+    setSide('comments');
+    setFocusComment(linked);
+  }
+  useEffect(() => {
+    if (!linked) return;
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('comment');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [linked, setParams]);
+  const toggleSide = (next: 'comments' | 'history') => {
+    setSide((now) => (now === next ? null : next));
+    setListOpen(false);
+    setViewing(null);
+    if (next === 'comments') setPinned(null);
+  };
+
+  // Brings an older version back. What is waiting to be saved goes first, so the restore keeps it
+  // as a version; then the board is loaded again from the server.
+  const restoreOlder = async (revisionId: string) => {
+    const state = save.current;
+    for (let tries = 0; tries < 40 && !state.stopped; tries++) {
+      if (!state.busy && state.latest === state.saved) break;
+      if (state.busy) await new Promise((done) => setTimeout(done, 150));
+      else await flush();
+    }
+    if (state.stopped || state.busy || state.latest !== state.saved) {
+      toast.error('Your latest changes are not saved yet. Reload the board and try again.');
+      return;
+    }
+    state.stopped = true;
+    try {
+      await restoreVersion.mutateAsync(revisionId);
+      toast.success('Version restored');
+      onReload();
+    } catch (error) {
+      state.stopped = false;
+      toast.error(errorMessage(error));
+    }
+  };
+
   const context: BoardContextValue = useMemo(
     () => ({
       worldId: world.id,
@@ -1041,6 +1087,7 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       duplicate,
       setExpanded,
       pullColours: (id) => void pullColours(id),
+      commenting: { store: pins, canPost: !previewing, open: openComments },
     }),
     [
       world.id,
@@ -1057,6 +1104,9 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
       duplicate,
       setExpanded,
       pullColours,
+      pins,
+      previewing,
+      openComments,
     ],
   );
 
@@ -1122,6 +1172,15 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
         ) : (
           <h1 className="min-w-0 flex-1 truncate font-serif text-2xl font-semibold">{name}</h1>
         )}
+        {!editable ? (
+          <div className="ml-auto flex items-center gap-1">
+            <CommentsToggle
+              boardId={initial.id}
+              active={side === 'comments'}
+              onClick={() => toggleSide('comments')}
+            />
+          </div>
+        ) : null}
         {editable ? (
           <div className="ml-auto flex items-center gap-1">
             <SaveMark status={status} />
@@ -1143,6 +1202,23 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
               <Redo2 />
               <span className="sr-only">Redo</span>
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={side === 'history'}
+              onClick={() => toggleSide('history')}
+              className={cn(
+                'h-8 gap-1.5',
+                side === 'history' && 'bg-accent text-accent-foreground',
+              )}
+            >
+              <History /> History
+            </Button>
+            <CommentsToggle
+              boardId={initial.id}
+              active={side === 'comments'}
+              onClick={() => toggleSide('comments')}
+            />
             <Popover>
               <PopoverTrigger asChild>
                 <Button
@@ -1454,6 +1530,42 @@ function Editor({ initial, onReload }: { initial: Board; onReload: () => void })
             onClose={() => setListOpen(false)}
             onBoard={onBoard}
           />
+        ) : null}
+
+        <CommentPins worldId={world.id} boardId={initial.id} store={pins} />
+        {side === 'comments' ? (
+          <BoardCommentsPanel
+            boardId={initial.id}
+            canPost={!previewing}
+            pinned={pinned}
+            onPinChange={setPinned}
+            describe={describe}
+            onShow={showItem}
+            onClose={() => setSide(null)}
+            focusId={focusComment}
+          />
+        ) : null}
+        {editable && side === 'history' ? (
+          <>
+            {viewing ? (
+              <BoardVersionPreview
+                key={viewing}
+                boardId={initial.id}
+                revisionId={viewing}
+                onClose={() => setViewing(null)}
+                onRestore={() => restoreOlder(viewing)}
+              />
+            ) : null}
+            <BoardHistoryPanel
+              boardId={initial.id}
+              picked={viewing}
+              onPick={setViewing}
+              onClose={() => {
+                setSide(null);
+                setViewing(null);
+              }}
+            />
+          </>
         ) : null}
 
         {empty ? (

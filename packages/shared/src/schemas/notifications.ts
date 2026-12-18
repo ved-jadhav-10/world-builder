@@ -3,7 +3,7 @@ import { idSchema } from './common';
 
 /**
  * Why someone was told: they were mentioned (in a comment or on the party board), or someone
- * answered a comment thread they are in.
+ * answered a comment thread they are in, or a party board thread they follow.
  */
 export const NOTIFICATION_KINDS = ['mention', 'reply'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -33,16 +33,22 @@ export interface NotificationItem {
   createdAt: string;
   /** Null once that person has left. */
   actor: { id: string; name: string } | null;
-  /** Null for a mention on the party board. */
+  /** Null for a notice from the party board. */
   commentId: string | null;
-  /** The post that mentioned the person, for a mention on the party board; otherwise null. */
+  /** The post that mentioned the person or answered a thread they follow; otherwise null. */
   postId: string | null;
   /** The comment that starts the thread the comment belongs to (the comment itself if it does). */
   threadId: string;
   /** The first words of the comment, with mentions as plain `@Name`. */
   excerpt: string;
   /** For the party board, the thread: its id and title. */
-  subject: { kind: 'entity' | 'scene' | 'board'; id: string; title: string; typeId: string | null };
+  /** `board` is a party-board thread; `canvas` is a comment on a board of cards (M106). */
+  subject: {
+    kind: 'entity' | 'scene' | 'board' | 'canvas';
+    id: string;
+    title: string;
+    typeId: string | null;
+  };
 }
 
 export interface NotificationPage {

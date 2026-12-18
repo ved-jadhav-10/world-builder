@@ -33,6 +33,9 @@ export const WORLD_EVENT_TYPES = [
   // The party board changed (M101): a thread or post was written, edited, removed or moved. A
   // hint for a GM-only thread goes to the GMs alone (scope `gm`); any other, to every member.
   'board',
+  // A comment on a board of cards (or its history) changed (M106). A comment on something hidden
+  // from players goes to the GM side alone (scope `gm`); any other, to the GMs and players.
+  'canvas',
 ] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 

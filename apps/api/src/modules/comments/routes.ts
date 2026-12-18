@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import {
+  boardCommentCreateSchema,
   commentCreateSchema,
   commentInboxQuerySchema,
   commentParamsSchema,
@@ -36,9 +37,14 @@ function actorOf(request: FastifyRequest): Actor {
 }
 
 /**
- * Comments are for the people working on the world: the owner, co-GMs and commenters. Players
- * and readers never see them, and neither does a GM previewing as one of them (the role guard
- * refuses previews). What a commenter can comment on is limited to what readers can see.
+ * Comments on entries and scenes are for the people working on the world: the owner, co-GMs and
+ * commenters. Players and readers never see them, and neither does a GM previewing as one of them
+ * (the role guard refuses previews). What a commenter can comment on is limited to what readers
+ * can see.
+ *
+ * Comments on a board (M106) are for whoever can see the board: the GM side, and players when the
+ * board is shared. A pin on an item hidden from players keeps the thread GM-only. Reading works in
+ * a "view as" preview (as that audience); writing never does.
  */
 export const commentRoutes: FastifyPluginAsyncZod = async (app) => {
   const team = { onRequest: requireRole('commenter') };
@@ -89,6 +95,41 @@ export const commentRoutes: FastifyPluginAsyncZod = async (app) => {
   mount('/entities', 'entity');
   mount('/manuscript/scenes', 'scene');
 
+  // Boards: any member, though the board itself decides who may see it (others get a 404).
+  const member = { onRequest: requireRole('player') };
+  const board = (id: string): Subject => ({ kind: 'board', id });
+
+  app.get('/boards/:id/comments', { schema: { params: worldItemParamsSchema } }, async (request) =>
+    listComments(db, currentWorldId(request), board(request.params.id), currentAudience(request)),
+  );
+
+  app.get(
+    '/boards/:id/comment-people',
+    { schema: { params: worldItemParamsSchema } },
+    async (request) =>
+      listMentionable(
+        db,
+        currentWorldId(request),
+        board(request.params.id),
+        currentAudience(request),
+      ),
+  );
+
+  app.post(
+    '/boards/:id/comments',
+    { ...member, schema: { params: worldItemParamsSchema, body: boardCommentCreateSchema } },
+    async (request, reply) => {
+      const created = await createComment(
+        db,
+        currentWorldId(request),
+        board(request.params.id),
+        actorOf(request),
+        request.body,
+      );
+      return reply.status(201).send(created);
+    },
+  );
+
   app.get(
     '/comments',
     { ...team, schema: { querystring: commentInboxQuerySchema } },
@@ -101,14 +142,18 @@ export const commentRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.patch(
     '/comments/:id',
-    { ...team, schema: { params: commentParamsSchema, body: commentUpdateSchema } },
+    // Players may change their own comments on a board; the service refuses them the rest.
+    {
+      onRequest: requireRole('player'),
+      schema: { params: commentParamsSchema, body: commentUpdateSchema },
+    },
     async (request) =>
       updateComment(db, currentWorldId(request), request.params.id, actorOf(request), request.body),
   );
 
   app.delete(
     '/comments/:id',
-    { ...team, schema: { params: commentParamsSchema } },
+    { onRequest: requireRole('player'), schema: { params: commentParamsSchema } },
     async (request, reply) => {
       await deleteComment(db, currentWorldId(request), request.params.id, actorOf(request));
       return reply.status(204).send();

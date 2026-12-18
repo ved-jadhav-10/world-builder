@@ -29,6 +29,7 @@ import {
   type Subject,
 } from './service';
 import { getScene } from '../manuscript/service';
+import { getBoardRevision, restoreBoardRevision } from './board';
 import { compareChapter, listChapterHistory, restoreChapter, restoreChapterParts } from './chapter';
 import { compareRevision, restoreEntityParts, restoreSceneParts } from './partial';
 
@@ -77,26 +78,35 @@ export const revisionRoutes: FastifyPluginAsyncZod = async (app) => {
       `${prefix}/:id/revisions/:revisionId`,
       { ...read, schema: { params: revisionParamsSchema } },
       async (request) =>
-        getRevision<EntityRevisionContent | SceneRevisionContent>(
-          db,
-          currentWorldId(request),
-          subject(request.params.id),
-          request.params.revisionId,
-        ),
+        kind === 'board'
+          ? getBoardRevision(
+              db,
+              currentWorldId(request),
+              request.params.id,
+              request.params.revisionId,
+            )
+          : getRevision<EntityRevisionContent | SceneRevisionContent>(
+              db,
+              currentWorldId(request),
+              subject(request.params.id),
+              request.params.revisionId,
+            ),
     );
 
-    // The version set against what is there now, change by change, for picking parts.
-    app.get(
-      `${prefix}/:id/revisions/:revisionId/compare`,
-      { ...read, schema: { params: revisionParamsSchema } },
-      async (request) =>
-        compareRevision(
-          db,
-          currentWorldId(request),
-          subject(request.params.id),
-          request.params.revisionId,
-        ),
-    );
+    // The version set against what is there now, change by change, for picking parts. A board
+    // is brought back whole, so it has no comparison.
+    if (kind !== 'board')
+      app.get(
+        `${prefix}/:id/revisions/:revisionId/compare`,
+        { ...read, schema: { params: revisionParamsSchema } },
+        async (request) =>
+          compareRevision(
+            db,
+            currentWorldId(request),
+            subject(request.params.id),
+            request.params.revisionId,
+          ),
+      );
 
     app.delete(
       `${prefix}/:id/revisions/:revisionId`,
@@ -115,6 +125,28 @@ export const revisionRoutes: FastifyPluginAsyncZod = async (app) => {
 
   mount('/entities', 'entity');
   mount('/manuscript/scenes', 'scene');
+  mount('/boards', 'board');
+
+  // A board's whole arrangement comes back, after the present one is kept as a version. The board
+  // is the GM side's to change, so the restore is announced to the GM side's open pages alone.
+  app.post(
+    '/boards/:id/revisions/:revisionId/restore',
+    { ...write, schema: { params: revisionParamsSchema } },
+    async (request) => {
+      const worldId = currentWorldId(request);
+      const restored = await db.transaction((tx) =>
+        restoreBoardRevision(
+          tx,
+          worldId,
+          request.params.id,
+          request.params.revisionId,
+          currentUser(request).id,
+        ),
+      );
+      publishWorldEvent(worldId, 'canvas', { scope: 'gm' });
+      return restored;
+    },
+  );
 
   app.post(
     '/entities/:id/revisions/:revisionId/restore',

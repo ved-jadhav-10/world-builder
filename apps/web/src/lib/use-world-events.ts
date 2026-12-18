@@ -63,6 +63,9 @@ const KEYS: Record<string, (worldId: string) => Refetch[]> = {
   // The party board changed: its lists, open thread and unread badge ask again. The hint goes
   // only to people who may read the thread it was about, and the server still answers per person.
   board: (worldId) => [{ key: ['board', worldId] }],
+  // A comment on a board of cards, or its history, changed (M106). Open boards ask for their
+  // comments and versions again; the hint goes only to people who may see the comment.
+  canvas: (worldId) => [{ key: ['comments', worldId] }, { key: ['revisions', worldId, 'board'] }],
   // A world variable changed: text that depends on it reads differently now. The GM's variable
   // list and every open article, board card and list of entries ask again; what each person gets
   // is still decided by the server for them. The hint carries no name or value.

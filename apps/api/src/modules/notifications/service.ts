@@ -15,6 +15,7 @@ import { user } from '../../db/auth-schema';
 import type { DbOrTx } from '../../db/client';
 import {
   boardPosts,
+  boards,
   boardThreads,
   comments,
   entities,
@@ -27,17 +28,29 @@ import { visibleTo } from '../../lib/visibility';
 import { getToday } from '../calendar/service';
 import { publishWorldEvent } from '../../lib/world-events';
 import { excerptFor } from '../party-board/service';
+import { visibleItemIds } from '../boards/service';
 
 /*
  * Notifications are in-app only. No email is sent: a later step could mail a digest of unread
  * notifications (with a per-person opt-out), reading the same rows through `listNotifications`.
  */
 
-/** What a comment is about. */
-export type NotifySubject = { kind: 'entity' | 'scene'; id: string };
+/** What a comment is about. On a board, `itemId` is the card or item the thread is pinned to. */
+export type NotifySubject = {
+  kind: 'entity' | 'scene' | 'board';
+  id: string;
+  itemId?: string | null;
+};
 
-/** Comments are for the owner, co-GMs and commenters, so only they can be told about one. */
+/** Comments on entries and scenes are for the owner, co-GMs and commenters, so only they can be told about one. */
 const COMMENTING_ROLES: readonly Role[] = ROLES.filter((role) => hasRole(role, 'commenter'));
+/**
+ * Boards are seen by the GM side and by players (readers and commenters have none), so those are
+ * the people who comment on one and can be told about a comment.
+ */
+const BOARD_COMMENTING_ROLES: readonly Role[] = ROLES.filter(
+  (role) => audienceForRole(role) !== 'reader',
+);
 
 /**
  * The people who may be mentioned on, and told about, one entry or scene right now: members whose
@@ -55,7 +68,12 @@ export async function eligibleMembers(
     .from(worldMembers)
     .innerJoin(user, eq(user.id, worldMembers.userId))
     .where(
-      and(eq(worldMembers.worldId, worldId), inArray(worldMembers.role, [...COMMENTING_ROLES])),
+      and(
+        eq(worldMembers.worldId, worldId),
+        inArray(worldMembers.role, [
+          ...(subject.kind === 'board' ? BOARD_COMMENTING_ROLES : COMMENTING_ROLES),
+        ]),
+      ),
     );
 
   let canSeeSubject: (role: Role) => boolean;
@@ -73,6 +91,17 @@ export async function eligibleMembers(
       const audience = audienceForRole(role);
       return canSee(audience, entry.visibility) && isShownByDay(audience, entry.revealDay, today);
     };
+  } else if (subject.kind === 'board') {
+    const [board] = await db
+      .select({ worldId: boards.worldId, doc: boards.doc, shared: boards.shared })
+      .from(boards)
+      .where(and(eq(boards.id, subject.id), eq(boards.worldId, worldId)));
+    if (!board) return new Map();
+    // A player sees a shared board and, on it, only the items the GM has not kept back.
+    const playerSees =
+      board.shared &&
+      (!subject.itemId || (await visibleItemIds(db, board, 'player')).has(subject.itemId));
+    canSeeSubject = (role) => audienceForRole(role) === 'gm' || playerSees;
   } else {
     // Scenes belong to the manuscript, which only the GM side has.
     const [scene] = await db
@@ -195,9 +224,21 @@ function stillVisible(role: Role): SQL {
   );
   const onScene =
     audience === 'gm' ? and(isNotNull(comments.nodeId), isNotNull(manuscriptNodes.id)) : sql`false`;
-  const comment = hasRole(role, 'commenter')
-    ? and(isNotNull(notifications.commentId), isNotNull(comments.id), or(onEntry, onScene))
-    : sql`false`;
+  // A board is seen by the GM side, and by players when it is shared. A comment pinned to one
+  // item is checked against that item too, afterwards (see `pinnedOutOfSight`).
+  const onBoard =
+    audience === 'reader'
+      ? sql`false`
+      : and(
+          isNotNull(comments.boardId),
+          isNotNull(boards.id),
+          audience === 'gm' ? undefined : eq(boards.shared, true),
+        );
+  const comment = and(
+    isNotNull(notifications.commentId),
+    isNotNull(comments.id),
+    or(hasRole(role, 'commenter') ? or(onEntry, onScene) : sql`false`, onBoard),
+  );
   const board = and(
     isNotNull(notifications.boardPostId),
     isNotNull(boardPosts.id),
@@ -224,6 +265,7 @@ const joined = (db: DbOrTx) =>
       notification: notifications,
       atKey: AT_KEY,
       comment: comments,
+      board: boards,
       post: boardPosts,
       thread: boardThreads,
       actorName: user.name,
@@ -237,7 +279,31 @@ const joined = (db: DbOrTx) =>
     .leftJoin(boardThreads, eq(boardThreads.id, boardPosts.threadId))
     .leftJoin(user, eq(user.id, notifications.actorId))
     .leftJoin(entities, and(eq(entities.id, comments.entityId), isNull(entities.deletedAt)))
-    .leftJoin(manuscriptNodes, eq(manuscriptNodes.id, comments.nodeId));
+    .leftJoin(manuscriptNodes, eq(manuscriptNodes.id, comments.nodeId))
+    .leftJoin(boards, eq(boards.id, comments.boardId));
+
+/**
+ * Of comments pinned to an item of a board, which ones this audience may no longer see: the item
+ * is marked GM-only, is a card for an entry hidden from them, or is gone. The GM side sees all.
+ */
+async function pinnedOutOfSight<T extends { boardId: string | null; itemId: string | null }>(
+  db: DbOrTx,
+  role: Role,
+  comment: readonly T[],
+): Promise<(row: T) => boolean> {
+  const audience = audienceForRole(role);
+  const pinned = comment.filter((row) => row.boardId && row.itemId);
+  if (audience === 'gm' || pinned.length === 0) return () => false;
+  const boardIds = [...new Set(pinned.map((row) => row.boardId!))];
+  const rows = await db
+    .select({ id: boards.id, worldId: boards.worldId, doc: boards.doc })
+    .from(boards)
+    .where(inArray(boards.id, boardIds));
+  const seen = new Map<string, Set<string>>();
+  for (const row of rows) seen.set(row.id, await visibleItemIds(db, row, audience));
+  return (row) =>
+    !!row.boardId && !!row.itemId && !(seen.get(row.boardId)?.has(row.itemId) ?? false);
+}
 
 export async function listNotifications(
   db: DbOrTx,
@@ -265,46 +331,55 @@ export async function listNotifications(
 
   const page = rows.slice(0, options.limit);
   const last = page[page.length - 1];
+  const outOfSight = await pinnedOutOfSight(
+    db,
+    role,
+    page.flatMap((row) => (row.comment ? [row.comment] : [])),
+  );
   return {
     items: await Promise.all(
-      page.map(async (row): Promise<NotificationItem> => {
-        const base = {
-          id: row.notification.id,
-          kind: row.notification.kind as NotificationKind,
-          readAt: row.notification.readAt?.toISOString() ?? null,
-          createdAt: row.notification.createdAt.toISOString(),
-          actor: row.notification.actorId
-            ? { id: row.notification.actorId, name: row.actorName ?? 'Someone' }
-            : null,
-        };
-        if (row.post && row.thread) {
+      page
+        .filter((row) => !(row.comment && outOfSight(row.comment)))
+        .map(async (row): Promise<NotificationItem> => {
+          const base = {
+            id: row.notification.id,
+            kind: row.notification.kind as NotificationKind,
+            readAt: row.notification.readAt?.toISOString() ?? null,
+            createdAt: row.notification.createdAt.toISOString(),
+            actor: row.notification.actorId
+              ? { id: row.notification.actorId, name: row.actorName ?? 'Someone' }
+              : null,
+          };
+          if (row.post && row.thread) {
+            return {
+              ...base,
+              commentId: null,
+              postId: row.post.id,
+              threadId: row.thread.id,
+              // Links to entries are named as this person may see them, or not named at all.
+              excerpt: await excerptFor(db, worldId, row.post.body, audienceForRole(role)),
+              subject: { kind: 'board', id: row.thread.id, title: row.thread.title, typeId: null },
+            };
+          }
+          const comment = row.comment!;
           return {
             ...base,
-            commentId: null,
-            postId: row.post.id,
-            threadId: row.thread.id,
-            // Links to entries are named as this person may see them, or not named at all.
-            excerpt: await excerptFor(db, worldId, row.post.body, audienceForRole(role)),
-            subject: { kind: 'board', id: row.thread.id, title: row.thread.title, typeId: null },
+            commentId: comment.id,
+            postId: null,
+            threadId: comment.parentId ?? comment.id,
+            excerpt: excerptOf(comment.body),
+            subject: comment.entityId
+              ? {
+                  kind: 'entity',
+                  id: comment.entityId,
+                  title: row.entityName!,
+                  typeId: row.entityType,
+                }
+              : comment.boardId
+                ? { kind: 'canvas', id: comment.boardId, title: row.board!.name, typeId: null }
+                : { kind: 'scene', id: comment.nodeId!, title: row.sceneTitle!, typeId: null },
           };
-        }
-        const comment = row.comment!;
-        return {
-          ...base,
-          commentId: comment.id,
-          postId: null,
-          threadId: comment.parentId ?? comment.id,
-          excerpt: excerptOf(comment.body),
-          subject: comment.entityId
-            ? {
-                kind: 'entity',
-                id: comment.entityId,
-                title: row.entityName!,
-                typeId: row.entityType,
-              }
-            : { kind: 'scene', id: comment.nodeId!, title: row.sceneTitle!, typeId: null },
-        };
-      }),
+        }),
     ),
     nextCursor:
       rows.length > options.limit && last ? `${last.atKey}|${last.notification.id}` : null,
@@ -325,6 +400,7 @@ export async function countUnread(
     .leftJoin(boardThreads, eq(boardThreads.id, boardPosts.threadId))
     .leftJoin(entities, and(eq(entities.id, comments.entityId), isNull(entities.deletedAt)))
     .leftJoin(manuscriptNodes, eq(manuscriptNodes.id, comments.nodeId))
+    .leftJoin(boards, eq(boards.id, comments.boardId))
     .where(
       and(
         eq(notifications.userId, userId),
@@ -333,7 +409,28 @@ export async function countUnread(
         stillVisible(role),
       ),
     );
-  return row?.total ?? 0;
+  let total = row?.total ?? 0;
+  // Unread comments pinned to board items a player may no longer see do not count.
+  if (audienceForRole(role) !== 'gm') {
+    const pinned = await db
+      .select({ boardId: comments.boardId, itemId: comments.itemId })
+      .from(notifications)
+      .innerJoin(comments, eq(comments.id, notifications.commentId))
+      .innerJoin(boards, eq(boards.id, comments.boardId))
+      .where(
+        and(
+          eq(notifications.userId, userId),
+          eq(notifications.worldId, worldId),
+          isNull(notifications.readAt),
+          isNotNull(comments.itemId),
+          // The same rule as `stillVisible`: only players, and only a board shared with them.
+          audienceForRole(role) === 'player' ? eq(boards.shared, true) : sql`false`,
+        ),
+      );
+    const outOfSight = await pinnedOutOfSight(db, role, pinned);
+    total -= pinned.filter(outOfSight).length;
+  }
+  return total;
 }
 
 /** Marks one of the person's own notifications as read. Anyone else's is "not found". */
