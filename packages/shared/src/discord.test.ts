@@ -11,7 +11,7 @@ import {
   truncateText,
 } from './discord';
 import type { FieldDefinition } from './schemas/entity-type';
-import { webhookCreateSchema } from './schemas/webhooks';
+import { WEBHOOK_EVENTS, webhookCreateSchema } from './schemas/webhooks';
 
 const ID = '123456789012345678';
 const TOKEN = 'abcdefghijklmnopqrstuvwxyz0123456789_-ABCDEFGHIJ';
@@ -199,7 +199,8 @@ describe('messages', () => {
 describe('webhook schemas', () => {
   it('defaults to every event and enabled, and drops duplicate events', () => {
     const made = webhookCreateSchema.parse({ label: 'Table', url: good });
-    expect(made.events).toEqual(['handout_shown', 'roll_shared', 'entry_posted']);
+    expect(made.events).toEqual([...WEBHOOK_EVENTS]);
+    expect(made.events).toEqual(expect.arrayContaining(['session_scheduled', 'session_reminder']));
     expect(made.enabled).toBe(true);
     const some = webhookCreateSchema.parse({
       label: 'Table',

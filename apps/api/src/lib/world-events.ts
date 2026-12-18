@@ -33,6 +33,10 @@ export const WORLD_EVENT_TYPES = [
   // The party board changed (M101): a thread or post was written, edited, removed or moved. A
   // hint for a GM-only thread goes to the GMs alone (scope `gm`); any other, to every member.
   'board',
+  // Session scheduling changed (M104): a poll, an answer, or a confirmed time. A hint about an
+  // open poll goes to the GMs and players (scope `player`); a confirmed or cancelled session
+  // is announced to every member (scope `public`).
+  'schedule',
 ] as const;
 export type WorldEventType = (typeof WORLD_EVENT_TYPES)[number];
 

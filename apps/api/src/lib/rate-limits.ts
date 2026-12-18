@@ -47,4 +47,6 @@ export const limits = {
   boardPost: limit(40, '1 minute'),
   /** Starting a thread on the party board. */
   boardThread: limit(12, '10 minutes'),
+  /** A calendar app asking for a private feed; counted by address, since it has no session. */
+  scheduleFeed: limit(120, '10 minutes'),
 };

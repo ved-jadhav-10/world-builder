@@ -1352,3 +1352,116 @@ export const wikiUpdates = pgTable(
     index('wiki_updates_world_idx').on(t.worldId, t.createdAt),
   ],
 );
+
+/**
+ * A proposal to play (M104): the GM suggests real-world times, members answer, the GM confirms
+ * one. `label` is the name players, the calendar and Discord see; the linked session entry (which
+ * may be GM-only) is never shown to anyone but a GM. Once confirmed, `startsAt` and `endsAt` hold
+ * the chosen moment in UTC; cancelling keeps them (so a calendar feed can say it was cancelled).
+ * `revision` goes up whenever the time changes or the session is cancelled (the calendar's SEQUENCE).
+ * `reminderSentAt` claims the 24-hour reminder so two runs of the job never send it twice.
+ */
+export const sessionPolls = pgTable(
+  'session_polls',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    entityId: uuid('entity_id').references(() => entities.id, { onDelete: 'set null' }),
+    label: text('label').notNull(),
+    note: text('note').notNull().default(''),
+    status: text('status').notNull().default('open'),
+    chosenOptionId: uuid('chosen_option_id'),
+    startsAt: timestamp('starts_at', { withTimezone: true }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    revision: integer('revision').notNull().default(0),
+    reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('session_polls_world_idx').on(t.worldId, t.status),
+    index('session_polls_starts_idx').on(t.startsAt),
+    check(
+      'session_polls_status_chk',
+      sql`${t.status} IN ('open', 'closed', 'scheduled', 'cancelled')`,
+    ),
+  ],
+);
+
+/** One time a poll proposes: a start (UTC) and a length. */
+export const sessionPollOptions = pgTable(
+  'session_poll_options',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pollId: uuid('poll_id')
+      .notNull()
+      .references(() => sessionPolls.id, { onDelete: 'cascade' }),
+    startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+    durationMinutes: integer('duration_minutes').notNull(),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [
+    index('session_poll_options_poll_idx').on(t.pollId, t.position),
+    check('session_poll_options_duration_chk', sql`${t.durationMinutes} BETWEEN 15 AND 720`),
+  ],
+);
+
+/** One person's answer to one time: yes, maybe or no, with a short comment. */
+export const sessionPollAnswers = pgTable(
+  'session_poll_answers',
+  {
+    optionId: uuid('option_id')
+      .notNull()
+      .references(() => sessionPollOptions.id, { onDelete: 'cascade' }),
+    pollId: uuid('poll_id')
+      .notNull()
+      .references(() => sessionPolls.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    answer: text('answer').notNull(),
+    comment: text('comment').notNull().default(''),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.optionId, t.userId] }),
+    index('session_poll_answers_poll_idx').on(t.pollId),
+    check('session_poll_answers_answer_chk', sql`${t.answer} IN ('yes', 'maybe', 'no')`),
+  ],
+);
+
+/**
+ * A person's private calendar feed: one link for the scheduled sessions of every world they are
+ * in. Only a SHA-256 hash of the secret is kept, like invite links; making a new link or turning
+ * the feed off replaces or deletes the row, so the old address stops working at once.
+ */
+export const sessionCalendarFeeds = pgTable('session_calendar_feeds', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  createdAt: createdAt(),
+});
+
+/** Members who want an email about 24 hours before a scheduled session of a world. */
+export const sessionReminderOptins = pgTable(
+  'session_reminder_optins',
+  {
+    worldId: uuid('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** The person's own time zone, so the email can give the time their way. */
+    timeZone: text('time_zone'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.worldId, t.userId] }),
+    index('session_optins_user_idx').on(t.userId),
+  ],
+);

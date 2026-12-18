@@ -118,3 +118,5 @@ export * from './wiki-publishing';
 export * from './reveal-day';
 export * from './schemas/party-board';
 export * from './party-board';
+export * from './schemas/schedule';
+export * from './schedule';

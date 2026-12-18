@@ -106,8 +106,12 @@ const NEVER_COPIED = [
   'wiki_visitors',
   'wiki_follows',
   'wiki_updates',
+  'session_polls',
+  'session_poll_options',
+  'session_poll_answers',
+  'session_reminder_optins',
 ];
-const ACCOUNT_TABLES = ['user', 'session', 'account', 'verification'];
+const ACCOUNT_TABLES = ['user', 'session', 'account', 'verification', 'session_calendar_feeds'];
 
 /** How a table that has no world column of its own reaches its world, through its parent. */
 const BELONGS: Record<string, string> = {
@@ -117,6 +121,8 @@ const BELONGS: Record<string, string> = {
   plot_beats: 'board_id in (select id from plot_boards where world_id = $1)',
   plot_threads: 'board_id in (select id from plot_boards where world_id = $1)',
   plot_cards: 'board_id in (select id from plot_boards where world_id = $1)',
+  session_poll_options: 'poll_id in (select id from session_polls where world_id = $1)',
+  session_poll_answers: 'poll_id in (select id from session_polls where world_id = $1)',
 };
 
 /** Every row of a table that belongs to a world, each as JSON text (every column, JSON inside too). */

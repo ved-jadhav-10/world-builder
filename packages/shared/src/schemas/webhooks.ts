@@ -2,13 +2,21 @@ import { z } from 'zod';
 import { idSchema } from './common';
 
 /** What a Discord channel can be told about; each webhook picks the ones it wants. */
-export const WEBHOOK_EVENTS = ['handout_shown', 'roll_shared', 'entry_posted'] as const;
+export const WEBHOOK_EVENTS = [
+  'handout_shown',
+  'roll_shared',
+  'entry_posted',
+  'session_scheduled',
+  'session_reminder',
+] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
 export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
   handout_shown: 'A handout is shown to players',
   roll_shared: 'A roll is shared with the table',
   entry_posted: 'I post an entry (such as a session recap)',
+  session_scheduled: 'A session is scheduled',
+  session_reminder: 'A scheduled session is 24 hours away',
 };
 
 export const MAX_WEBHOOKS_PER_WORLD = 5;

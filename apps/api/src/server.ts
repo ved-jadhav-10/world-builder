@@ -4,6 +4,7 @@ import { db, sql } from './db/client';
 import { env } from './env';
 import { uploadsDir } from './modules/atlas/files';
 import { resumeTiling } from './modules/atlas/tiling';
+import { startSessionReminderJob } from './modules/schedule/reminders';
 import { startWikiDigestJob } from './modules/wiki/follow';
 
 const app = await buildApp({ logger: { level: env.isProduction ? 'info' : 'debug' } });
@@ -24,3 +25,5 @@ await resumeTiling(app.log);
 // The emailed summary for people following public wikis (in this process; see modules/wiki/follow).
 // Its timer does not keep the process alive, so shutting down needs no extra step.
 startWikiDigestJob(db, app.log);
+// The 24-hour reminder for confirmed sessions, on the same kind of in-process timer.
+startSessionReminderJob(db, app.log);

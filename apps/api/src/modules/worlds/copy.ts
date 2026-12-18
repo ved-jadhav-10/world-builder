@@ -205,7 +205,8 @@ export interface CopyOptions {
  * Never copied, whatever the choice: members and invites, the trail of who joined or left,
  * comments and notifications, the party board (it is conversation, not world content), players'
  * journals, Discord webhooks, saved history of entries and
- * scenes, the roll log, each person's own GM screen, saved filters, writing goals and sprints, where
+ * scenes, session scheduling (polls, answers, confirmed times and reminder choices: they are plans
+ * for one group's real calendar, and a copy starts a fresh group), the roll log, each person's own GM screen, saved filters, writing goals and sprints, where
  * each reader has got to in the wiki, the wiki's reader counts, followers and their notices, the
  * checker's dismissed findings (their keys name entries), the public wiki settings (the copy starts
  * with the wiki off, no password and off the discover page), the trash, and anything marked as the sample.

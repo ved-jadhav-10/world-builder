@@ -19,6 +19,7 @@ import {
   NotesTab,
 } from '@/components/companion-parts';
 import { OfflineIndicator } from '@/components/offline-watcher';
+import { NextSessionCard } from '@/components/schedule-parts';
 import { BoardListView, ThreadView } from '@/components/party-board-views';
 import { EmptyState, PageSpinner } from '@/components/ui/misc';
 import { useSession } from '@/lib/auth-client';
@@ -137,6 +138,9 @@ export function CompanionPage() {
         </Link>
       </header>
       <main className="flex-1 px-4 pb-28 pt-4">
+        <div className="mb-4 empty:hidden">
+          <NextSessionCard big />
+        </div>
         {tab === 'character' ? <CharacterTab /> : null}
         {tab === 'handouts' ? <HandoutsTab data={handouts} /> : null}
         {tab === 'dice' ? <DiceTab /> : null}
