@@ -1,10 +1,21 @@
-import { ChevronLeft, EyeOff, Lock, MessageSquarePlus, MessagesSquare, Pin } from 'lucide-react';
+import {
+  BellOff,
+  BellRing,
+  ChevronLeft,
+  EyeOff,
+  Lock,
+  MessageSquarePlus,
+  MessagesSquare,
+  Pin,
+  Search,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
   BOARD_CATEGORIES,
   BOARD_CATEGORY_LABELS,
+  MAX_BOARD_SEARCH_LENGTH,
   MAX_BOARD_TITLE_LENGTH,
   type BoardCategory,
   type BoardPost,
@@ -14,6 +25,7 @@ import {
 import { ApiError, errorMessage } from '@/api/client';
 import {
   useBoardPeople,
+  useBoardSearch,
   useBoardThread,
   useBoardThreads,
   useCreatePost,
@@ -21,6 +33,7 @@ import {
   useDeletePost,
   useDeleteThread,
   useMarkThreadRead,
+  useSetFollowing,
   useUpdatePost,
   useUpdateThread,
 } from '@/api/party-board-queries';
@@ -126,13 +139,100 @@ function NewThreadForm({ big, onDone }: { big: boolean; onDone: (id: string | nu
   );
 }
 
+/**
+ * A search box over the board. It finds threads by title and posts by their words, among what
+ * this person may read, and each result opens the thread at that post.
+ */
+function BoardSearch({
+  hrefFor,
+  big,
+  text,
+  onText,
+}: {
+  hrefFor: (threadId: string, postId?: string) => string;
+  big: boolean;
+  text: string;
+  onText: (text: string) => void;
+}) {
+  const { world } = useWorld();
+  const query = useBoardSearch(world.id, text);
+  const searching = text.trim().length >= 2;
+  const results = query.data ?? [];
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden
+        />
+        <Input
+          type="search"
+          aria-label="Search the board"
+          placeholder="Search threads and posts"
+          className={cn('pl-9', big && 'h-12 text-base')}
+          maxLength={MAX_BOARD_SEARCH_LENGTH}
+          value={text}
+          onChange={(event) => onText(event.target.value)}
+        />
+      </div>
+      {searching ? (
+        query.isPending ? (
+          <Spinner />
+        ) : query.error ? (
+          <p className="text-sm text-destructive">{errorMessage(query.error)}</p>
+        ) : results.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Nothing on the board matches “{text.trim()}”.
+          </p>
+        ) : (
+          <ul aria-label="Search results" className="divide-y overflow-hidden rounded-xl border">
+            {results.map((hit) => (
+              <li key={`${hit.threadId}-${hit.postId ?? 'title'}`}>
+                <Link
+                  to={hrefFor(hit.threadId, hit.postId ?? undefined)}
+                  className={cn(
+                    'block space-y-1 p-4 transition-colors hover:bg-muted/60',
+                    big && 'min-h-16',
+                  )}
+                >
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium">{hit.threadTitle}</span>
+                    {hit.gmOnly ? (
+                      <Badge className="border-primary/40 text-primary">
+                        <EyeOff className="size-3" /> GMs only
+                      </Badge>
+                    ) : null}
+                  </span>
+                  {hit.snippet ? (
+                    <span className="block break-words text-sm">{hit.snippet}</span>
+                  ) : null}
+                  <span className="block text-xs text-muted-foreground">
+                    {hit.postId ? '' : 'Title matches · '}
+                    {BOARD_CATEGORY_LABELS[hit.category]} ·{' '}
+                    {hit.asCharacter
+                      ? `${hit.asCharacter.name}, played by ${hit.author?.name ?? 'someone'}`
+                      : (hit.author?.name ?? 'Someone')}{' '}
+                    · {timeAgo(hit.createdAt)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : text.trim() ? (
+        <p className="text-sm text-muted-foreground">Type at least two letters.</p>
+      ) : null}
+    </div>
+  );
+}
+
 /** The thread list: kinds to filter by, pinned threads first, a dot and a count for what is new. */
 export function BoardListView({
   hrefFor,
   big = false,
 }: {
   /** Where a thread lives, so the companion can keep it inside its own frame. */
-  hrefFor: (threadId: string) => string;
+  hrefFor: (threadId: string, postId?: string) => string;
   big?: boolean;
 }) {
   const { world } = useWorld();
@@ -140,6 +240,7 @@ export function BoardListView({
   const navigate = useNavigate();
   const [category, setCategory] = useState<BoardCategory | null>(null);
   const [writing, setWriting] = useState(false);
+  const [searchText, setSearchText] = useState('');
   const query = useBoardThreads(world.id, category);
   const threads = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
   const chip = (active: boolean) =>
@@ -151,6 +252,7 @@ export function BoardListView({
 
   return (
     <div className="space-y-4">
+      <BoardSearch hrefFor={hrefFor} big={big} text={searchText} onText={setSearchText} />
       <div role="group" aria-label="Kind of thread" className="flex flex-wrap gap-1.5">
         <button
           type="button"
@@ -389,11 +491,12 @@ function ThreadHeader({
 }) {
   const { world } = useWorld();
   const { data: session } = useSession();
-  const { gm, canWrite } = useBoardAbilities();
+  const { gm, canWrite, previewing } = useBoardAbilities();
   const navigate = useNavigate();
   const { thread } = detail;
   const update = useUpdateThread(world.id, thread.id);
   const remove = useDeleteThread(world.id, thread.id);
+  const follow = useSetFollowing(world.id, thread.id);
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState(thread.title);
   const [category, setCategory] = useState<BoardCategory>(thread.category);
@@ -422,6 +525,29 @@ function ThreadHeader({
         <p className="text-sm text-primary">
           Only the GMs can see this thread. Players and readers cannot.
         </p>
+      ) : null}
+      {!previewing ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size={size}
+            variant="outline"
+            aria-pressed={thread.following}
+            disabled={follow.isPending}
+            onClick={() =>
+              follow.mutate(!thread.following, {
+                onError: (error) => toast.error(errorMessage(error)),
+              })
+            }
+          >
+            {thread.following ? <BellRing /> : <BellOff />}{' '}
+            {thread.following ? 'Following' : 'Not following'}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {thread.following
+              ? 'You are told when someone replies. Tap to mute.'
+              : 'Tap to be told when someone replies.'}
+          </span>
+        </div>
       ) : null}
       {canRename || canDelete || gm ? (
         <div className="flex flex-wrap gap-1.5">

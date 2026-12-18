@@ -4,7 +4,9 @@ import { z } from 'zod';
 import {
   boardPostCreateSchema,
   boardPostParamsSchema,
+  boardFollowSchema,
   boardPostUpdateSchema,
+  boardSearchQuerySchema,
   boardThreadCreateSchema,
   boardThreadListQuerySchema,
   boardThreadParamsSchema,
@@ -13,6 +15,7 @@ import {
 import { db } from '../../db/client';
 import { forbidden } from '../../errors';
 import { limits } from '../../lib/rate-limits';
+import { postBoardPost } from '../webhooks/service';
 import {
   currentAudience,
   currentUser,
@@ -28,6 +31,8 @@ import {
   listThreads,
   markThreadRead,
   newThreadPeople,
+  searchBoard,
+  setFollowing,
   threadPeople,
   unreadSummary,
   updatePost,
@@ -74,6 +79,13 @@ export const partyBoardRoutes: FastifyPluginAsyncZod = async (app) => {
       }),
   );
 
+  // Words in thread titles and posts, among what this person may read.
+  app.get(
+    '/party-board/search',
+    { schema: { querystring: boardSearchQuerySchema } },
+    async (request) => searchBoard(db, currentWorldId(request), actorOf(request), request.query),
+  );
+
   app.get('/party-board/unread', async (request) =>
     unreadSummary(db, currentWorldId(request), actorOf(request)),
   );
@@ -101,6 +113,10 @@ export const partyBoardRoutes: FastifyPluginAsyncZod = async (app) => {
         actorOf(request),
         request.body,
       );
+      // A thread everyone can read is told to Discord; one for the GMs alone never is.
+      if (!created.thread.gmOnly) {
+        postBoardPost(db, currentWorldId(request), created.thread.id, created.posts[0]!.id, true);
+      }
       return reply.status(201).send(created);
     },
   );
@@ -160,8 +176,27 @@ export const partyBoardRoutes: FastifyPluginAsyncZod = async (app) => {
         actorOf(request),
         request.body,
       );
+      postBoardPost(db, currentWorldId(request), request.params.id, created.id, false);
       return reply.status(201).send(created);
     },
+  );
+
+  // Follow or mute a thread. Readers may too; a preview may not (the role guard refuses it).
+  app.put(
+    '/party-board/threads/:id/follow',
+    {
+      onRequest: requireRole('reader'),
+      config: quiet,
+      schema: { ...thread, body: boardFollowSchema },
+    },
+    async (request) =>
+      setFollowing(
+        db,
+        currentWorldId(request),
+        request.params.id,
+        actorOf(request),
+        request.body.following,
+      ),
   );
 
   app.patch(

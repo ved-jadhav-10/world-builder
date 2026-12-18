@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
+  boardPostMessage,
   canSee,
   isRevealedByDay,
   entryMessage,
@@ -22,8 +23,10 @@ import {
   type webhookUpdateSchema,
   type WorldWebhook,
 } from '@atlas/shared';
+import { user } from '../../db/auth-schema';
 import type { Db, DbOrTx } from '../../db/client';
-import { handouts, worldWebhooks, worlds } from '../../db/schema';
+import { env } from '../../env';
+import { boardPosts, boardThreads, handouts, worldWebhooks, worlds } from '../../db/schema';
 import { badRequest, notFound } from '../../errors';
 import { sendDiscord, type DiscordSendResult } from '../../lib/discord-sender';
 import { openSecret, sealSecret } from '../../lib/secret-box';
@@ -31,6 +34,7 @@ import { getToday } from '../calendar/service';
 import { getEntityRow } from '../entities/service';
 import { getEntityTypeRow } from '../entity-types/service';
 import { fullPath } from '../gallery/files';
+import { plainBodyFor, threadWhere, visibleEntries } from '../party-board/service';
 import { loadVariableValues } from '../variables/service';
 
 /*
@@ -373,4 +377,56 @@ export async function postEntryToDiscord(
     };
   });
   return queued;
+}
+
+/**
+ * A new thread or reply on the party board, told to the channels that asked for it. The thread
+ * is read again when the message is built and must be open to everyone: a GMs-only thread, a
+ * removed thread or a removed post is never posted. What is quoted is the post as a player reads
+ * it (an entry link is named only if players can open that entry, otherwise it is just "an
+ * entry"), so nothing hidden leaves the app. Posts are plain text, so there are no secret
+ * blocks to strip.
+ */
+export function postBoardPost(
+  db: Db,
+  worldId: string,
+  threadId: string,
+  postId: string,
+  isNewThread: boolean,
+): void {
+  postToDiscord(db, worldId, 'board_posted', async (worldName) => {
+    const [row] = await db
+      .select({ post: boardPosts, thread: boardThreads, authorName: user.name, slug: worlds.slug })
+      .from(boardPosts)
+      .innerJoin(boardThreads, eq(boardThreads.id, boardPosts.threadId))
+      .innerJoin(worlds, eq(worlds.id, boardPosts.worldId))
+      .leftJoin(user, eq(user.id, boardPosts.authorId))
+      .where(
+        and(
+          eq(boardPosts.id, postId),
+          eq(boardPosts.threadId, threadId),
+          eq(boardPosts.worldId, worldId),
+          isNull(boardPosts.deletedAt),
+          // The players' reading rule: open threads only (the public has no board, GM-only is out).
+          threadWhere(worldId, 'player'),
+        ),
+      );
+    if (!row) return null;
+    const character = row.post.asCharacterId
+      ? (await visibleEntries(db, worldId, 'player', [row.post.asCharacterId])).get(
+          row.post.asCharacterId,
+        )
+      : undefined;
+    return {
+      message: boardPostMessage({
+        worldName,
+        threadTitle: row.thread.title,
+        isNewThread,
+        authorName: row.authorName,
+        characterName: character?.name ?? null,
+        excerpt: await plainBodyFor(db, worldId, row.post.body, 'player', 'an entry'),
+        url: `${env.WEB_ORIGIN}/w/${row.slug}/board/${row.thread.id}?post=${row.post.id}`,
+      }),
+    };
+  });
 }

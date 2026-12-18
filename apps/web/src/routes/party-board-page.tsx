@@ -17,7 +17,7 @@ export function PartyBoardPage() {
           world.
         </p>
       </div>
-      <BoardListView hrefFor={(id) => `${base}/board/${id}`} />
+      <BoardListView hrefFor={(id, post) => `${base}/board/${id}${post ? `?post=${post}` : ''}`} />
     </div>
   );
 }

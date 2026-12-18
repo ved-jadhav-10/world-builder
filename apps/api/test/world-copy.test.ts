@@ -90,6 +90,7 @@ const NEVER_COPIED = [
   'notifications',
   'entity_journals',
   'board_threads',
+  'board_follows',
   'board_posts',
   'board_reads',
   'world_webhooks',

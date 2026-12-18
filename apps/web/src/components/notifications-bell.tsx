@@ -21,7 +21,9 @@ import { useWorld } from '@/lib/world-context';
 function sentence(item: NotificationItem): string {
   const who = item.actor?.name ?? 'Someone';
   if (item.subject.kind === 'board') {
-    return `${who} mentioned you in ${item.subject.title} on the party board`;
+    return item.kind === 'mention'
+      ? `${who} mentioned you in ${item.subject.title} on the party board`
+      : `${who} replied in ${item.subject.title} on the party board`;
   }
   const where =
     item.subject.kind === 'scene' ? `the scene ${item.subject.title}` : item.subject.title;
