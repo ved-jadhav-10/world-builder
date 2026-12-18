@@ -403,7 +403,10 @@ function toSummary(
     note: row.note,
     detail: row.detail,
     typeName: row.typeName,
-    gameSystem: row.gameSystem === 'dnd5e_2024' ? ('dnd5e_2024' as GameSystem) : null,
+    gameSystem:
+      row.gameSystem === 'dnd5e_2024' || row.gameSystem === 'pf2e_remaster'
+        ? (row.gameSystem as GameSystem)
+        : null,
     leftOut: row.leftOut,
     gmContent: row.gmContent,
     sourceWorldName: row.sourceWorldName,

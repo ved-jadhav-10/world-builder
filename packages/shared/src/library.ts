@@ -8,7 +8,8 @@ import {
   shownGmOnlyFields,
 } from './fields';
 import { hasSecretBlocks } from './secret-blocks';
-import { readStatBlock, statBlockSummary } from './stat-block';
+import { isPf2eStatBlockValue } from './pf2e-stat-block';
+import { anyStatBlockSummary, readAnyStatBlock } from './stat-block-any';
 import type { RichTextDoc } from './schemas/entity';
 import type { FieldDefinition } from './schemas/entity-type';
 import { parseCurly } from './generators';
@@ -202,7 +203,10 @@ function fieldsFor(
   };
 }
 
-/** The game system a stat block belongs to: the one pack there is, or none. */
+/**
+ * The game system a stat block belongs to, or none. A Pathfinder value says so; any other value,
+ * and a type with no values to look at, counts as D&D.
+ */
 export function gameSystemOf(
   fieldSchema: readonly FieldDefinition[],
   values: Record<string, unknown> | null,
@@ -212,7 +216,13 @@ export function gameSystemOf(
       (field.type === 'statBlock' || field.type === 'encounter') &&
       (values === null || hasValue(values[field.key])),
   );
-  return has ? 'dnd5e_2024' : null;
+  if (!has) return null;
+  const pf2e =
+    values !== null &&
+    fieldSchema.some(
+      (field) => field.type === 'statBlock' && isPf2eStatBlockValue(values[field.key]),
+    );
+  return pf2e ? 'pf2e_remaster' : 'dnd5e_2024';
 }
 
 // ---- Snapshots ----------------------------------------------------------------------------------
@@ -402,9 +412,9 @@ export function snapshotDetail(snapshot: LibrarySnapshot): string {
   switch (snapshot.kind) {
     case 'entry': {
       const stat = Object.values(snapshot.fields)
-        .map((value) => readStatBlock(value))
+        .map((value) => readAnyStatBlock(value))
         .find((block) => block !== null);
-      return [snapshot.type.name, stat ? statBlockSummary(stat) : snapshot.summary.slice(0, 100)]
+      return [snapshot.type.name, stat ? anyStatBlockSummary(stat) : snapshot.summary.slice(0, 100)]
         .filter(Boolean)
         .join(' · ');
     }

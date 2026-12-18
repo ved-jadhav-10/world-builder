@@ -275,6 +275,23 @@ describe('small helpers', () => {
     expect(gameSystemOf(schema, null)).toBe('dnd5e_2024');
   });
 
+  it('knows a Pathfinder stat block and describes it', () => {
+    const pf2e = {
+      system: 'pf2e',
+      level: 2,
+      perception: 6,
+      abilityMods: { str: 1, dex: 3, con: 1, int: 0, wis: 1, cha: 0 },
+      ac: 17,
+      saves: { fortitude: 6, reflex: 9, will: 5 },
+      hp: 30,
+    };
+    const pfValues = { ...values, stat_block: pf2e };
+    expect(gameSystemOf(schema, pfValues)).toBe('pf2e_remaster');
+    const built = buildEntrySnapshot({ ...entry, fields: pfValues }, type, [], gm);
+    expect(built.snapshot.gameSystem).toBe('pf2e_remaster');
+    expect(snapshotDetail(built.snapshot)).toContain('Level 2');
+  });
+
   it('matches field values by key and leaves out what the target cannot hold', () => {
     const target: FieldDefinition[] = [
       { key: 'role', label: 'Role', type: 'text' },
