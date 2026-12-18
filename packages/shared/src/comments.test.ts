@@ -7,6 +7,8 @@ const comment = (id: string, createdAt: string, extra: Partial<Comment> = {}): C
   parentId: null,
   entityId: 'e1',
   nodeId: null,
+  boardId: null,
+  itemId: null,
   author: { id: 'u1', name: 'Ann' },
   body: id,
   anchor: null,

@@ -17,6 +17,14 @@ export const MAX_NAMED_REVISIONS = 100;
 /** Copies taken just before a restore; the oldest are dropped beyond this. */
 export const MAX_RESTORE_COPIES = 30;
 
+/**
+ * A board's history keeps the whole arrangement each time, which is much bigger than an entry, so
+ * a board keeps fewer versions: automatic ones, named ones, and copies taken before a restore.
+ */
+export const MAX_BOARD_AUTO_REVISIONS = 30;
+export const MAX_BOARD_NAMED_REVISIONS = 50;
+export const MAX_BOARD_RESTORE_COPIES = 10;
+
 export const revisionCreateSchema = z.object({
   label: z.string().trim().min(1, 'Give the version a name').max(80),
 });

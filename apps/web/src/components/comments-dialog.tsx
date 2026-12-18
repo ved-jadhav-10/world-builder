@@ -1,6 +1,5 @@
 import { Check, CornerDownRight, MessageSquare, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import {
-  createContext,
   Fragment,
   useContext,
   useEffect,
@@ -22,7 +21,6 @@ import {
   type Comment,
   type CommentAnchor,
   type CommentThread,
-  type MentionablePerson,
   type MentionPerson,
 } from '@atlas/shared';
 import { errorMessage } from '@/api/client';
@@ -34,6 +32,7 @@ import {
   useUpdateComment,
   type CommentSubject,
 } from '@/api/comment-queries';
+import { FocusContext, PeopleContext } from '@/components/comment-contexts';
 import { MentionTextarea } from '@/components/mention-textarea';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
@@ -45,13 +44,8 @@ import { useSession } from '@/lib/auth-client';
 import { cn, timeAgo } from '@/lib/utils';
 import { useWorld } from '@/lib/world-context';
 
-/** The people who can be mentioned on the page the dialog is about. */
-const PeopleContext = createContext<MentionablePerson[]>([]);
-/** The comment to scroll to and mark when the dialog opens from a link or a highlight. */
-const FocusContext = createContext<string | null>(null);
-
 /** A box for writing a comment or a reply. Typing @ offers the people who can be mentioned. */
-function Composer({
+export function Composer({
   placeholder,
   submitLabel,
   initial = '',
@@ -231,7 +225,13 @@ function CommentView({ comment }: { comment: Comment }) {
   );
 }
 
-function ThreadView({ thread, subject }: { thread: CommentThread; subject: CommentSubject }) {
+export function ThreadView({
+  thread,
+  subject,
+}: {
+  thread: CommentThread;
+  subject: CommentSubject;
+}) {
   const { world } = useWorld();
   const { data: session } = useSession();
   const create = useCreateComment(world.id, subject);

@@ -790,6 +790,8 @@ export const revisions = pgTable(
       .references(() => worlds.id, { onDelete: 'cascade' }),
     entityId: uuid('entity_id').references(() => entities.id, { onDelete: 'cascade' }),
     nodeId: uuid('node_id').references(() => manuscriptNodes.id, { onDelete: 'cascade' }),
+    /** A board's arrangement (M106). */
+    boardId: uuid('board_id').references((): AnyPgColumn => boards.id, { onDelete: 'cascade' }),
     kind: revisionKindEnum('kind').notNull(),
     label: text('label').notNull().default(''),
     content: jsonb('content').$type<Record<string, unknown>>().notNull(),
@@ -803,8 +805,12 @@ export const revisions = pgTable(
   (t) => [
     index('revisions_entity_idx').on(t.entityId, t.createdAt),
     index('revisions_node_idx').on(t.nodeId, t.createdAt),
+    index('revisions_board_idx').on(t.boardId, t.createdAt),
     index('revisions_world_idx').on(t.worldId, t.createdAt),
-    check('revisions_one_subject_chk', sql`num_nonnulls(${t.entityId}, ${t.nodeId}) = 1`),
+    check(
+      'revisions_one_subject_chk',
+      sql`num_nonnulls(${t.entityId}, ${t.nodeId}, ${t.boardId}) = 1`,
+    ),
   ],
 );
 
@@ -980,6 +986,9 @@ export const comments = pgTable(
       .references(() => worlds.id, { onDelete: 'cascade' }),
     entityId: uuid('entity_id').references(() => entities.id, { onDelete: 'cascade' }),
     nodeId: uuid('node_id').references(() => manuscriptNodes.id, { onDelete: 'cascade' }),
+    /** A board (M106); `itemId` then optionally names the card or item on it the thread is pinned to. */
+    boardId: uuid('board_id').references((): AnyPgColumn => boards.id, { onDelete: 'cascade' }),
+    itemId: text('item_id'),
     parentId: uuid('parent_id').references((): AnyPgColumn => comments.id, {
       onDelete: 'cascade',
     }),
@@ -995,9 +1004,14 @@ export const comments = pgTable(
   (t) => [
     index('comments_entity_idx').on(t.entityId, t.createdAt),
     index('comments_node_idx').on(t.nodeId, t.createdAt),
+    index('comments_board_idx').on(t.boardId, t.createdAt),
     index('comments_world_idx').on(t.worldId, t.resolvedAt),
     index('comments_world_created_idx').on(t.worldId, t.createdAt),
-    check('comments_one_subject_chk', sql`num_nonnulls(${t.entityId}, ${t.nodeId}) = 1`),
+    check(
+      'comments_one_subject_chk',
+      sql`num_nonnulls(${t.entityId}, ${t.nodeId}, ${t.boardId}) = 1`,
+    ),
+    check('comments_item_chk', sql`${t.itemId} IS NULL OR ${t.boardId} IS NOT NULL`),
   ],
 );
 

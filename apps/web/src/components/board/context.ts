@@ -1,5 +1,6 @@
 import type { Node } from '@xyflow/react';
 import { createContext, useContext } from 'react';
+import type { PinStore } from './comment-pin-store';
 import type { BoardEntry, BoardImage, BoardItem, EntityType, EntryExcerpt } from '@atlas/shared';
 
 export type BoardNode = Node<{ item: BoardItem }>;
@@ -22,6 +23,13 @@ export interface BoardContextValue {
   /** Opens or closes an entry card, keeping the size it goes back to. */
   setExpanded: (id: string, expanded: boolean) => void;
   pullColours: (id: string) => void;
+  /** Comments pinned to items (null where this view has none, such as an old version). */
+  commenting: {
+    store: PinStore;
+    /** False in a "view as" preview, which can read comments but not write them. */
+    canPost: boolean;
+    open: (itemId: string) => void;
+  } | null;
 }
 
 export const BoardContext = createContext<BoardContextValue | null>(null);

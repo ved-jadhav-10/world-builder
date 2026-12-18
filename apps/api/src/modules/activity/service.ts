@@ -247,7 +247,7 @@ function branches(worldId: string, viewer: ActivityViewer): Branch[] {
   // Comments: the team's own, and only on what that audience can see (scenes are the GM's).
   if (viewer.canComment) {
     const onEntry = gm
-      ? sql`(${comments.entityId} is null or ${entities.deletedAt} is null)`
+      ? sql`(${comments.entityId} is null or ${entities.deletedAt} is null) and ${comments.boardId} is null`
       : sql`${comments.entityId} is not null and ${entities.deletedAt} is null
           and ${entities.visibility}::text in (${ROW_VISIBILITIES(audience)})
           and ${entityRevealed}`;

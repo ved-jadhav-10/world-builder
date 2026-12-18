@@ -69,7 +69,16 @@ export const boardRoutes: FastifyPluginAsyncZod = async (app) => {
       bodyLimit: 3 * 1024 * 1024,
       schema: { params: boardParamsSchema, body: boardUpdateSchema },
     },
-    async (request) => updateBoard(db, currentWorldId(request), request.params.id, request.body),
+    async (request) =>
+      db.transaction((tx) =>
+        updateBoard(
+          tx,
+          currentWorldId(request),
+          request.params.id,
+          request.body,
+          currentUser(request).id,
+        ),
+      ),
   );
 
   app.delete(

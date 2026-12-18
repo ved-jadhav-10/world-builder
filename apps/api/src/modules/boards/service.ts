@@ -23,9 +23,11 @@ import { boards, entities } from '../../db/schema';
 import { conflict, notFound } from '../../errors';
 import { visibleTo } from '../../lib/visibility';
 import { loadVariableValues } from '../variables/service';
+import { afterEdit, beforeEdit, boardSnapshot } from '../revisions/service';
 import { portraitsFor, visibleImagesById } from '../gallery/service';
 
-type Row = typeof boards.$inferSelect;
+export type BoardRow = typeof boards.$inferSelect;
+type Row = BoardRow;
 
 /** Players see only boards shown to them; readers and the public see none. */
 function boardVisible(audience: Audience) {
@@ -33,7 +35,12 @@ function boardVisible(audience: Audience) {
   return audience === 'player' ? eq(boards.shared, true) : sql`false`;
 }
 
-async function getRow(db: DbOrTx, worldId: string, id: string, audience: Audience): Promise<Row> {
+export async function getRow(
+  db: DbOrTx,
+  worldId: string,
+  id: string,
+  audience: Audience,
+): Promise<Row> {
   const [row] = await db
     .select()
     .from(boards)
@@ -91,6 +98,41 @@ async function excerptsFor(
     result[row.id] = { entityId: row.id, summary: row.summary, body, truncated };
   }
   return result;
+}
+
+/**
+ * The ids of the items of a board that this audience is given: for the GM all of them, for a
+ * player those not marked GM-only and not cards or pictures they may not see. Comments pinned to
+ * an item follow this, so a thread about something hidden is never shown, or announced, to them.
+ */
+export async function visibleItemIds(
+  db: DbOrTx,
+  row: Pick<Row, 'worldId' | 'doc'>,
+  audience: Audience,
+): Promise<Set<string>> {
+  if (audience === 'gm') return new Set(row.doc.items.map((item) => item.id));
+  const ids = entryIds(row.doc);
+  const seenEntries =
+    ids.length === 0
+      ? []
+      : await db
+          .select({ id: entities.id })
+          .from(entities)
+          .where(
+            and(
+              eq(entities.worldId, row.worldId),
+              inArray(entities.id, ids),
+              isNull(entities.deletedAt),
+              visibleTo(entities.visibility, audience),
+            ),
+          );
+  const seenImages = await visibleImagesById(db, row.worldId, imageIds(row.doc), audience);
+  const kept = boardForPlayers(
+    row.doc,
+    new Set(seenEntries.map((entry) => entry.id)),
+    new Set(seenImages.map((image) => image.id)),
+  );
+  return new Set(kept.items.map((item) => item.id));
 }
 
 /**
@@ -203,6 +245,16 @@ export async function getBoard(
   return toBoard(db, await getRow(db, worldId, id, audience), audience);
 }
 
+/** The board laid out as it would be with another arrangement, for looking at an old version (GM side only). */
+export async function getBoardWithDoc(
+  db: DbOrTx,
+  worldId: string,
+  id: string,
+  doc: BoardDoc,
+): Promise<Board> {
+  return toBoard(db, { ...(await getRow(db, worldId, id, 'gm')), doc }, 'gm');
+}
+
 /**
  * The start of the article of one card, for a card that has just been opened. The entry must be on
  * this board in a card the viewer is given, so this cannot be used to read entries in general.
@@ -254,14 +306,23 @@ export async function createBoard(
 /**
  * Renames, shares or saves a board. Saving the arrangement must name the version it was made on:
  * if someone else has saved since, nothing is written and the editor is told to reload.
+ *
+ * A save of the arrangement also feeds the board's history (like an entry's): what the board said
+ * before its first edit is kept, and saves by one person within ten minutes of a version's start
+ * are folded into it, so dragging never makes a version per save. Run it in a transaction.
  */
 export async function updateBoard(
   db: DbOrTx,
   worldId: string,
   id: string,
   input: z.output<typeof boardUpdateSchema>,
+  userId: string,
 ): Promise<Board> {
-  await getRow(db, worldId, id, 'gm');
+  const before = await getRow(db, worldId, id, 'gm');
+  const subject = { kind: 'board', id } as const;
+  if (input.doc !== undefined && input.baseVersion === before.version) {
+    await beforeEdit(db, worldId, subject, boardSnapshot(before));
+  }
   const set: Partial<typeof boards.$inferInsert> = {};
   if (input.name !== undefined) set.name = input.name;
   if (input.shared !== undefined) set.shared = input.shared;
@@ -281,6 +342,7 @@ export async function updateBoard(
     if (!row) {
       throw conflict('This board was changed somewhere else. Reload it to carry on.');
     }
+    if (input.doc !== undefined) await afterEdit(db, worldId, subject, userId, boardSnapshot(row));
   }
   return getBoard(db, worldId, id, 'gm');
 }

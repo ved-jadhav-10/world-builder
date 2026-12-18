@@ -80,7 +80,9 @@ export function CommentsPage() {
             const to =
               subject.kind === 'entity'
                 ? `${base}/e/${subject.id}`
-                : `${base}/manuscript/s/${subject.id}`;
+                : subject.kind === 'board'
+                  ? `${base}/boards/${subject.id}`
+                  : `${base}/manuscript/s/${subject.id}`;
             const link = `${to}?comment=${comment.id}`;
             return (
               <Link to={link} className="block space-y-1 p-4 transition-colors hover:bg-muted/60">
@@ -89,7 +91,7 @@ export function CommentsPage() {
                     <EntityIcon icon={type?.icon ?? 'file-text'} color={type?.color} />
                   ) : (
                     <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                      Scene
+                      {subject.kind === 'board' ? 'Board' : 'Scene'}
                     </span>
                   )}
                   <span className="truncate">{subject.title}</span>

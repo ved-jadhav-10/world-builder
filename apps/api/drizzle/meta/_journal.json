@@ -330,6 +330,13 @@
       "when": 1797534635628,
       "tag": "0046_gm_search",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797534635631,
+      "tag": "0049_board_history",
+      "breakpoints": true
     }
   ]
 }

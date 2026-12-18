@@ -42,7 +42,13 @@ export interface NotificationItem {
   /** The first words of the comment, with mentions as plain `@Name`. */
   excerpt: string;
   /** For the party board, the thread: its id and title. */
-  subject: { kind: 'entity' | 'scene' | 'board'; id: string; title: string; typeId: string | null };
+  /** `board` is a party-board thread; `canvas` is a comment on a board of cards (M106). */
+  subject: {
+    kind: 'entity' | 'scene' | 'board' | 'canvas';
+    id: string;
+    title: string;
+    typeId: string | null;
+  };
 }
 
 export interface NotificationPage {
